@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agente secretario</title>
+<style>
+  :root {
+    --fondo: #f6f5f2; --panel: #ffffff; --texto: #1d1d1f; --suave: #6b6b70;
+    --borde: #e3e1dc; --yo: #1f5fbf; --yo-texto: #ffffff; --acento: #c2571a;
+    --chip: #efece6; --ok: #2e7d4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fondo: #141416; --panel: #1d1d20; --texto: #ececee; --suave: #9a9aa2;
+      --borde: #2e2e33; --yo: #3b7be0; --yo-texto: #ffffff; --acento: #f08a4b;
+      --chip: #2a2a2f; --ok: #5fc48a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--fondo); color: var(--texto);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; height: 100vh; height: 100dvh;
+  }
+  header {
+    padding: 12px 20px; border-bottom: 1px solid var(--borde); background: var(--panel);
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  }
+  header h1 { font-size: 17px; margin: 0; }
+  header span { color: var(--suave); font-size: 13px; }
+  #chat { flex: 1; overflow-y: auto; padding: 20px 16px; }
+  .fila { max-width: 760px; margin: 0 auto 14px; display: flex; }
+  .fila.yo { justify-content: flex-end; }
+  .burbuja {
+    padding: 10px 14px; border-radius: 14px; max-width: 85%;
+    background: var(--panel); border: 1px solid var(--borde); overflow-wrap: anywhere;
+  }
+  .yo .burbuja { background: var(--yo); color: var(--yo-texto); border-color: transparent; }
+  .burbuja p { margin: 0 0 8px; } .burbuja p:last-child { margin: 0; }
+  .burbuja ul, .burbuja ol { margin: 4px 0 8px; padding-left: 22px; }
+  .burbuja h4 { margin: 10px 0 4px; font-size: 15px; }
+  .burbuja h4:first-child { margin-top: 0; }
+  .burbuja hr { border: 0; border-top: 1px solid var(--borde); margin: 8px 0; }
+  .burbuja code { font: 13px ui-monospace, Consolas, monospace; background: var(--chip);
+                  padding: 1px 5px; border-radius: 5px; }
+  .burbuja pre { margin: 0; font: 13px/1.45 ui-monospace, Consolas, monospace;
+                 white-space: pre-wrap; }
+  .pie { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .pie span {
+    font: 12px ui-monospace, Consolas, monospace; background: var(--chip); color: var(--suave);
+    padding: 2px 8px; border-radius: 10px;
+  }
+  .pie span.mal { color: var(--acento); }
+  .pie span.modelo { background: none; padding-left: 0; }
+  .pensando { color: var(--suave); font-style: italic; }
+  .error { color: var(--acento); white-space: pre-wrap; }
+  .antiguo { opacity: .72; }
+  #sugerencias { max-width: 760px; width: 100%; margin: 0 auto 10px; display: flex; gap: 8px;
+                 flex-wrap: wrap; padding: 0 16px; }
+  #sugerencias button {
+    border: 1px solid var(--borde); background: var(--panel); color: var(--texto);
+    border-radius: 16px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  #sugerencias button.directo { font-family: ui-monospace, Consolas, monospace;
+                                color: var(--ok); }
+  form {
+    display: flex; gap: 8px; padding: 12px 16px 16px; max-width: 792px; width: 100%; margin: 0 auto;
+  }
+  textarea {
+    flex: 1; resize: none; font: inherit; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--borde); background: var(--panel); color: var(--texto); min-height: 44px;
+  }
+  form button {
+    border: 0; border-radius: 12px; padding: 0 18px; font: inherit; font-weight: 600;
+    background: var(--yo); color: var(--yo-texto); cursor: pointer;
+  }
+  form button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agente secretario</h1>
+  <span id="estado">conectando...</span>
+</header>
+
+<div id="chat"></div>
+
+<div id="sugerencias">
+  <button class="directo" title="Responde desde la base, sin usar el modelo">/hoy</button>
+  <button class="directo" title="Responde desde la base, sin usar el modelo">/pendientes</button>
+  <button class="directo" title="Que modelo responde y cuanta cuota se ha usado">/estado</button>
+  <button>¿Qué tengo esta semana?</button>
+  <button>¿Qué dijo el profe de BD sobre el proyecto final?</button>
+  <button>Ármame un plan de estudio para los próximos 7 días</button>
+  <button>¿Qué vimos la última clase de Redes?</button>
+</div>
+
+<form id="form">
+  <textarea id="texto" rows="1" maxlength="4000"
+            placeholder="Escríbele al agente... (Enter envía, Shift+Enter salto de línea, /ayuda para ver comandos)"></textarea>
+  <button id="enviar">Enviar</button>
+</form>
+
+<script>
+const chat = document.getElementById("chat");
+const form = document.getElementById("form");
+const texto = document.getElementById("texto");
+const enviar = document.getElementById("enviar");
+
+// Todo lo que llega del modelo o del servidor se escapa ANTES de
+// convertirse en HTML: nada de lo que escriba el modelo se ejecuta.
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                          .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// Markdown minimo: titulos, negritas, cursivas, codigo, listas y separadores.
+function md(s) {
+  const inline = t => t.replace(/`([^`]+)`/g, "<code>$1</code>")
+                       .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+                       .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,;:!?]|$)/g, "$1<i>$2</i>");
+  let html = "", lista = "";
+  const cerrar = () => { if (lista) { html += "</" + lista + ">"; lista = ""; } };
+  for (const linea of esc(s).split("\n")) {
+    let m;
+    if ((m = linea.match(/^\s*[-*•]\s+(.*)/))) {
+      if (lista !== "ul") { cerrar(); html += "<ul>"; lista = "ul"; }
+      html += "<li>" + inline(m[1]) + "</li>"; continue;
+    }
+    if ((m = linea.match(/^\s*\d+[.)]\s+(.*)/))) {
+      if (lista !== "ol") { cerrar(); html += "<ol>"; lista = "ol"; }
+      html += "<li>" + inline(m[1]) + "</li>"; continue;
+    }
+    cerrar();
+    if ((m = linea.match(/^\s*#{1,6}\s+(.*)/))) html += "<h4>" + inline(m[1]) + "</h4>";
+    else if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(linea)) html += "<hr>";
+    else if (linea.trim()) html += "<p>" + inline(linea) + "</p>";
+  }
+  cerrar();
+  return html;
+}
+
+// Las respuestas de los comandos (/hoy...) vienen alineadas con espacios.
+const plano = s => "<pre>" + esc(s) + "</pre>";
+
+function burbuja(quien, html, pie) {
+  const fila = document.createElement("div");
+  fila.className = "fila " + quien;
+  const b = document.createElement("div");
+  b.className = "burbuja";
+  b.innerHTML = html;
+  if (pie) b.appendChild(pie);
+  fila.appendChild(b);
+  chat.appendChild(fila);
+  chat.scrollTop = chat.scrollHeight;
+  return b;
+}
+
+function pieDe(d) {
+  const pie = document.createElement("div");
+  pie.className = "pie";
+  for (const x of d.herramientas || []) {
+    const s = document.createElement("span");
+    s.textContent = x.herramienta;            // textContent: nunca HTML
+    if (x.ok === false) { s.className = "mal"; s.title = "devolvió un error"; }
+    pie.appendChild(s);
+  }
+  if (d.modelo) {
+    const s = document.createElement("span");
+    s.className = "modelo";
+    s.textContent = d.modelo.modelo === "comando"
+      ? "sin modelo · directo de la base"
+      : d.modelo.modelo + " · " + (d.modelo.ms / 1000).toFixed(1) + " s";
+    pie.appendChild(s);
+  }
+  return pie.childNodes.length ? pie : null;
+}
+
+async function mandar(t) {
+  t = t.trim();
+  if (!t || enviar.disabled) return;
+  burbuja("yo", md(t));
+  texto.value = ""; enviar.disabled = true;
+  const espera = burbuja("el", '<span class="pensando">pensando...</span>');
+  try {
+    const r = await fetch("chat", {
+      method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify({texto: t, chat_id: "web"}),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : JSON.stringify(d));
+    espera.parentElement.remove();
+    burbuja("el", t.startsWith("/") ? plano(d.respuesta) : md(d.respuesta), pieDe(d));
+    refrescarEstado();
+  } catch (e) {
+    espera.innerHTML = "";
+    const s = document.createElement("span");
+    s.className = "error";
+    s.textContent = String(e.message || e).slice(0, 900);
+    espera.appendChild(s);
+  } finally {
+    enviar.disabled = false; texto.focus();
+  }
+}
+
+form.addEventListener("submit", e => { e.preventDefault(); mandar(texto.value); });
+texto.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); mandar(texto.value); }
+});
+document.querySelectorAll("#sugerencias button").forEach(b => b.onclick = () => mandar(b.textContent));
+
+function refrescarEstado() {
+  fetch("salud").then(r => r.json()).then(d => {
+    const ms = d.modelos || [];
+    const activo = ms.find(m => m.disponible);
+    let t = !ms.length ? "sin modelo configurado · solo comandos con /"
+          : activo ? "responde " + activo.modelo
+          : "ningún modelo disponible ahora · usa comandos con /";
+    const pausados = ms.filter(m => !m.disponible && m !== activo).length;
+    if (activo && pausados) t += " · " + pausados + " en pausa";
+    if (ms.length > 1 && activo) t += " · " + ms.length + " en cadena";
+    if (d.telegram) t += " · Telegram activo";
+    document.getElementById("estado").textContent = t;
+  }).catch(() => document.getElementById("estado").textContent = "sin conexión con el agente");
+}
+
+// Al recargar, la conversación sigue ahí: se repinta desde la base.
+fetch("historial?chat_id=web&limite=20").then(r => r.json()).then(h => {
+  for (const m of Array.isArray(h) ? h : []) {
+    const c = typeof m.content === "string" ? m.content : JSON.stringify(m.content);
+    const b = burbuja(m.role === "user" ? "yo" : "el",
+                      m.role !== "user" && /^\w{3} \d\d\/\d\d|^\[|^Modelos|^Comandos/.test(c) ? plano(c) : md(c));
+    b.classList.add("antiguo");
+  }
+}).catch(() => {});
+
+refrescarEstado();
+texto.focus();
+</script>
+</body>
+</html>

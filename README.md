@@ -1,0 +1,493 @@
+# Agente secretario académico
+
+Asistente personal estilo Jarvis para la vida universitaria: organiza la agenda,
+las entregas y las sesiones de estudio, y recuerda lo que se dijo en cada clase a
+partir de las transcripciones. Se configura por semestre con un archivo YAML, así
+que cada semestre nuevo (materias, horario, proyectos, ideas) se carga sin tocar
+código, y los semestres anteriores quedan archivados y consultables.
+
+Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
+
+> **¿Quieres montarlo en tu computador?** Sigue la **[guía de instalación y uso](GUIA.md)**,
+> paso a paso y sin conocimientos previos de Docker. Este README explica cómo está
+> hecho por dentro.
+
+## Arquitectura
+
+```
+   internet (opcional) ── túnel cifrado ──┐
+                                          ▼
+                                   ┌──────────────┐  navegador: http://localhost:8010
+                                   │     web      │  clave + sesión, sin acceso a la base
+                                   │ panel  :8010 │──────────┐
+                                   └──────┬───────┘          │
+                 Telegram ─┐              │ chat             │ datos
+                           ▼              ▼                  ▼
+  ┌──────────────┐   HTTP   ┌──────────────┐   HTTP   ┌──────────────┐
+  │   agente     │ ───────► │     api      │ ───────► │  embeddings  │
+  │ LLM + tools  │          │   FastAPI    │          │ e5-small CPU │
+  │   :8002      │          │    :8000     │          │    :8001     │
+  └──────┬───────┘          └───┬──────┬───┘          └──────▲───────┘
+         │ cadena de modelos    │ SQL  │ Cypher (solo lectura)│
+         ▼                      ▼      ▼                      │
+  ┌──────────────┐   ┌──────────────┐ ┌──────────────┐  ┌─────┴────────┐
+  │ nube: Gemini │   │      db      │ │    neo4j     │  │     cli      │
+  │ Flash-Lite   │   │ Postgres 16  │ │   grafo de   │◄─┤ configurar,  │
+  ├──────────────┤   │  + pgvector  │ │ conocimiento │  │ ingestar,    │
+  │ local: Ollama│   └──────┬───────┘ └──────────────┘  │ extraer,     │
+  │ (tu GPU)     │          │  fuente     proyección    │ grafo ...    │
+  └──────────────┘   volumen agente_pgdata  reconstruible└──────────────┘
+```
+
+| Servicio | Qué hace | Imagen |
+|---|---|---|
+| `db` | PostgreSQL 16 con pgvector. Toda la lógica de negocio vive aquí | `pgvector/pgvector:pg16` |
+| `embeddings` | Convierte texto en vectores (multilingual-e5-small, 384 dims) | propia |
+| `api` | REST sobre funciones, vistas y procedimientos. Swagger en `/docs` | propia |
+| `agente` | El asistente: cadena de modelos + herramientas. Chat web y Telegram | propia |
+| `web` | **Panel**: calendario, cursos, palacios mentales, repaso y chat. Pide clave | propia |
+| `adminer` | Ver la base desde el navegador | `adminer:4.8.1` |
+| `tunel` *(perfil `internet`)* | Abre el panel a internet sin abrir puertos | `cloudflare/cloudflared` |
+| `ollama` *(perfil `local`)* | Modelo de lenguaje en tu GPU: respaldo sin cuota y sin internet | `ollama/ollama` |
+| `neo4j` *(perfil `grafo`)* | Grafo de conocimiento: temas, clases, evaluaciones, puentes entre materias | `neo4j:5.26-community` |
+| `cli` | Configurar semestres, ingerir, extraer, construir el grafo (a demanda) | propia |
+| `migrar`, `respaldo`, `restaurar` | Mantenimiento de la base (a demanda) | `pgvector/pgvector:pg16` |
+
+## Requisitos del proyecto y dónde se cumplen
+
+| Requisito | Dónde |
+|---|---|
+| **Docker** | `docker-compose.yml`: 6 servicios permanentes, 4 perfiles opcionales y 4 herramientas |
+| **Persistencia (volumen)** | Volumen `agente_pgdata` en `/var/lib/postgresql/data`. Demo: `scripts/demo_persistencia.ps1` |
+| **Funciones** | `db/init/03_funciones.sql` (agenda, huecos libres, planificador, búsqueda híbrida, resolvers por texto), `04_ingesta.sql`, `08_estudio.sql` (palacios, FSRS-4.5 en PL/pgSQL: `retencion`, `repasar_tarjeta`, `tarjetas_para_repasar`) y `09_panel.sql` (`tablero`, `calendario`, sesiones del panel, `uso_llm_por_proposito`) |
+| **Procedimientos** | `db/init/05_procedimientos.sql`: `sp_configurar_semestre`, `sp_activar_semestre`, `sp_registrar_materia`, `sp_reemplazar_horario`, `sp_cerrar_semestre`, `sp_mantenimiento` (con `COMMIT` entre pasos) |
+| **Triggers** | `db/init/06_triggers.sql`: auditoría con `OLD`/`NEW`, coherencia de estado, cierre y cancelación en cascada de proyectos, sesión completada → tema y esfuerzo, protección de semestres cerrados, normalización; en `08_estudio.sql`: renumerar estaciones, repaso → último contacto con el tema, auditoría de palacios y recorridos |
+| **Vistas** | `db/init/02_vistas.sql`: 12 vistas + 1 vista materializada (`mv_carga_semanal`); `08_estudio.sql` (`v_cursos`, `v_palacios`, `v_tarjetas`, `v_dominio_temas`, `v_actividad_estudio`) y `09_panel.sql` (`v_panel_sesiones`, `v_panel_accesos`) |
+| **Microservicios / API** | `servicios/`: api, embeddings, agente, web, cli (+ `comun/llm.py` compartido) |
+| **NoSQL / grafos** | Neo4j como proyección de lectura (`servicios/cli/grafo.py`), pgvector para búsqueda semántica, `jsonb` en auditoría y propuestas |
+| Roles y permisos (DCL) | `db/init/07_roles.sh`: `agente_app` (sin DDL, no puede tocar la auditoría) y `agente_lector` (solo lectura) |
+| Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`) |
+| Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
+| Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
+| Pruebas | `scripts/pruebas.sql` (26 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
+
+## Arranque
+
+Requisitos: Docker Desktop. La versión detallada, con cada paso explicado, está en
+[GUIA.md](GUIA.md).
+
+```powershell
+copy .env.example .env      # y rellenar contraseñas, LLM_API_KEY y SEMESTRES_DIR
+docker compose up -d --build
+docker compose ps           # esperar a que db, api y agente digan "healthy"
+```
+
+La primera vez, Postgres ejecuta los scripts de `db/init/` en orden y crea todo el
+esquema. Eso pasa **solo cuando el volumen está vacío**; si después cambias un
+`.sql`, aplícalo con `docker compose run --rm migrar`.
+
+Abrir:
+
+- **Panel: http://localhost:8010** (la clave es `PANEL_PASSWORD` en `.env`)
+- Chat simple con el agente: http://localhost:8002
+- API y documentación interactiva: http://localhost:8000/docs
+- Adminer: http://localhost:8080 (servidor `db`, usuario `agente_lector`)
+
+Los puertos se publican solo en `127.0.0.1`. La API no pide contraseña, así que
+abrirlos a la red (`ENLACE=0.0.0.0`) solo tiene sentido en una red de confianza.
+
+## El cerebro: una cadena de modelos
+
+El agente no depende de un proveedor. `LLM_CADENA=nube,local` significa: usa el
+de la nube; si se queda sin cuota, no hay internet o falla, sigue con el local.
+Cada proveedor que falla queda en pausa el tiempo justo (segundos si es un límite
+por minuto, hasta el reinicio si es la cuota diaria) y vuelve solo.
+
+Medido con `evaluar.py` (18 preguntas reales, con el prompt y las herramientas del
+agente; hoy = 2026-11-15):
+
+| Modelo | Dónde corre | Aciertos | Latencia mediana | Costo / límite |
+|---|---|---|---|---|
+| `gemini-3.5-flash-lite` | nube (free tier) | 18/18 | 0,8 s | gratis: 15 pet/min, 500/día |
+| `qwen3.5:4b` | Ollama, RTX 3050 de 6 GB (100 % GPU) | 16/18 | 2,0 s | sin límite, sin internet |
+| `qwen3.5:9b` | Ollama, **mismo portátil de 6 GB** (55 % GPU, 45 % CPU) | 16/18 | 7,4 s | no cabe en 6 GB: se desborda a la RAM. Sin medir aún en el PC de 12 GB |
+| `gemini-3.5-flash` | nube (free tier) | — | — | 20 peticiones/día: no alcanza para un agente |
+| `gemma-4-31b-it` | nube (API de Gemini) | 6/10 | 43 s | errores 500 frecuentes |
+
+Dos cosas que estos números dejan claras: un modelo local **no es lento si cabe
+entero en la VRAM** (el de 4B responde en 2 s en una GPU de 6 GB), y un modelo
+más grande que no cabe es peor que uno chico que sí. Antes de adoptar un modelo
+en otra máquina, mídelo ahí:
+
+```powershell
+docker compose exec agente python evaluar.py --proveedor local --modelo qwen3.5:9b
+```
+
+### Qué modelo hace qué
+
+El agente hace cuatro clases de trabajo, y cada una puede ir a un proveedor
+distinto (`LLM_RUTA_DECIDIR`, `_REDACTAR`, `_SINTETIZAR`, `_CREAR`). La idea de
+partida era "lo mecánico al local, lo que exige pensar a la nube". Se midió
+(16 nov 2026; nube = Flash-Lite, local = qwen3.5:4b en la RTX 3050):
+
+| Trabajo | Nube | Local | Veredicto |
+|---|---|---|---|
+| **Decidir** qué herramienta llamar (25 casos) | 24/25 · 4,3 s | 22/25 · 1,9 s | nube: el local se equivoca *al escribir* (día de la semana, `crear_tarea` en vez de `completar_tarea`) |
+| **Confirmar** una acción hecha (8) | 8/8 · 5,9 s | 8/8 · 1,5 s | **ningún modelo**: la confirmación se arma con la respuesta de la base (0 s) |
+| **Redactar** una consulta (8) | 7/8 | 4/8 | nube: el local inventa años y cambia nombres de archivo |
+| **Sintetizar** varias clases (8) | 6/8 | 2/8 | nube: el local mezcla conceptos y añade cosas que no se dijeron |
+| **Crear** un palacio mental | 9 estaciones · 6,7 s | 5 estaciones · 26 s | nube; el local sirve de respaldo (cuando la nube dio 503, lo hizo él) |
+
+Siete políticas sobre el mismo conjunto, por turno completo:
+
+| Política | Decide bien | Responde bien | s/turno |
+|---|---|---|---|
+| todo nube | 24/25 | 21/24 | 8,4 |
+| todo local | 22/25 | 14/24 | 5,0 |
+| redactar en local | 24/25 | 18/24 | 7,9 |
+| decidir + redactar en local | 22/25 | 18/24 | 4,6 |
+| **nube + confirmación directa** *(por defecto)* | **24/25** | **21/24** | 7,0 |
+| directa + consultas en local | 24/25 | 18/24 | 7,3 |
+| local + directa, síntesis en nube | 22/25 | 18/24 | 3,1 |
+
+Conclusión: **alternar por "mecánico / pensar" no compensa con un modelo de 4B**.
+Lo "mecánico" (elegir herramienta, rellenar argumentos) es justo donde un error
+cuesta más, porque escribe en tu agenda. En pedidos dobles ("agenda X y dime Y")
+la nube completó 3/3 y el local 1/3. Lo que sí mejora sin perder calidad:
+
+1. **Confirmación directa** (`REDACCION_DIRECTA=1`): las acciones (agendar, mover,
+   completar) se confirman con lo que devolvió la base, sin segunda llamada.
+   Una acción baja de 8,7 s a 2,2 s y cada turno usa ~16 % menos cuota.
+2. **Carrera** (`LLM_CARRERA_SEG=2.5`): si la nube no contesta en 2,5 s (en horas
+   pico su p90 es 8 s), se lanza también el local y gana el primero que conteste
+   bien. Corta la cola larga sin pagar los errores del local en el caso normal.
+3. **Respaldo**: si la nube falla (cuota, 503, sin internet) todo sigue en el local.
+4. Los comandos (`/hoy`, `/pendientes`, ...) y el panel no usan modelo: leen la base.
+
+Con un modelo local más grande (PC de 12 GB) vale la pena repetir la medición
+antes de mover rutas al local. El panel (Sistema) muestra en vivo cuántas
+peticiones, con qué latencia y con qué modelo se hizo cada clase de trabajo
+(función `uso_llm_por_proposito`).
+
+### Tres formas de montarlo
+
+**A. Solo el portátil (por defecto).** Nube primero, modelo local de respaldo.
+
+```powershell
+docker compose --profile local up -d     # baja qwen3.5:4b (3,4 GB) la primera vez
+```
+
+**B. El PC de 12 GB de VRAM como servidor del modelo.** En ese PC solo corre Ollama;
+el portátil sigue teniendo la base y todo lo demás.
+
+```powershell
+# En el PC de 12 GB (.env):  LLM_LOCAL_MODELO=qwen3.5:9b  OLLAMA_CONTEXTO=16384  OLLAMA_ENLACE=0.0.0.0
+docker compose --profile local up -d ollama ollama-modelo
+docker compose exec ollama ollama ps      # debe decir "100% GPU"
+
+# En el portátil (.env):     LLM_LOCAL_URL=http://IP-DEL-PC:11434/v1   LLM_LOCAL_MODELO=qwen3.5:9b
+#                            LLM_CADENA_LOTE=local,nube                 OLLAMA_CONTEXTO=16384
+docker compose up -d agente
+```
+
+Con `LLM_CADENA_LOTE=local,nube` la extracción de clases (el trabajo pesado) corre
+en ese PC y no gasta la cuota del chat. Ollama no tiene contraseña: úsalo así solo
+en la red de tu casa o por una VPN tipo Tailscale.
+
+**C. Todo en el PC de 12 GB.** Clonar el proyecto ahí, restaurar un respaldo
+(`docker compose run --rm restaurar /backups/...`) y levantar con el perfil `local`.
+Tiene sentido si ese PC puede quedarse encendido: el bot de Telegram responde
+siempre y manda el resumen de la mañana.
+
+Cualquier otro proveedor compatible con OpenAI (Groq, OpenRouter, LM Studio) entra
+como `extra`; ver `.env.example`. El consumo queda registrado en la base:
+
+```powershell
+docker compose run --rm cli uso          # peticiones, rebotes por cuota y latencia por día
+```
+
+## Configurar un semestre
+
+Cada semestre es un YAML en `semestres/`. La plantilla, con datos inventados, es
+`semestres/ejemplo-semestre.yaml`: cópiala con otro nombre y pon tus materias. Los
+YAML de esa carpeta están en `.gitignore` (salvo el ejemplo), así que tu horario no
+se sube a git.
+
+```powershell
+docker compose run --rm cli configurar /config/mi-semestre.yaml
+```
+
+Esto llama a los procedimientos almacenados dentro de una transacción: si algo
+falla (dos clases que se cruzan, un color inválido), no queda nada a medias y el
+error dice exactamente qué corregir. Volver a correrlo actualiza en lugar de
+duplicar.
+
+**Semestre nuevo:** copiar el YAML, cambiar los datos, poner `activo: true` y
+correr `configurar`. El anterior queda inactivo y sigue en la base. Para cerrarlo
+formalmente (cancela lo pendiente): `POST /semestres/{nombre}/cerrar`.
+
+## Ingerir la carpeta del semestre
+
+`SEMESTRES_DIR` (en `.env`) es la carpeta que contiene `6to semestre`,
+`7mo semestre`... Se monta en solo lectura: la ingesta nunca modifica tus archivos.
+
+```powershell
+docker compose run --rm cli inspeccionar                 # qué encontró, sin tocar nada
+docker compose run --rm cli materiales                   # registra diapositivas, parciales, talleres...
+docker compose run --rm cli ingestar --sin-extraccion    # chunks y embeddings: ya se puede buscar
+docker compose run --rm cli extraer                      # resumen, temas y compromisos con el LLM
+docker compose run --rm cli revisar                      # aprobar lo que el LLM detectó (parciales, talleres)
+docker compose run --rm cli buscar "qué es la persistencia" --materia IST7111
+docker compose run --rm cli estado
+```
+
+`ingestar` sin `--sin-extraccion` hace las dos cosas de una vez. Separarlas sirve
+cuando la cuota es poca: `extraer` solo procesa lo que falta, se puede cortar y
+retomar, y si el modelo disponible tiene una ventana de contexto pequeña (los
+locales) parte cada clase en ventanas y fusiona los resultados.
+
+Convención de nombres de las transcripciones, dentro de una carpeta `Clases`:
+`CODIGO_YYYY-MM-DD[_ParteN][_descripcion].txt`. Las partes de una misma clase se
+unen solas. Para transcribir audios nuevos con la GPU (fuera de Docker):
+
+```powershell
+pip install faster-whisper
+python transcribir.py "C:\Users\TU_USUARIO\Desktop\Mi semestre"
+```
+
+## Panel web
+
+**http://localhost:8010**, con la clave `PANEL_PASSWORD` de `.env` (cámbiala por la
+tuya y `docker compose up -d web`).
+
+| Pantalla | Qué muestra |
+|---|---|
+| **Hoy** | agenda del día, entregas, "¿estudiaste?" para las sesiones que pasaron, racha y mapa de calor |
+| **Calendario** | semana, 3 días o mes: clases, eventos, entregas y sesiones de estudio (propuestas y confirmadas). Clic en un hueco = evento nuevo; *Planear* arma el plan |
+| **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), temas y puentes entre materias, materiales, evaluaciones y palacios |
+| **Estudio** | palacios mentales por clase (recorrido guiado, "ponerme a prueba", imprimir), recorridos propios y repaso espaciado FSRS |
+| **Bandeja** | lo que el agente oyó en clase (talleres, parciales) esperando tu visto bueno |
+| **Sistema** | modelos, uso por clase de trabajo, preferencias, sesiones abiertas, mantenimiento y auditoría |
+
+El chat con el agente va en un panel lateral en todas las pantallas; cuando el
+agente cambia algo, la pantalla se actualiza.
+
+### Desde internet, solo tú
+
+El panel es lo único que sale. La API, el agente, la base y Adminer siguen solo
+en `127.0.0.1`. Protecciones: clave (mínimo 12 caracteres) + sesión guardada en la
+base como hash; 5 intentos fallidos por IP cada 15 min; cookie `HttpOnly`,
+`Secure`, `SameSite=Strict`; cabecera obligatoria y comprobación de origen contra
+CSRF; CSP sin scripts en línea; el contenedor no tiene la clave de la base ni la
+del modelo, corre sin privilegios y con el disco en solo lectura. Desde Sistema →
+Seguridad se ven y se cierran las sesiones abiertas.
+
+```powershell
+docker compose --profile internet up -d     # túnel rápido de Cloudflare, sin cuenta
+docker compose logs tunel                   # ahí sale https://<algo>.trycloudflare.com
+docker compose stop tunel                   # cierra la puerta
+```
+
+La dirección del túnel rápido cambia en cada arranque. Para una fija:
+**Cloudflare Tunnel** con cuenta gratuita y un dominio (`CLOUDFLARE_TUNNEL_TOKEN`,
+`--profile internet-fijo`; se puede sumar Cloudflare Access para pedir además un
+código por correo) o **Tailscale** (instalarlo en el PC y en el celular: solo tus
+dispositivos ven el PC y no se expone nada a internet).
+
+**Todo corre en el PC.** La base, el agente y el panel viven en Docker en tu
+computador: con el PC apagado no hay panel ni agente, aunque el modelo de la nube
+siga existiendo. La nube solo garantiza que el *modelo* responde sin tu GPU; con
+el PC encendido, si no hay modelo local el agente usa la nube, y si no hay
+internet, el local.
+
+## Hablar con el agente
+
+Desde el panel (botón *Hablar con el agente*) o el chat simple en
+**http://localhost:8002**. Entiende frases libres:
+
+> agrega un taller de redes para el viernes, vale el 10 % · mueve ese taller para el
+> sábado · ya terminé el taller, me tomó 90 minutos · pasa la cita del odontólogo
+> para las 5 · ármame un plan de estudio para la semana · ¿qué dijo el profe de BD
+> sobre el proyecto final? · no me pongas a estudiar después de las 9
+
+Y comandos que responden directo desde la base, **sin gastar cuota del modelo**
+(funcionan aunque no haya ningún LLM disponible):
+
+| Comando | Qué hace |
+|---|---|
+| `/hoy`, `/manana`, `/semana` | agenda, entregas cercanas y vencidas |
+| `/pendientes [materia]` | tareas por urgencia |
+| `/horario` | horario de clases |
+| `/plan` | propone un plan de estudio para 7 días |
+| `/propuestas` | lo detectado en clases por aprobar |
+| `/estado` | qué modelo está respondiendo y cuánto se ha usado hoy |
+
+Por HTTP:
+
+```powershell
+curl -X POST http://localhost:8002/chat -H "content-type: application/json" `
+     -d '{\"texto\": \"qué tengo esta semana?\"}'
+```
+
+Por Telegram: poner `TELEGRAM_BOT_TOKEN` (de @BotFather) y `TELEGRAM_CHAT_ID` (de
+@userinfobot) en `.env` y `docker compose up -d agente`. Usa long polling, así que
+no necesita una URL pública. Cada mañana (`RESUMEN_DIARIO_HORA`, 06:30 por defecto)
+manda el parte del día.
+
+## Grafo de conocimiento (Neo4j)
+
+```powershell
+docker compose --profile grafo up -d
+docker compose run --rm cli grafo        # lo construye o actualiza desde PostgreSQL
+```
+
+Abrir http://localhost:7474 (usuario `neo4j`, clave `NEO4J_PASSWORD` del `.env`).
+
+```
+(Semestre)-[:OFRECE]->(Materia)-[:TIENE_TEMA]->(Tema)<-[:CUBRE]-(Clase)-[:SIGUIENTE]->(Clase)
+(Tarea)-[:EVALUA]->(Tema)      (Tarea)-[:SUBTAREA_DE]->(Tarea)      (Material)-[:DE]->(Materia)
+(Tema)-[:PUENTE {explicacion}]->(Tema)        el mismo concepto en dos materias distintas
+```
+
+PostgreSQL sigue siendo la fuente de verdad; el grafo es una proyección de lectura
+que se reconstruye entera en segundos. No hay doble escritura ni forma de que quede
+desincronizado, y perder el contenedor de Neo4j no pierde ningún dato.
+
+Los **puentes** entre materias salen en dos pasos: pgvector y el diccionario de
+texto completo proponen pares de temas que comparten términos técnicos poco
+comunes, y el LLM decide cuáles son reales y explica por qué (tabla
+`tema_puentes`). Ejemplo real de este semestre: *CRC* en Redes ↔ *Códigos
+detectores y correctores de errores* en Teoría de Códigos.
+
+El agente lo usa con dos herramientas: `mapa_de_tema` (¿con qué se conecta X?) y
+`que_repasar_para` (¿qué entra en el parcial?). Consultas para mostrar en el
+navegador de Neo4j:
+
+```cypher
+// Puentes entre materias
+MATCH p = (:Materia)-[:TIENE_TEMA]->(:Tema)-[:PUENTE]-(:Tema)<-[:TIENE_TEMA]-(:Materia) RETURN p
+
+// Qué entra en una evaluación y en qué clases se vio
+MATCH (ta:Tarea)-[:EVALUA]->(t:Tema)<-[:CUBRE]-(c:Clase)
+WHERE ta.titulo CONTAINS 'Procedimientos' RETURN ta, t, c
+
+// Línea de tiempo de una materia con sus temas
+MATCH (m:Materia {codigo: 'IST7111'})<-[:DE]-(c:Clase)-[:CUBRE]->(t:Tema) RETURN c, t
+```
+
+## Demo de persistencia (sustentación)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\demo_persistencia.ps1
+```
+
+Inserta una tarea, hace `docker compose down` (borra los contenedores), muestra
+que el volumen sigue existiendo, levanta un contenedor nuevo y consulta la tarea.
+También muestra la fila que dejó el trigger de auditoría.
+
+> `docker compose down -v` sí borra los volúmenes y con ellos todos los datos.
+
+## Pruebas
+
+```powershell
+# Base de datos: procedimientos, funciones, triggers, vistas y permisos (no deja nada: ROLLBACK)
+Get-Content scripts\pruebas.sql | docker compose exec -T db psql -U agente_app -d agente
+
+# Conmutación entre proveedores de LLM (servidores falsos, sin internet ni cuota)
+docker compose exec agente python prueba_llm.py
+
+# Calidad de un modelo como cerebro del agente
+docker compose exec agente python evaluar.py --proveedor nube
+```
+
+## Respaldo y restauración
+
+```powershell
+docker compose run --rm respaldo                                   # crea backups\agente_FECHA.dump
+docker compose run --rm restaurar /backups/agente_20261107_1500.dump
+```
+
+## Estructura
+
+```
+agente/
+├── docker-compose.yml
+├── .env.example
+├── GUIA.md                  → instalación y uso paso a paso
+├── AUDITORIA.md             → hallazgos de la auditoría y qué se corrigió
+├── db/init/                 → se ejecutan en orden al crear el volumen
+│   ├── 01_esquema.sql       → tablas, restricciones, índices
+│   ├── 02_vistas.sql        → vistas y vista materializada
+│   ├── 03_funciones.sql     → herramientas del agente, resolvers y planificador
+│   ├── 04_ingesta.sql       → funciones de ingesta, temas y puentes
+│   ├── 05_procedimientos.sql
+│   ├── 06_triggers.sql
+│   ├── 07_roles.sh          → roles y permisos
+│   ├── 08_estudio.sql       → recorridos, palacios mentales y repaso FSRS
+│   └── 09_panel.sql         → tablero, calendario, sesiones del panel
+├── servicios/
+│   ├── api/                 → FastAPI
+│   ├── agente/              → cadena de modelos + herramientas + Telegram + evaluar.py
+│   ├── comun/               → llm.py (cliente con conmutación) y su prueba
+│   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
+│   ├── embeddings/          → sentence-transformers (CPU)
+│   └── cli/                 → configurar / ingestar / extraer / revisar / grafo
+├── semestres/               → un YAML por semestre (en git solo ejemplo-semestre.yaml)
+├── scripts/                 → demo_persistencia.ps1 y pruebas.sql
+└── transcribir.py           → audio → texto con la GPU (fuera de Docker)
+```
+
+## Decisiones de diseño
+
+**La lógica vive en la base.** Validaciones, choques de horario, planificación,
+auditoría y cierres en cascada están en funciones, procedimientos y triggers. Da
+igual si el cambio llega por el agente, la API, Adminer o `psql`: las reglas se
+cumplen igual.
+
+**El agente no escribe SQL.** Solo llama herramientas, que son endpoints de la
+API, que son funciones de la base. Da seguridad y permite cambiar el esquema sin
+reeducar al modelo.
+
+**El modelo es reemplazable y puede faltar.** Una cadena de proveedores con
+conmutación automática, comandos que no usan LLM y una bitácora de consumo
+(`uso_llm`). El proyecto estuvo detenido por depender de un solo free tier; ahora
+quedarse sin cuota degrada el servicio, no lo tumba.
+
+**Pedirle menos al modelo.** El modelo nombra las cosas como el usuario ("el
+taller de redes") y la base resuelve el id (`resolver_tarea`, `resolver_evento`):
+cada acción cuesta una llamada al LLM, no dos. Los resultados vuelven como texto
+compacto en vez de JSON, las fechas son locales y el prompt trae un calendario
+para que no tenga que calcular qué día cae el jueves. Eso es lo que permite que
+un modelo de 4B sirva de respaldo.
+
+**El planificador es determinista.** `planificar()` en PL/pgSQL reparte las
+tareas en los huecos libres con multirangos, respetando un tope diario y pausas.
+Los LLM son malos empaquetando tareas con restricciones: solapan bloques y olvidan
+entregas.
+
+**Los errores son frases.** Cuando `agendar_sesion` falla dice "choca con clase
+de Teoría de Códigos el 03/09 de 12:00 a 14:00 en 35G1". El modelo lo lee y
+reintenta solo.
+
+**Nada de las transcripciones entra directo al calendario.** Las tareas
+detectadas pasan por `propuestas`, con la cita literal del profesor y el
+fragmento de origen. Los temas sí entran directo: un tema mal extraído cuesta
+poco, un parcial fantasma en la agenda cuesta mucho. Lo que devuelve el LLM se
+valida antes de tocar la base, y la base tolera lo que se escape (`fecha_segura`).
+
+**Lo que cambia el calendario en bloque exige aprobación, y no solo en el
+prompt.** `confirmar_plan` y `resolver_propuestas` se rechazan en código si el
+último mensaje del usuario no lo aprueba.
+
+**Un solo modelo de embeddings, en un solo lugar.** El microservicio
+`embeddings` lo usan tanto la ingesta como la búsqueda. Si cada lado usara un
+modelo distinto, los vectores no serían comparables y la búsqueda fallaría sin
+dar ningún error.
+
+**Relacional para la verdad, grafo para las preguntas de camino.** Lo
+transaccional y las reglas están en PostgreSQL. Neo4j recibe una proyección de
+solo lectura para las consultas que son recorridos (evaluación → temas → clases,
+puentes entre materias) y para verlas dibujadas.
+
+**Un semestre es una fila, no una base nueva.** Archivar es apagar un flag. El
+historial de todos los semestres queda consultable en el mismo lugar.

@@ -1,0 +1,391 @@
+-- =============================================================
+-- Pruebas de los objetos de la base (procedimientos, funciones,
+-- triggers, vistas y permisos).
+--
+--   docker compose exec -T db psql -U agente_app -d agente < scripts/pruebas.sql
+--
+-- Todo corre dentro de BEGIN ... ROLLBACK: no deja nada en la base.
+-- Cada bloque DO falla con un mensaje claro si algo no se cumple.
+-- =============================================================
+
+\set ON_ERROR_STOP on
+\pset footer off
+begin;
+
+\echo
+\echo '== 1. PROCEDIMIENTOS: configurar un semestre de prueba'
+call sp_configurar_semestre('Semestre de prueba', '2030-01-20', '2030-06-01',
+                            9, '2030-10', 'prueba', null);
+call sp_registrar_materia('Semestre de prueba', ' tst1001 ', '9999',
+                          'Materia de Prueba', 'Profe X', '#abcdef', null, 3, null);
+call sp_reemplazar_horario('Semestre de prueba', 'TST1001',
+     '[{"dia":"lunes","inicio":"08:00","fin":"10:00","salon":"A1"},
+       {"dia":"miércoles","inicio":"08:00","fin":"09:00"}]');
+
+select codigo, nrc, color from materias where nrc = '9999';
+
+do $$ begin
+  assert (select codigo from materias where nrc = '9999') = 'TST1001',
+    'el trigger de normalizacion deberia dejar el codigo en mayusculas y sin espacios';
+  assert (select color from materias where nrc = '9999') = '#ABCDEF',
+    'el trigger deberia normalizar el color';
+  assert (select count(*) from bloques_horario b join materias m on m.id = b.materia_id
+          where m.nrc = '9999') = 2, 'deberia haber 2 bloques';
+end $$;
+
+\echo
+\echo '== 2. RESTRICCION DE EXCLUSION: dos clases a la misma hora'
+do $$
+declare v_id uuid;   -- dentro de PL/pgSQL, un parametro INOUT necesita variable
+begin
+  begin
+    call sp_registrar_materia('Semestre de prueba', 'TST1002', '9998', 'Otra', null, null, null, null, v_id);
+    call sp_reemplazar_horario('Semestre de prueba', 'TST1002',
+         '[{"dia":"lunes","inicio":"09:00","fin":"11:00"}]');
+    raise exception 'debio fallar por solape';
+  exception when others then
+    assert sqlerrm like '%se cruza con otra clase%', 'mensaje inesperado: ' || sqlerrm;
+    raise notice 'OK, rechazado con: %', sqlerrm;
+  end;
+end $$;
+
+\echo
+\echo '== 3. ACTIVAR SEMESTRE (solo uno activo a la vez)'
+call sp_activar_semestre('Semestre de prueba');
+select nombre, activo from semestres order by fecha_inicio;
+do $$ begin
+  assert (select count(*) from semestres where activo) = 1, 'debe haber un solo semestre activo';
+end $$;
+
+\echo
+\echo '== 4. FUNCIONES: crear tareas, proyecto con subtareas'
+select crear_tarea('Proyecto de prueba', 'TST1001', 'proyecto', '2030-05-01 23:59-05') as r \gset p_
+select (:'p_r'::jsonb ->> 'id') as proyecto_id \gset
+select crear_tarea('Sub A', 'TST1001', 'entrega', '2030-04-01 23:59-05', 60, 4,
+                   null, null, 'manual', :'proyecto_id') ->> 'id' as sub_a \gset
+select crear_tarea('Sub B', 'TST1001', 'entrega', '2030-04-15 23:59-05', 90, 3,
+                   null, null, 'manual', :'proyecto_id') ->> 'id' as sub_b \gset
+
+select crear_tarea('', 'TST1001') ->> 'error' as error_titulo_vacio;
+select crear_tarea('X', 'Astrologia') ->> 'error' as error_materia;
+
+\echo
+\echo '== 5. TRIGGERS: completar subtareas cierra el proyecto solo'
+select completar_tarea(:'sub_a', 50) ->> 'mensaje' as completar_a;
+select titulo, estado, completada_en is not null as tiene_fecha from tareas
+ where id in (:'proyecto_id', :'sub_a', :'sub_b') order by titulo;
+do $$ begin
+  assert (select estado from tareas where titulo = 'Proyecto de prueba') = 'pendiente',
+    'el proyecto no debe cerrarse con una subtarea abierta';
+end $$;
+
+select completar_tarea(:'sub_b') ->> 'mensaje' as completar_b;
+do $$ begin
+  assert (select estado from tareas where titulo = 'Proyecto de prueba') = 'hecha',
+    'el trigger deberia marcar el proyecto como hecho';
+  assert (select completada_en from tareas where titulo = 'Proyecto de prueba') is not null,
+    'el trigger BEFORE deberia poner completada_en';
+end $$;
+select titulo, estado from tareas where id = :'proyecto_id';
+
+\echo
+\echo '== 6. TRIGGER: reabrir una tarea limpia completada_en (CHECK coherente)'
+update tareas set estado = 'en_progreso' where id = :'sub_b';
+select titulo, estado, completada_en from tareas where id = :'sub_b';
+
+\echo
+\echo '== 7. AUDITORIA (trigger AFTER con OLD y NEW)'
+select operacion, registro, cambios from v_auditoria
+ where registro_id in (:'sub_b', :'proyecto_id')
+ order by id limit 6;
+do $$ begin
+  assert exists (select 1 from auditoria where tabla = 'tareas' and operacion = 'UPDATE'
+                 and cambios ? 'estado'), 'la auditoria deberia registrar el cambio de estado';
+end $$;
+
+\echo
+\echo '== 8. VISTAS'
+select codigo, materia, tareas_abiertas, tareas_hechas from v_resumen_materias;
+select dia, hora_inicio, hora_fin, codigo, salon from v_horario;
+select nombre, activo, materias, tareas from v_semestres where nombre = 'Semestre de prueba';
+
+\echo
+\echo '== 9. AGENDA Y HUECOS LIBRES (lunes 2030-01-21)'
+select to_char(inicio, 'HH24:MI') as inicio, to_char(fin, 'HH24:MI') as fin, tipo, titulo
+  from agenda('2030-01-21');
+select to_char(inicio, 'HH24:MI') as inicio, to_char(fin, 'HH24:MI') as fin, minutos
+  from huecos_libres('2030-01-21', '2030-01-21', 60);
+
+\echo
+\echo '== 10. agendar_sesion: choque con clase devuelve el error en prosa'
+select agendar_sesion('2030-01-21 08:30-05', '2030-01-21 09:30-05', :'sub_b') ->> 'error' as error;
+
+\echo
+\echo '== 11. IDEAS: anotar y convertir en tarea'
+select crear_idea('Bot para el semillero', 'algo con HPC', 'TST1001', array['hpc']) ->> 'id' as idea \gset
+select convertir_idea(:'idea', 'proyecto', '2030-05-20 23:59-05') ->> 'mensaje' as convertida;
+select titulo, estado, tarea_id is not null as enlazada from ideas where id = :'idea';
+
+\echo
+\echo '== 12. PERMISOS: agente_app no puede borrar la auditoria ni crear tablas'
+do $$ begin
+  begin
+    delete from auditoria;
+    raise exception 'debio fallar';
+  exception when insufficient_privilege then
+    raise notice 'OK, DELETE en auditoria denegado';
+  end;
+  begin
+    create table hackeo (x int);
+    raise exception 'debio fallar';
+  exception when insufficient_privilege then
+    raise notice 'OK, CREATE TABLE denegado';
+  end;
+end $$;
+
+\echo
+\echo '== 13. DEDUPLICACION: "Parcial 1" y "Parcial 2" son propuestas distintas'
+select numeros_en('Segundo Examen Parcial') as segundo, numeros_en('Taller III') as taller_3;
+select registrar_propuesta('tarea',
+  '{"titulo":"Parcial 1","materia":"TST1001","fecha_limite":"2030-03-01"}', 0.9) ->> 'duplicada' as p1;
+select registrar_propuesta('tarea',
+  '{"titulo":"Parcial 2","materia":"TST1001","fecha_limite":"2030-04-20"}', 0.9) ->> 'duplicada' as p2;
+select registrar_propuesta('tarea',
+  '{"titulo":"Parcial 2 ","materia":"TST1001","fecha_limite":"2030-04-21"}', 0.95) ->> 'duplicada' as p2_repetido;
+do $$ begin
+  assert (select count(*) from propuestas where payload->>'materia' = 'TST1001') = 2,
+    'deberian quedar dos propuestas: Parcial 1 y Parcial 2';
+end $$;
+
+\echo
+\echo '== 14. ROBUSTEZ: una fecha basura del extractor no tumba la vista de propuestas'
+select registrar_propuesta('tarea',
+  '{"titulo":"Exposicion grupal","materia":"TST1001","fecha_limite":"la proxima semana","esfuerzo_est_min":"2 horas"}',
+  0.4) ->> 'ok' as registrada;
+select titulo, fecha, vencida from v_propuestas where materia = 'TST1001' order by titulo;
+select (aceptar_propuesta(id) ->> 'error') as error_en_prosa
+  from propuestas where payload->>'titulo' = 'Exposicion grupal';
+
+\echo
+\echo '== 15. FECHAS: a_timestamp_local y su error legible'
+select a_timestamp_local('2030-03-01') as solo_fecha,
+       a_timestamp_local('2030-03-01T15:00') as hora_local,
+       a_timestamp_local('2030-03-01T15:00:00-05:00') as con_offset;
+do $$ begin
+  begin
+    perform a_timestamp_local('pasado manana');
+    raise exception 'debio fallar';
+  exception when invalid_datetime_format then
+    raise notice 'OK, rechazado con: %', sqlerrm;
+  end;
+end $$;
+
+\echo
+\echo '== 16. RESOLVER: el agente nombra las cosas, la base encuentra el id'
+select crear_tarea('Taller de subredes', 'TST1001', 'taller',
+                   (current_date + 6)::timestamptz + interval '23 hours', 200) ->> 'id' as taller \gset
+select crear_tarea('Taller de enrutamiento', 'TST1001', 'taller',
+                   (current_date + 9)::timestamptz + interval '23 hours', 90) ->> 'id' as taller2 \gset
+select resolver_tarea('subredes') ->> 'titulo' as por_fragmento;
+select resolver_tarea(left(:'taller', 8)) ->> 'titulo' as por_prefijo_de_id;
+select left(resolver_tarea('taller') ->> 'error', 60) as ambigua;
+select (select codigo from materias where id = resolver_materia('MP')) as por_sigla,
+       (select codigo from materias where id = resolver_materia('TST1001 Materia de Prueba')) as codigo_y_nombre;
+do $$ begin
+  assert (resolver_tarea('subredes') ->> 'ok')::boolean, 'deberia resolver por fragmento del titulo';
+  assert not (resolver_tarea('taller') ->> 'ok')::boolean, 'dos talleres: no debe adivinar';
+  assert resolver_materia('MP') is not null, 'deberia resolver la sigla MP de Materia de Prueba';
+end $$;
+
+\echo
+\echo '== 17. PLANIFICADOR con el rol de la app (antes fallaba: usaba una tabla temporal)'
+select fijar_preferencia('max_min_dia', '120') ->> 'mensaje' as preferencia;
+select fijar_preferencia('estudio_hasta', '25:00') ->> 'error' as preferencia_invalida;
+select planificar(current_date, current_date + 6) as plan \gset
+select (:'plan'::jsonb ->> 'sesiones_propuestas')::int as propuestas, :'plan'::jsonb ->> 'nota' as nota;
+select (inicio_programado at time zone tz_local())::date as dia, count(*) as bloques,
+       sum(extract(epoch from fin_programado - inicio_programado) / 60)::int as minutos
+  from sesiones_estudio where estado = 'propuesta' group by 1 order by 1;
+do $$ begin
+  assert (select count(*) from sesiones_estudio where estado = 'propuesta'
+            and tarea_id in (select id from tareas where titulo like 'Taller de%')) >= 2,
+    'el planificador deberia proponer sesiones para los talleres';
+  assert not exists (
+    select 1 from sesiones_estudio where estado = 'propuesta'
+    group by (inicio_programado at time zone tz_local())::date
+    having sum(extract(epoch from fin_programado - inicio_programado) / 60) > 120),
+    'ningun dia debe pasar del tope max_min_dia';
+  assert not exists (select 1 from sesiones_estudio
+                     where estado = 'propuesta' and inicio_programado < now()),
+    'no debe proponer sesiones en el pasado';
+end $$;
+select confirmar_plan(current_date, current_date + 6) ->> 'mensaje' as confirmado;
+select planificar(current_date, current_date + 6) ->> 'sesiones_propuestas' as al_replanificar;
+do $$ begin
+  assert not exists (select 1 from sesiones_estudio se join tareas t on t.id = se.tarea_id
+                     where se.estado = 'propuesta' and t.titulo = 'Taller de enrutamiento'),
+    'replanificar tras confirmar no debe duplicar lo ya agendado';
+end $$;
+
+\echo
+\echo '== 18. TRIGGER: marcar una sesion suma el esfuerzo real a la tarea'
+select id as sesion from sesiones_estudio
+ where estado = 'agendada' and tarea_id = :'taller' order by inicio_programado limit 1 \gset
+select marcar_sesion(:'sesion', 'completada', 50) ->> 'mensaje' as marcada;
+select titulo, estado, esfuerzo_real_min from tareas where id = :'taller';
+do $$ begin
+  assert (select esfuerzo_real_min from tareas where titulo = 'Taller de subredes') = 50,
+    'el trigger deberia sumar los 50 minutos reales';
+  assert (select estado from tareas where titulo = 'Taller de subredes') = 'en_progreso',
+    'la tarea deberia pasar a en_progreso';
+end $$;
+
+\echo
+\echo '== 19. EDITAR Y CANCELAR: cancelar un proyecto cancela sus subtareas'
+select actualizar_tarea(:'taller2', p_prioridad => 5,
+                        p_fecha_limite => a_timestamp_local((current_date + 12)::text)) ->> 'mensaje' as editada;
+select crear_tarea('Proyecto a cancelar', 'TST1001', 'proyecto') ->> 'id' as pc \gset
+select crear_tarea('Avance 1', 'TST1001', 'entrega', null, 60, 3, null, null, 'manual', :'pc') ->> 'id' as av1 \gset
+select crear_tarea('Avance 2', 'TST1001', 'entrega', null, 60, 3, null, null, 'manual', :'pc') ->> 'id' as av2 \gset
+select actualizar_tarea(:'pc', p_estado => 'cancelada') ->> 'mensaje' as cancelado;
+select titulo, estado from tareas where id in (:'pc', :'av1', :'av2') order by titulo;
+do $$ begin
+  assert (select count(*) from tareas where titulo in ('Avance 1','Avance 2')
+            and estado = 'cancelada') = 2, 'las subtareas deberian cancelarse con el proyecto';
+  assert (select estado from tareas where titulo = 'Proyecto a cancelar') = 'cancelada',
+    'las subtareas canceladas NO deben marcar el proyecto como hecho';
+end $$;
+
+\echo
+\echo '== 20. EVENTOS: crear, mover (conserva la duracion) y eliminar con rastro en auditoria'
+select crear_evento('Cita de prueba', a_timestamp_local((current_date + 3)::text || 'T15:00'),
+                    a_timestamp_local((current_date + 3)::text || 'T16:30'), 'salud') ->> 'id' as ev \gset
+select actualizar_evento(:'ev', p_inicio => a_timestamp_local((current_date + 3)::text || 'T17:00')) ->> 'mensaje' as movido;
+do $$ begin
+  assert (select fin - inicio from eventos where titulo = 'Cita de prueba') = interval '90 minutes',
+    'mover un evento solo con el inicio debe conservar su duracion';
+end $$;
+select resolver_evento('cita de prueba') ->> 'ok' as se_resuelve_por_titulo;
+select eliminar_evento(:'ev') ->> 'mensaje' as eliminado;
+select operacion, antes ->> 'titulo' as fila_borrada from auditoria
+ where tabla = 'eventos' and registro_id = :'ev' order by id;
+do $$ begin
+  assert exists (select 1 from auditoria where tabla = 'eventos' and operacion = 'DELETE'
+                 and antes ->> 'titulo' = 'Cita de prueba'),
+    'el DELETE debe quedar en la auditoria con la fila completa (OLD)';
+end $$;
+
+\echo
+\echo '== 21. N:M sesion_temas: en que clases se vio cada tema'
+select registrar_sesion_clase('TST1001', '2030-02-04') ->> 'id' as clase1 \gset
+select registrar_sesion_clase('TST1001', '2030-02-11') ->> 'id' as clase2 \gset
+select registrar_tema('TST1001', 'Primera forma normal', null, null, '2030-02-04', :'clase1') ->> 'fusionado' as t1;
+select registrar_tema('TST1001', 'Segunda forma normal', null, null, '2030-02-11', :'clase2') ->> 'fusionado' as t2_no_se_fusiona;
+select registrar_tema('TST1001', 'Primera Forma Normal ', null, null, '2030-02-11', :'clase2') ->> 'fusionado' as t1_repetido;
+select tema, clases, primera_clase, ultima_clase from v_temas where codigo = 'TST1001' order by tema;
+do $$ begin
+  assert (select count(*) from v_temas where codigo = 'TST1001') = 2,
+    'Primera y Segunda forma normal son dos temas, no uno';
+  assert (select clases from v_temas where codigo = 'TST1001' and tema = 'Primera forma normal') = 2,
+    'la primera forma normal se vio en dos clases';
+end $$;
+
+\echo
+\echo '== 22. RESUMEN DIARIO Y USO DEL LLM'
+select jsonb_object_keys(resumen_diario()) as secciones;
+select registrar_uso_llm('cli', 'extraccion', 'nube', 'modelo-de-prueba', 200, 1500, 300, 900);
+select registrar_uso_llm('cli', 'extraccion', 'nube', 'modelo-de-prueba', 429, null, null, 120, 'cuota');
+select proveedor, modelo, peticiones, exitosas, sin_cuota, tokens_entrada from v_uso_llm
+ where modelo = 'modelo-de-prueba';
+
+\echo
+\echo '== 23. CERRAR SEMESTRE: lo abierto se cancela, y cancelar no es "hacer"'
+select crear_tarea('Proyecto sin terminar', 'TST1001', 'proyecto') ->> 'id' as pst \gset
+select crear_tarea('Parte A', 'TST1001', 'entrega', null, 60, 3, null, null, 'manual', :'pst') ->> 'id' as pa \gset
+call sp_cerrar_semestre('Semestre de prueba');
+select titulo, estado, completada_en is not null as con_fecha_de_completado
+  from tareas where id in (:'pst', :'pa', :'sub_b') order by titulo;
+do $$ begin
+  assert (select estado from tareas where titulo = 'Proyecto sin terminar') = 'cancelada',
+    'cerrar el semestre no debe dejar como HECHO un proyecto que nunca se termino';
+  assert (select completada_en from tareas where titulo = 'Proyecto sin terminar') is null,
+    'un proyecto cancelado no lleva fecha de completado';
+  assert (select estado from tareas where titulo = 'Proyecto de prueba') = 'hecha',
+    'lo que ya estaba hecho sigue hecho';
+end $$;
+
+\echo
+\echo '== 24. PALACIO MENTAL: todo o nada, tarjetas y renumeracion (08_estudio.sql)'
+select guardar_recorrido('Recorrido de prueba', array['Puerta', 'Cama', 'Escritorio', 'Ventana']) ->> 'id' as rec \gset
+select guardar_palacio(jsonb_build_object('sesion_clase_id', :'clase1', 'recorrido_id', :'rec',
+  'estaciones', jsonb_build_array(
+    jsonb_build_object('lugar', 'Puerta', 'concepto', 'Una sola cosa', 'imagen', 'imagen 1')))) ->> 'ok' as con_una_estacion;
+select guardar_palacio(jsonb_build_object('sesion_clase_id', :'clase1', 'recorrido_id', :'rec', 'hilo', 'hilo',
+  'estaciones', jsonb_build_array(
+    jsonb_build_object('lugar', 'Puerta', 'concepto', '1FN', 'imagen', 'i1', 'tema', 'Primera forma normal',
+                       'pregunta', '¿Que exige la 1FN?', 'respuesta', 'Valores atomicos'),
+    jsonb_build_object('lugar', 'Cama', 'concepto', '2FN', 'imagen', 'i2', 'tema', 'Segunda forma normal',
+                       'pregunta', '¿Y la 2FN?', 'respuesta', 'Sin dependencias parciales'),
+    jsonb_build_object('lugar', 'Escritorio', 'concepto', '3FN', 'imagen', 'i3')))) as pal \gset
+select :'pal'::jsonb ->> 'id' as pal_id \gset
+do $$ begin
+  assert (select count(*) from palacios p join sesiones_clase s on s.id = p.sesion_clase_id
+           join materias m on m.id = s.materia_id where m.codigo = 'TST1001') = 1,
+    'el palacio con 1 estacion no debe dejar nada (todo o nada); el de 3 si';
+  assert (select count(*) from tarjetas t join palacio_estaciones e on e.id = t.estacion_id
+           join palacios p on p.id = e.palacio_id join materias m on m.id = p.materia_id
+           where m.codigo = 'TST1001') = 2,
+    'cada estacion con pregunta y respuesta crea una tarjeta de repaso';
+  assert (select count(*) from palacio_estaciones e join palacios p on p.id = e.palacio_id
+           join materias m on m.id = p.materia_id
+           where m.codigo = 'TST1001' and e.tema_id is not null) = 2,
+    'las estaciones se enlazan al tema parecido de la materia';
+end $$;
+delete from palacio_estaciones where palacio_id = :'pal_id' and orden = 1;
+select orden, concepto from palacio_estaciones where palacio_id = :'pal_id' order by orden;
+do $$ begin
+  assert (select array_agg(orden::int order by orden) from palacio_estaciones e join palacios p on p.id = e.palacio_id
+           join materias m on m.id = p.materia_id where m.codigo = 'TST1001') = array[1, 2],
+    'el trigger debe renumerar las estaciones sin dejar huecos';
+end $$;
+
+\echo
+\echo '== 25. REPASO ESPACIADO FSRS: una buena respuesta aleja el proximo repaso'
+select t.id as tarjeta from tarjetas t join materias m on m.id = t.materia_id
+ where m.codigo = 'TST1001' limit 1 \gset
+select repasar_tarjeta(:'tarjeta', 3) ->> 'ok' as repaso_bien;
+select repasar_tarjeta(:'tarjeta', 9) ->> 'ok' as calificacion_invalida;
+do $$
+declare v tarjetas;
+begin
+  select t.* into v from tarjetas t join materias m on m.id = t.materia_id
+   where m.codigo = 'TST1001' and t.reps > 0;
+  assert found, 'el repaso debe contar en la tarjeta';
+  assert v.due > now(), 'tras responder bien, el siguiente repaso queda en el futuro';
+  assert v.stability > 0, 'FSRS debe asignar una estabilidad';
+  assert retencion(10, 0) > 0.99 and retencion(10, 10) between 0.85 and 0.95,
+    'la retencion es ~90 % cuando han pasado tantos dias como la estabilidad';
+end $$;
+
+\echo
+\echo '== 26. PANEL: sesiones con hash, revocacion y limite de intentos (09_panel.sql)'
+select panel_abrir_sesion(repeat('a', 64), '10.0.0.1', 'prueba') is not null as sesion_abierta;
+do $$
+declare i int;
+begin
+  assert panel_validar_sesion(repeat('a', 64)), 'una sesion recien abierta es valida';
+  assert not panel_validar_sesion(repeat('b', 64)), 'un token desconocido no entra';
+  perform panel_revocar(p_excepto_hash => repeat('z', 64));
+  assert not panel_validar_sesion(repeat('a', 64)), 'una sesion revocada no entra';
+  assert (panel_puede_intentar('10.9.9.9') ->> 'ok')::boolean, 'una IP nueva puede intentar';
+  for i in 1..5 loop perform panel_registrar_intento('10.9.9.9', false); end loop;
+  assert not (panel_puede_intentar('10.9.9.9') ->> 'ok')::boolean,
+    'tras 5 fallos la IP espera 15 minutos';
+  assert (panel_puede_intentar('10.8.8.8') ->> 'ok')::boolean, 'otra IP no queda bloqueada';
+end $$;
+select jsonb_object_keys(tablero()) as secciones_del_tablero;
+select tipo, count(*) from calendario(current_date, current_date + 6) group by tipo order by tipo;
+
+\echo
+\echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
+rollback;

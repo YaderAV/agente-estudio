@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Entrar</title>
+<link rel="icon" href="/publico/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/publico/estilos.css">
+</head>
+<body>
+<main class="login">
+  <form id="entrar" autocomplete="on">
+    <div class="marca">
+      <img src="/publico/icono.svg" alt="">
+      <div>
+        <h1>Secretario académico</h1>
+        <div class="suave pequeno">Panel privado</div>
+      </div>
+    </div>
+    <!-- Un campo de usuario oculto: asi el gestor de claves del navegador guarda la entrada. -->
+    <input class="oculto" type="text" name="username" value="panel" autocomplete="username" tabindex="-1" aria-hidden="true">
+    <label class="rotulo" for="clave">Clave</label>
+    <input class="campo" id="clave" name="password" type="password" autocomplete="current-password"
+           maxlength="200" required autofocus>
+    <p class="error" id="error" role="alert"></p>
+    <button class="boton primario" id="boton" type="submit" style="width:100%">Entrar</button>
+  </form>
+</main>
+<script src="/publico/login.js" defer></script>
+</body>
+</html>

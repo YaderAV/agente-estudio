@@ -1,0 +1,287 @@
+// =============================================================
+// Lo que se puede HACER desde varias pantallas: crear y editar
+// entregas, eventos y sesiones, armar el plan de estudio, generar un
+// palacio mental. Cada accion es una llamada a una funcion de la base
+// (a traves de la API); aqui solo esta el formulario.
+// =============================================================
+
+import {
+  h, api, enviar, agente, formulario, dialogo, confirmar, avisar, cambio, estado, hoy, hora,
+  fechaISO, sumarDias, diaLargo, fechaHora, cuando, minTexto, chipMateria, ir, p2, ico,
+} from "./nucleo.js";
+
+const TIPOS_TAREA = ["entrega", "taller", "quiz", "parcial", "proyecto", "lectura", "exposicion",
+  "pendiente", "personal"];
+const TIPOS_EVENTO = ["personal", "academico", "trabajo", "salud", "viaje", "otro"];
+const PRIORIDADES = [[1, "1 · baja"], [2, "2"], [3, "3 · normal"], [4, "4"], [5, "5 · crítica"]];
+const materias = () => [["", "Sin materia"], ...estado.cursos.map((c) => [c.codigo, c.materia])];
+
+const hecho = (r, omision) => {
+  avisar(r?.mensaje || omision);
+  cambio();
+};
+
+// ---------- entregas y tareas ----------
+
+export function nuevaTarea({ materia = "", fecha = "" } = {}) {
+  return formulario({
+    titulo: "Nueva entrega",
+    campos: [
+      { n: "titulo", rotulo: "Qué hay que entregar", requerido: true },
+      [{ n: "materia", rotulo: "Materia", tipo: "select", opciones: materias(), valor: materia },
+        { n: "tipo", rotulo: "Tipo", tipo: "select", opciones: TIPOS_TAREA, valor: "entrega" }],
+      [{ n: "fecha", rotulo: "Fecha límite", tipo: "fecha", valor: fecha },
+        { n: "hora", rotulo: "Hora", tipo: "hora", valor: "23:59" }],
+      [{ n: "esfuerzo_est_min", rotulo: "Tiempo que calculas (min)", tipo: "numero", min: 5, paso: 5,
+        ayuda: "Con esto el planificador reserva las sesiones." },
+      { n: "peso_nota", rotulo: "Peso en la nota (%)", tipo: "numero", min: 0, max: 100, paso: "any" }],
+    ],
+    guardar: "Crear",
+    al: async (v) => hecho(await enviar("/tareas", {
+      titulo: v.titulo, materia: v.materia, tipo: v.tipo,
+      fecha_limite: v.fecha ? `${v.fecha}T${v.hora || "23:59"}` : null,
+      esfuerzo_est_min: v.esfuerzo_est_min, peso_nota: v.peso_nota, origen: "manual",
+    }), "Entrega creada."),
+  });
+}
+
+export const completarTarea = async (id) => hecho(await enviar(`/tareas/${id}/completar`), "Hecha.");
+
+export async function estudiarAhora({ tarea_id = null, tema_id = null } = {}) {
+  hecho(await enviar("/estudio/iniciar", { tarea_id, tema_id }), "Sesión iniciada.");
+}
+
+export async function verTarea(id) {
+  const t = await api(`/tareas/${id}`);
+  const abierta = t.estado === "pendiente" || t.estado === "en_progreso";
+  const codigo = estado.cursos.find((c) => c.materia_id === t.materia_id)?.codigo;
+  const sub = [codigo, t.tipo, abierta ? null : t.estado,
+    t.esfuerzo_real_min ? `llevas ${minTexto(t.esfuerzo_real_min)}` : null].filter(Boolean).join(" · ");
+  return formulario({
+    titulo: t.titulo, sub,
+    campos: [
+      { n: "titulo", rotulo: "Título", valor: t.titulo, requerido: true },
+      [{ n: "fecha", rotulo: "Fecha límite", tipo: "fecha", valor: t.fecha_limite ? fechaISO(t.fecha_limite) : "" },
+        { n: "hora", rotulo: "Hora", tipo: "hora", valor: t.fecha_limite ? hora(t.fecha_limite) : "23:59" }],
+      [{ n: "prioridad", rotulo: "Prioridad", tipo: "select", opciones: PRIORIDADES, valor: t.prioridad },
+        { n: "tipo", rotulo: "Tipo", tipo: "select", opciones: TIPOS_TAREA, valor: t.tipo }],
+      [{ n: "esfuerzo_est_min", rotulo: "Tiempo que calculas (min)", tipo: "numero", min: 5, paso: 5,
+        valor: t.esfuerzo_est_min },
+      { n: "peso_nota", rotulo: "Peso en la nota (%)", tipo: "numero", min: 0, max: 100, paso: "any",
+        valor: t.peso_nota }],
+      t.subtareas?.length ? { nodo: h("div",
+        h("label", { class: "rotulo" }, `Partes · ${t.subtareas.filter((s) => s.estado === "hecha").length} de ${t.subtareas.length} hechas`),
+        h("div", { class: "lista" }, t.subtareas.map((s) => h("div", { class: "item" + (s.estado === "hecha" ? " hecha" : "") },
+          h("div", { class: "crece" }, h("div", { class: "titulo" }, s.titulo),
+            h("div", { class: "meta" }, s.estado === "hecha" ? "hecha" : cuando(s.fecha_limite))))))) } : null,
+    ],
+    extra: abierta ? [
+      { texto: "Cancelarla", clase: "fantasma peligro", al: async () => {
+        if (!(await confirmar("¿Cancelar esta entrega?", "Deja de aparecer en pendientes. Se puede reabrir.", "Cancelarla", true))) return false;
+        hecho(await enviar(`/tareas/${id}`, { estado: "cancelada" }, "PATCH"), "Cancelada.");
+      } },
+      { texto: "Estudiar ahora", al: () => estudiarAhora({ tarea_id: id }) },
+      { texto: "Ya la hice", al: () => completarTarea(id) },
+    ] : [{ texto: "Reabrir", al: async () => hecho(await enviar(`/tareas/${id}`, { estado: "pendiente" }, "PATCH"), "Reabierta.") }],
+    al: async (v) => hecho(await enviar(`/tareas/${id}`, {
+      titulo: v.titulo !== t.titulo ? v.titulo : null,
+      fecha_limite: v.fecha ? `${v.fecha}T${v.hora || "23:59"}` : null,
+      prioridad: Number(v.prioridad), tipo: v.tipo,
+      esfuerzo_est_min: v.esfuerzo_est_min, peso_nota: v.peso_nota,
+    }, "PATCH"), "Guardado."),
+  });
+}
+
+// ---------- eventos ----------
+
+const masUnaHora = (hhmm) => {
+  const [hh, mm] = hhmm.split(":").map(Number);
+  return `${p2(Math.min(hh + 1, 23))}:${p2(hh >= 23 ? 59 : mm)}`;
+};
+
+export function nuevoEvento({ fecha = hoy(), inicio = "15:00" } = {}) {
+  return formulario({
+    titulo: "Nuevo evento",
+    sub: "Una cita, una reunión, un viaje: algo que ocupa tiempo y no es clase ni estudio.",
+    campos: [
+      { n: "titulo", rotulo: "Título", requerido: true },
+      { n: "fecha", rotulo: "Día", tipo: "fecha", valor: fecha, requerido: true },
+      [{ n: "inicio", rotulo: "Desde", tipo: "hora", valor: inicio, requerido: true },
+        { n: "fin", rotulo: "Hasta", tipo: "hora", valor: masUnaHora(inicio), requerido: true }],
+      [{ n: "tipo", rotulo: "Tipo", tipo: "select", opciones: TIPOS_EVENTO, valor: "personal" },
+        { n: "ubicacion", rotulo: "Lugar" }],
+      { n: "bloquea", rotulo: "Ocupa el tiempo (el planificador no agenda estudio encima)", tipo: "casilla", valor: true },
+    ],
+    guardar: "Crear",
+    al: async (v) => hecho(await enviar("/eventos", {
+      titulo: v.titulo, inicio: `${v.fecha}T${v.inicio}`, fin: `${v.fecha}T${v.fin}`,
+      tipo: v.tipo, ubicacion: v.ubicacion, bloquea: v.bloquea,
+    }), "Evento creado."),
+  });
+}
+
+// ev: fila de calendario() de tipo "evento"
+export function verEvento(ev) {
+  return formulario({
+    titulo: ev.titulo, sub: `${diaLargo(ev.inicio)} · ${hora(ev.inicio)} a ${hora(ev.fin)}`,
+    campos: [
+      { n: "titulo", rotulo: "Título", valor: ev.titulo, requerido: true },
+      { n: "fecha", rotulo: "Día", tipo: "fecha", valor: fechaISO(ev.inicio), requerido: true },
+      [{ n: "inicio", rotulo: "Desde", tipo: "hora", valor: hora(ev.inicio), requerido: true },
+        { n: "fin", rotulo: "Hasta", tipo: "hora", valor: hora(ev.fin), requerido: true }],
+      { n: "ubicacion", rotulo: "Lugar", valor: ev.detalle },
+    ],
+    extra: [{ texto: "Eliminar", clase: "fantasma peligro", al: async () => {
+      if (!(await confirmar(`¿Eliminar "${ev.titulo}"?`, null, "Eliminar", true))) return false;
+      hecho(await api(`/eventos/${ev.id}`, { metodo: "DELETE" }), "Evento eliminado.");
+    } }],
+    al: async (v) => hecho(await enviar(`/eventos/${ev.id}`, {
+      titulo: v.titulo, inicio: `${v.fecha}T${v.inicio}`, fin: `${v.fecha}T${v.fin}`, ubicacion: v.ubicacion,
+    }, "PATCH"), "Guardado."),
+  });
+}
+
+// ---------- sesiones de estudio ----------
+
+export const marcarSesion = async (id, estadoNuevo) =>
+  hecho(await enviar(`/sesiones/${id}/marcar`, { estado: estadoNuevo }),
+    estadoNuevo === "completada" ? "Sesión completada." : "Sesión omitida.");
+
+export const iniciarSesion = async (id) => hecho(await enviar(`/sesiones/${id}/iniciar`), "Sesión iniciada.");
+export const terminarSesion = async (id) => hecho(await enviar(`/sesiones/${id}/terminar`), "Sesión terminada.");
+
+export async function confirmarPlan(desde, hasta = desde) {
+  hecho(await enviar("/plan/confirmar", { desde, hasta }), "Plan confirmado.");
+}
+
+// ev: fila de calendario() de tipo "estudio"
+export function verSesion(ev) {
+  const dia = fechaISO(ev.inicio);
+  const acciones = { propuesta: [
+    { texto: "Confirmar las de este día", clase: "primario", al: () => confirmarPlan(dia) },
+  ], agendada: [
+    { texto: "No pude", clase: "fantasma", al: () => marcarSesion(ev.id, "omitida") },
+    { texto: "Ya la hice", al: () => marcarSesion(ev.id, "completada") },
+    { texto: "Empezar ahora", clase: "primario", al: () => iniciarSesion(ev.id) },
+  ], en_progreso: [
+    { texto: "Terminar", clase: "primario", al: () => terminarSesion(ev.id) },
+  ] }[ev.estado] || [];
+  const nota = { propuesta: "Es una propuesta del planificador: no queda en firme hasta que la confirmes.",
+    agendada: "Agendada.", en_progreso: "En curso ahora mismo.", completada: "Completada.",
+    omitida: "Omitida." }[ev.estado];
+  return dialogo({
+    titulo: ev.titulo,
+    sub: `Estudio · ${diaLargo(ev.inicio)} · ${hora(ev.inicio)} a ${hora(ev.fin)}`,
+    cuerpo: h("div", h("p", chipMateria(ev.codigo, ev.color), " ", nota), ev.detalle && h("p", { class: "suave" }, ev.detalle)),
+    acciones: [{ texto: "Cerrar" }, ev.ref_id && { texto: "Ver la entrega", al: async () => { verTarea(ev.ref_id).catch((e) => avisar(e.message, true)); } },
+      ...acciones],
+  });
+}
+
+export function verClaseHorario(ev) {
+  return dialogo({
+    titulo: ev.titulo,
+    sub: `Clase · ${diaLargo(ev.inicio)} · ${hora(ev.inicio)} a ${hora(ev.fin)}`,
+    cuerpo: h("p", chipMateria(ev.codigo, ev.color), ev.detalle ? ` Salón ${ev.detalle}` : ""),
+    acciones: [{ texto: "Cerrar" }, { texto: "Ir al curso", clase: "primario", al: async () => ir(`#/cursos/${ev.codigo}`) }],
+  });
+}
+
+export const abrirDelCalendario = (ev) =>
+  ({ clase: verClaseHorario, evento: verEvento, estudio: verSesion, entrega: (e) => verTarea(e.id) }[ev.tipo] || (() => {}))(ev);
+
+// ---------- planificador ----------
+
+// Le pide a la base un plan (funcion planificar) y lo muestra antes de
+// dejarlo en firme. El plan es SQL puro: no pasa por ningun modelo.
+export async function planear(desde = hoy(), dias = 7) {
+  const hasta = sumarDias(desde, dias - 1);
+  const r = await enviar("/plan", { desde, hasta });
+  const plan = r.plan || [];
+  const cuerpo = h("div",
+    plan.length
+      ? h("div", { class: "lista" }, plan.map((s) => h("div", { class: "item" },
+        h("span", { class: "hora" }, fechaHora(s.inicio).replace(" · ", " ")),
+        h("div", { class: "crece" }, h("div", { class: "titulo" }, s.tarea),
+          h("div", { class: "meta" }, `${s.materia || ""} · hasta las ${hora(s.fin)}`)))))
+      : null,
+    h("p", { class: "suave", style: { marginTop: "12px" } }, r.nota),
+    r.sin_espacio_suficiente?.length ? h("p", { class: "chip alerta" }, "No caben: " + r.sin_espacio_suficiente.join(", ")) : null,
+    r.vencidas?.length ? h("p", { class: "pequeno tenue" }, "Ya vencidas (no se planean): " + r.vencidas.join(", ")) : null);
+  return dialogo({
+    titulo: "Plan de estudio", sub: `${diaLargo(desde)} a ${diaLargo(hasta)} · ${plan.length} sesiones propuestas`,
+    cuerpo,
+    acciones: [{ texto: plan.length ? "Dejar como propuesta" : "Cerrar", al: async () => cambio() },
+      plan.length && { texto: "Confirmar y agendar", clase: "primario", al: () => confirmarPlan(desde, hasta) }],
+  });
+}
+
+// ---------- palacios mentales ----------
+
+const generando = new Map();        // clase_id -> id del trabajo en el agente
+export const estaGenerando = (claseId) => generando.has(claseId);
+
+// Encola el palacio en el agente y espera a que termine. Generarlo
+// toma de 6 s (nube) a medio minuto (modelo local): mientras tanto se
+// puede seguir usando el panel.
+export async function generarPalacio(claseId, { abrir = true } = {}) {
+  if (generando.has(claseId)) {
+    avisar("Ese palacio ya se está generando.");
+    return null;
+  }
+  const t = await agente("/generar/palacio", { metodo: "POST", cuerpo: { clase_id: claseId } });
+  generando.set(claseId, t.id);
+  avisar("Construyendo el palacio… te aviso cuando esté.");
+  cambio();
+  try {
+    for (let i = 0; i < 150; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const e = await agente(`/generar/${t.id}`);
+      if (e.estado === "listo") {
+        const r = e.resultado;
+        avisar(`Palacio listo: ${r.estaciones} estaciones (${r.modelo}, ${r.segundos} s` +
+               `${r.material === "fragmentos" ? ", con fragmentos de la clase" : ""}).`);
+        generando.delete(claseId);
+        if (abrir) ir(`#/palacio/${r.id}`);
+        else cambio();
+        return r;
+      }
+      if (e.estado === "error") throw new Error("No pude generar el palacio. " + (e.error || ""));
+    }
+    throw new Error("El palacio tardó demasiado. Mira en Sistema si hay algún modelo disponible.");
+  } finally {
+    generando.delete(claseId);
+  }
+}
+
+export function botonPalacio(claseId, texto = "Crear palacio", clase = "chico") {
+  const b = h("button", { class: "boton " + clase, type: "button", disabled: estaGenerando(claseId) },
+    ico("palacio"), estaGenerando(claseId) ? "Generando…" : texto);
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    b.lastChild.textContent = "Generando…";
+    try {
+      await generarPalacio(claseId);
+    } catch (e) {
+      avisar(e.message, true);
+      b.disabled = false;
+      b.lastChild.textContent = texto;
+    }
+  });
+  return b;
+}
+
+export function nuevaTarjeta(materia = "") {
+  return formulario({
+    titulo: "Tarjeta nueva", sub: "Una pregunta y su respuesta. Entra a la cola de repaso espaciado.",
+    campos: [
+      { n: "frente", rotulo: "Pregunta", tipo: "area", filas: 2, requerido: true },
+      { n: "reverso", rotulo: "Respuesta", tipo: "area", filas: 3, requerido: true },
+      { n: "materia", rotulo: "Materia", tipo: "select", opciones: materias(), valor: materia },
+    ],
+    guardar: "Crear",
+    al: async (v) => hecho(await enviar("/tarjetas", v), "Tarjeta creada."),
+  });
+}
+
+export { cuando };

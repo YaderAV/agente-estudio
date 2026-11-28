@@ -1,0 +1,1286 @@
+#!/usr/bin/env python3
+"""
+CLI del agente secretario: configura semestres e ingiere la carpeta
+de cada semestre (transcripciones de clase y materiales).
+
+Se corre dentro de Docker:
+
+    docker compose run --rm cli configurar /config/mi-semestre.yaml
+    docker compose run --rm cli inspeccionar
+    docker compose run --rm cli materiales
+    docker compose run --rm cli ingestar [--materia IST7111] [--sin-extraccion]
+    docker compose run --rm cli extraer  [--materia IST7111] [--todas] [--limite N]
+    docker compose run --rm cli revisar  [--descartar-vencidas]
+    docker compose run --rm cli buscar "que es una forma normal" --materia IST7111
+    docker compose run --rm cli grafo
+    docker compose run --rm cli uso
+    docker compose run --rm cli estado
+
+La carpeta raiz de semestres (SEMESTRES_DIR en .env) se monta en
+/datos en modo solo lectura. Cada semestre apunta a su subcarpeta con
+el campo "carpeta" del YAML.
+"""
+
+import argparse
+import fnmatch
+import os
+import re
+import sys
+import time
+import unicodedata
+from datetime import date, time as dtime, timedelta
+from difflib import SequenceMatcher
+from pathlib import Path
+
+import httpx
+import psycopg
+import yaml
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from llm import ClienteLLM, LLMNoDisponible, cargar_cadena, json_de_respuesta
+
+DATOS = Path(os.environ.get("DATOS_DIR", "/datos"))
+EMBEDDINGS_URL = os.environ.get("EMBEDDINGS_URL", "http://embeddings:8001")
+
+PALABRAS_CHUNK = 220       # objetivo por chunk
+PALABRAS_MAX = 300         # tope: e5-small acepta 512 tokens (~350 palabras)
+PALABRAS_SOLAPE = 60       # continuidad entre chunks vecinos
+
+# Espanol: ~1.6 tokens por palabra en los tokenizadores de Gemini y Qwen.
+TOKENS_POR_PALABRA = 1.6
+TOKENS_RESERVA = 1900      # instrucciones + la respuesta JSON
+
+DIAS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
+TIPOS_TAREA = {"parcial", "quiz", "taller", "proyecto", "lectura", "entrega", "exposicion"}
+
+
+# =============================================================
+# Conexion
+# =============================================================
+
+def conectar() -> psycopg.Connection:
+    # conninfo vacio: toma PGHOST, PGUSER, PGPASSWORD... del entorno.
+    conn = psycopg.connect("", row_factory=dict_row, autocommit=True)
+    conn.add_notice_handler(lambda d: print(f"    [bd] {d.message_primary}"))
+    return conn
+
+
+def una(conn, sql, params=None):
+    cur = conn.execute(sql, params)
+    return cur.fetchone() if cur.description else None
+
+
+def todas(conn, sql, params=None):
+    return conn.execute(sql, params).fetchall()
+
+
+def semestre(conn, nombre: str | None = None) -> dict:
+    if nombre:
+        s = una(conn, "select * from semestres where nombre = %s", (nombre,))
+    else:
+        s = una(conn, "select * from semestres where activo")
+    if not s:
+        sys.exit("No hay semestre activo. Corre primero: cli configurar /config/<archivo>.yaml")
+    return s
+
+
+def carpeta_semestre(s: dict) -> Path:
+    if not s.get("carpeta"):
+        sys.exit(f'El semestre "{s["nombre"]}" no tiene "carpeta" en su configuracion.')
+    raiz = DATOS / s["carpeta"]
+    if not raiz.is_dir():
+        sys.exit(f"No encuentro {raiz}. Revisa SEMESTRES_DIR en .env y 'carpeta' en el YAML.")
+    return raiz
+
+
+# =============================================================
+# 1. CONFIGURAR SEMESTRE (YAML -> procedimientos almacenados)
+# =============================================================
+
+def _hora(v) -> str:
+    # YAML 1.1 lee 12:00 sin comillas como el entero 720 (base 60).
+    if isinstance(v, int):
+        return f"{v // 60:02d}:{v % 60:02d}"
+    return str(v)
+
+
+def configurar(conn, ruta: Path):
+    if not ruta.is_file():
+        sys.exit(f"No encuentro {ruta}. Los YAML de semestres/ se montan en /config.")
+    cfg = yaml.safe_load(ruta.read_text(encoding="utf-8")) or {}
+    if "semestre" not in cfg:
+        sys.exit(f'{ruta} no tiene la seccion "semestre".')
+    s = cfg["semestre"]
+    nombre = s["nombre"]
+    print(f"Configurando {nombre}")
+
+    # Todo o nada: si algo del YAML falla, no queda un semestre a medias.
+    with conn.transaction():
+        conn.execute("call sp_configurar_semestre(%s, %s, %s, %s, %s, %s, null)",
+                     (nombre, s["fecha_inicio"], s["fecha_fin"], s.get("numero"),
+                      s.get("periodo"), s.get("carpeta")))
+
+        for m in cfg.get("materias") or []:
+            conn.execute("call sp_registrar_materia(%s, %s, %s, %s, %s, %s, %s, %s, null)",
+                         (nombre, m["codigo"], str(m["nrc"]), m["nombre"], m.get("profesor"),
+                          m.get("color"), m.get("carpeta"), m.get("creditos")))
+            bloques = [{**b, "inicio": _hora(b["inicio"]), "fin": _hora(b["fin"])}
+                       for b in m.get("horario") or []]
+            conn.execute("call sp_reemplazar_horario(%s, %s, %s)",
+                         (nombre, m["codigo"], Jsonb(bloques)))
+            print(f"  materia {m['codigo']:8} {m['nombre']} ({len(bloques)} bloques)")
+
+        if s.get("activo", False):
+            conn.execute("call sp_activar_semestre(%s)", (nombre,))
+
+        for clave, valor in (cfg.get("preferencias") or {}).items():
+            r = una(conn, "select fijar_preferencia(%s, %s) as r", (clave, _hora(valor)))["r"]
+            print(f"  preferencia {clave} = {valor}: {'ok' if r['ok'] else r['error']}")
+
+        for p in cfg.get("proyectos") or []:
+            _crear_tarea_cfg(conn, p, None)
+
+        for i in cfg.get("ideas") or []:
+            r = una(conn, "select crear_idea(%s, %s, %s, %s) as r",
+                    (i["titulo"], i.get("descripcion"), i.get("materia"),
+                     i.get("etiquetas", [])))["r"]
+            print(f"  idea     {i['titulo']}: "
+                  f"{'ya existia' if r.get('duplicado') else 'ok' if r['ok'] else r['error']}")
+
+        for e in cfg.get("eventos") or []:
+            existe = una(conn, "select 1 from eventos where titulo = %s and inicio = "
+                               "a_timestamp_local(%s)", (e["titulo"], str(e["inicio"])))
+            if existe:
+                print(f"  evento   {e['titulo']}: ya existia")
+                continue
+            r = una(conn, """select crear_evento(p_titulo => %s,
+                               p_inicio => a_timestamp_local(%s),
+                               p_fin => a_timestamp_local(%s), p_tipo => %s,
+                               p_ubicacion => %s, p_materia => %s) as r""",
+                    (e["titulo"], str(e["inicio"]), str(e["fin"]), e.get("tipo", "academico"),
+                     e.get("ubicacion"), e.get("materia")))["r"]
+            print(f"  evento   {e['titulo']}: {'ok' if r['ok'] else r['error']}")
+
+    print("\nListo. Horario cargado:")
+    for b in todas(conn, "select dia, hora_inicio, hora_fin, codigo, salon from v_horario"):
+        print(f"  {b['dia']:10} {b['hora_inicio']:%H:%M}-{b['hora_fin']:%H:%M}  "
+              f"{b['codigo']:8} {b['salon'] or ''}")
+
+
+def _crear_tarea_cfg(conn, t: dict, parent_id, nivel=1):
+    fecha = t.get("fecha_limite")
+    r = una(conn, """
+        select crear_tarea(
+          p_titulo => %(titulo)s, p_materia => %(materia)s,
+          p_tipo => coalesce(%(tipo)s, 'proyecto'),
+          p_fecha_limite => a_timestamp_local(%(fecha)s),
+          p_esfuerzo_est_min => %(esfuerzo)s, p_prioridad => coalesce(%(prioridad)s, 3),
+          p_peso_nota => %(peso)s, p_descripcion => %(desc)s,
+          p_origen => 'configuracion', p_parent_id => %(padre)s) as r""",
+        {"titulo": t["titulo"], "materia": t.get("materia"), "tipo": t.get("tipo"),
+         "fecha": str(fecha) if fecha else None, "esfuerzo": t.get("esfuerzo_est_min"),
+         "prioridad": t.get("prioridad"), "peso": t.get("peso_nota"),
+         "desc": t.get("descripcion"), "padre": parent_id})["r"]
+    estado = "ok" if r["ok"] else r["error"]
+    if r.get("duplicado"):
+        estado = "ya existia"
+    print(f"  {'  ' * (nivel - 1)}tarea    {t['titulo']}: {estado}")
+    if r["ok"]:
+        for sub in t.get("subtareas") or []:
+            _crear_tarea_cfg(conn, {"materia": t.get("materia"), **sub}, r["id"], nivel + 1)
+
+
+# =============================================================
+# 2. RECORRER LA CARPETA DEL SEMESTRE
+# =============================================================
+
+# Solo el formato estricto CODIGO_YYYY-MM-DD[_HHMM][_ParteN][_descripcion]
+RE_TRANSCRIPCION = re.compile(
+    r"^(?P<codigo>[A-Za-z]{3}\d{4})_(?P<fecha>\d{4}-\d{2}-\d{2})(?:_(?P<hora>\d{4})(?!\d))?")
+RE_PARTE = re.compile(r"[_-](?:parte|part|pt)\s*(\d+)", re.I)
+EXT_TRANSCRIPCION = {".txt", ".srt", ".vtt"}
+
+DIRS_IGNORADOS = {"node_modules", "__pycache__", ".venv", "venv", "dist", "build", "db",
+                  "incremental_db", "greybox_tmp", "output_files", "simulation", "certs",
+                  ".git", ".idea", ".vscode"}
+EXT_MATERIAL = {
+    ".pdf": "documento", ".doc": "documento", ".docx": "documento", ".md": "documento",
+    ".txt": "documento", ".xlsx": "documento", ".xls": "documento", ".csv": "documento",
+    ".ppt": "diapositivas", ".pptx": "diapositivas", ".key": "diapositivas",
+    ".sql": "codigo", ".py": "codigo", ".ipynb": "codigo", ".vhd": "codigo",
+    ".vhdl": "codigo", ".circ": "codigo", ".drawio": "codigo", ".c": "codigo",
+    ".java": "codigo", ".asm": "codigo", ".s": "codigo", ".m": "codigo",
+    ".m4a": "audio", ".mp3": "audio", ".wav": "audio", ".ogg": "audio",
+    ".mp4": "video", ".mkv": "video", ".webm": "video",
+    ".zip": "otro",
+    # Las imagenes no se indexan: casi siempre son fotogramas o capturas
+    # sueltas que llenan la tabla sin aportar.
+}
+
+
+def es_transcripcion(p: Path) -> bool:
+    return (p.suffix.lower() in EXT_TRANSCRIPCION
+            and RE_TRANSCRIPCION.match(p.stem) is not None
+            and any(parte.lower() == "clases" for parte in p.parts))
+
+
+def parsear_nombre(p: Path):
+    m = RE_TRANSCRIPCION.match(p.stem)
+    if not m:
+        return None
+    h = m.group("hora")
+    try:
+        return (m.group("codigo").upper(), date.fromisoformat(m.group("fecha")),
+                dtime(int(h[:2]), int(h[2:])) if h else None)
+    except ValueError:
+        return None          # 2026-02-31, o una "hora" 9999 que era otra cosa
+
+
+def parsear_parte(p: Path) -> int:
+    m = RE_PARTE.search(p.stem)
+    return int(m.group(1)) if m else 0
+
+
+def corte_de(rel: Path) -> str | None:
+    for parte in rel.parts:
+        if parte.lower().startswith("corte"):
+            return parte
+    return None
+
+
+def recorrer(raiz: Path, ignorar: list[str]):
+    """Genera (ruta, ruta_relativa_a_la_raiz) saltando carpetas basura y repos."""
+    for dirpath, dirnames, filenames in os.walk(raiz):
+        d = Path(dirpath)
+        rel_dir = d.relative_to(raiz)
+        # Un repositorio git es una unidad: se registran sus archivos de
+        # primer nivel (README, informes) pero no se desciende al codigo.
+        es_repo = ".git" in dirnames
+        dirnames[:] = [] if es_repo else sorted(
+            n for n in dirnames
+            if n not in DIRS_IGNORADOS and not n.startswith(".")
+            and not any(fnmatch.fnmatch(str(rel_dir / n), pat) for pat in ignorar))
+        for f in sorted(filenames):
+            rel = rel_dir / f
+            if any(fnmatch.fnmatch(str(rel), pat) for pat in ignorar):
+                continue
+            yield d / f, rel
+
+
+def mapa_carpetas(conn, semestre_id) -> dict[str, dict]:
+    return {m["carpeta"].lower(): m for m in todas(conn,
+            "select id, codigo, nombre, carpeta from materias "
+            "where semestre_id = %s and carpeta is not null", (semestre_id,))}
+
+
+def tipo_material(rel: Path) -> str | None:
+    tipo = EXT_MATERIAL.get(rel.suffix.lower())
+    if tipo is None:
+        return None
+    ruta = str(rel).lower()
+    if tipo in ("documento", "otro") and "diapositiva" in ruta:
+        return "diapositivas"
+    if tipo == "documento" and re.search(r"parcial|examen|quiz|eva\d", ruta):
+        return "evaluacion"
+    if tipo == "documento" and re.search(r"taller|lab", ruta):
+        return "taller"
+    return tipo
+
+
+def cargar_cfg_ignorar(s: dict) -> list[str]:
+    """Patrones 'ignorar' del YAML del semestre, si existe en /config."""
+    for p in Path("/config").glob("*.y*ml"):
+        try:
+            cfg = yaml.safe_load(p.read_text(encoding="utf-8"))
+            if cfg.get("semestre", {}).get("nombre") == s["nombre"]:
+                return cfg.get("ignorar", []) or []
+        except Exception:
+            pass
+    return []
+
+
+# =============================================================
+# 3. MATERIALES
+# =============================================================
+
+def materiales(conn, nombre_semestre=None, dry=False):
+    s = semestre(conn, nombre_semestre)
+    raiz = carpeta_semestre(s)
+    mapa = mapa_carpetas(conn, s["id"])
+    ignorar = cargar_cfg_ignorar(s)
+
+    conteo: dict[str, int] = {}
+    n = 0
+    for ruta, rel in recorrer(raiz, ignorar):
+        if es_transcripcion(ruta):
+            continue
+        tipo = tipo_material(rel)
+        if tipo is None:
+            continue
+        materia = mapa.get(rel.parts[0].lower()) if len(rel.parts) > 1 else None
+        etiqueta = materia["codigo"] if materia else f"({rel.parts[0]})"
+        conteo[etiqueta] = conteo.get(etiqueta, 0) + 1
+        n += 1
+        if dry:
+            continue
+        conn.execute("select registrar_material(%s,%s,%s,%s,%s,%s,%s,%s)", (
+            s["id"], materia["id"] if materia else None, ruta.stem, tipo,
+            corte_de(rel), str(Path(s["carpeta"]) / rel).replace("\\", "/"),
+            rel.suffix.lower().lstrip("."), ruta.stat().st_size))
+
+    print(f"{n} materiales {'encontrados' if dry else 'registrados'} en {raiz}:")
+    for k, v in sorted(conteo.items()):
+        print(f"  {k:30} {v}")
+
+
+# =============================================================
+# 4. PARSEO Y CHUNKING DE TRANSCRIPCIONES
+# =============================================================
+# Devuelve [(inicio_seg, fin_seg, texto)]. Sin tiempos, inicio_seg
+# queda en None y solo se pierde poder citar el minuto exacto.
+
+RE_SEGUNDOS = re.compile(r"^\[(\d+(?:\.\d+)?)s\s*->\s*(\d+(?:\.\d+)?)s\]\s*(.*)$")
+RE_CORCHETE = re.compile(r"^\[(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\]\s*(.*)$")
+RE_FLECHA = re.compile(r"(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})\s*-->\s*"
+                       r"(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})")
+
+
+def _seg(h, m, s=0):
+    return int(h) * 3600 + int(m) * 60 + int(s or 0)
+
+
+def detectar_formato(texto: str) -> str:
+    cabeza = texto.splitlines()[:40]
+    if sum(1 for l in cabeza if RE_SEGUNDOS.match(l)) >= 3:
+        return "segundos"           # [0.00s -> 28.00s] (salida de transcribir.py)
+    if cabeza and cabeza[0].lstrip().upper().startswith("WEBVTT"):
+        return "vtt"
+    if RE_FLECHA.search("\n".join(cabeza)):
+        return "srt"
+    if sum(1 for l in cabeza if RE_CORCHETE.match(l)) >= 3:
+        return "corchetes"
+    return "plano"
+
+
+def parsear_contenido(texto: str):
+    fmt = detectar_formato(texto)
+
+    if fmt == "segundos":
+        segs = []
+        for linea in texto.splitlines():
+            m = RE_SEGUNDOS.match(linea.strip())
+            if m and m.group(3).strip():
+                segs.append((int(float(m.group(1))), int(float(m.group(2))),
+                             m.group(3).strip()))
+        return segs
+
+    if fmt == "corchetes":
+        segs = []
+        for linea in texto.splitlines():
+            m = RE_CORCHETE.match(linea)
+            if not m:
+                continue
+            a, b, c, cuerpo = m.groups()
+            ini = _seg(a, b, c) if c else _seg(0, a, b)
+            if cuerpo.strip():
+                segs.append([ini, None, cuerpo.strip()])
+        for i in range(len(segs) - 1):
+            segs[i][1] = segs[i + 1][0]
+        if segs:
+            segs[-1][1] = segs[-1][0] + 10
+        return [tuple(s) for s in segs]
+
+    if fmt in ("srt", "vtt"):
+        segs = []
+        for bloque in re.split(r"\n\s*\n", texto):
+            m = RE_FLECHA.search(bloque)
+            if not m:
+                continue
+            cuerpo = "\n".join(
+                l for l in bloque.splitlines()
+                if not RE_FLECHA.search(l) and not l.strip().isdigit()
+                and l.strip().upper() != "WEBVTT").strip()
+            if cuerpo:
+                segs.append((_seg(*m.groups()[0:3]), _seg(*m.groups()[4:7]), cuerpo))
+        return segs
+
+    oraciones = re.split(r"(?<=[.!?])\s+", texto.replace("\n", " "))
+    return [(None, None, o.strip()) for o in oraciones if o.strip()]
+
+
+def trocear_largo(seg, maximo):
+    """Parte un segmento que por si solo excede el tope."""
+    palabras = seg[2].split()
+    if len(palabras) <= maximo:
+        return [seg]
+    n, partes = len(palabras), []
+    dur = (seg[1] - seg[0]) if (seg[0] is not None and seg[1] is not None) else None
+    for i in range(0, n, maximo):
+        trozo = " ".join(palabras[i:i + maximo])
+        if seg[0] is None:
+            partes.append((None, None, trozo))
+        else:
+            ini = seg[0] + (dur * i / n if dur else 0)
+            fin = seg[0] + (dur * min(i + maximo, n) / n if dur else 0)
+            partes.append((int(ini), int(fin), trozo))
+    return partes
+
+
+def _solape(segs):
+    out, tot = [], 0
+    for s in reversed(segs):
+        n = len(s[2].split())
+        if tot + n > PALABRAS_SOLAPE:
+            break
+        out.insert(0, s)
+        tot += n
+    return out
+
+
+def _armar(segs):
+    return {"texto": " ".join(s[2] for s in segs),
+            "inicio_seg": segs[0][0], "fin_seg": segs[-1][1]}
+
+
+def chunkear(segmentos):
+    planos = [p for s in segmentos for p in trocear_largo(s, PALABRAS_CHUNK)]
+    chunks, actual, palabras = [], [], 0
+    for seg in planos:
+        n = len(seg[2].split())
+        # Cierra ANTES de pasarse del tope del modelo, no despues.
+        if actual and palabras + n > PALABRAS_MAX:
+            chunks.append(_armar(actual))
+            actual = _solape(actual)
+            palabras = sum(len(s[2].split()) for s in actual)
+        actual.append(seg)
+        palabras += n
+        if palabras >= PALABRAS_CHUNK:
+            chunks.append(_armar(actual))
+            actual = _solape(actual)
+            palabras = sum(len(s[2].split()) for s in actual)
+    if actual and sum(len(s[2].split()) for s in actual) > 30:
+        chunks.append(_armar(actual))
+    return chunks
+
+
+def leer_partes(rutas):
+    """
+    Une las partes de una misma clase. Los tiempos de cada parte
+    arrancan en cero, asi que se desplazan por la duracion acumulada.
+    """
+    todos, crudo, offset = [], [], 0
+    for r in rutas:
+        t = r.read_text(encoding="utf-8", errors="replace")
+        crudo.append(t)
+        segs = parsear_contenido(t)
+        if not segs:
+            continue
+        if segs[0][0] is None:
+            todos.extend(segs)
+            continue
+        todos.extend([(s[0] + offset, (s[1] + offset) if s[1] is not None else None, s[2])
+                      for s in segs])
+        offset += max((s[1] or s[0]) for s in segs) + 5
+    return "\n\n".join(crudo), todos
+
+
+# =============================================================
+# 5. EMBEDDINGS
+# =============================================================
+
+def embeber(textos: list[str], tipo: str = "passage") -> list[str]:
+    """Vectores en formato texto de pgvector, calculados por el microservicio."""
+    salida = []
+    for i in range(0, len(textos), 64):
+        for intento in range(30):
+            try:
+                r = httpx.post(f"{EMBEDDINGS_URL}/embed",
+                               json={"textos": textos[i:i + 64], "tipo": tipo}, timeout=300)
+                if r.status_code == 503:
+                    raise httpx.ConnectError("cargando modelo")
+                r.raise_for_status()
+                break
+            except httpx.ConnectError:
+                if intento == 0:
+                    print("    esperando al servicio de embeddings "
+                          "(docker compose up -d embeddings)...")
+                time.sleep(5)
+        else:
+            sys.exit("El servicio de embeddings no responde. Levantalo con: "
+                     "docker compose up -d embeddings")
+        salida.extend("[" + ",".join(f"{x:.6f}" for x in v) + "]"
+                      for v in r.json()["vectores"])
+    return salida
+
+
+def embeber_temas(conn) -> int:
+    """Vector del nombre de cada tema: con el se buscan puentes entre materias."""
+    faltan = todas(conn, "select id, nombre, descripcion from temas where embedding is null")
+    if not faltan:
+        return 0
+    vectores = embeber([f"{t['nombre']}. {t['descripcion'] or ''}".strip() for t in faltan])
+    with conn.cursor() as cur:
+        cur.executemany("update temas set embedding = %s::vector where id = %s",
+                        [(v, t["id"]) for t, v in zip(faltan, vectores)])
+    return len(faltan)
+
+
+# =============================================================
+# 6. EXTRACCION CON LLM
+# =============================================================
+# De cada clase se saca: resumen, temas y compromisos (parciales,
+# talleres...). Una clase de dos horas son ~11.000 palabras (~18.000
+# tokens). En un modelo de nube con ventana de un millon entra de una
+# sola vez; en un modelo local con 8.192 tokens no cabe. Por eso la
+# clase se parte en ventanas del tamano que admita el modelo que hoy
+# esta disponible, se extrae de cada una y al final se fusiona.
+
+PROMPT = """Extraes informacion academica de la transcripcion automatica de una clase universitaria.
+
+Materia: {materia} ({codigo})
+Profesor: {profesor}
+Fecha de la clase: {fecha} ({dia}){parte}
+Calendario de los dias siguientes: {calendario}
+
+La transcripcion viene de reconocimiento de voz: tiene errores y frases sin sentido. Se conservador.
+
+Responde SOLO con un objeto JSON con esta forma exacta:
+
+{{
+  "resumen": "dos o tres frases sobre lo que se cubrio",
+  "tema_principal": "nombre corto del tema central",
+  "temas": [
+    {{"nombre": "nombre corto del tema", "descripcion": "una frase"}}
+  ],
+  "tareas": [
+    {{
+      "titulo": "nombre corto del compromiso",
+      "tipo": "parcial | quiz | taller | proyecto | lectura | entrega | exposicion",
+      "fecha_limite": "YYYY-MM-DD o null",
+      "esfuerzo_est_min": 120,
+      "peso_nota": null,
+      "cita": "frase LITERAL de la transcripcion donde el profesor lo dice",
+      "confianza": 0.8
+    }}
+  ]
+}}
+
+Reglas:
+- "temas": entre 1 y 5 unidades del programa de la materia (no cada palabra tecnica).
+- "tareas": SOLO compromisos reales que el profesor asigna o anuncia (parcial, quiz, taller,
+  entrega, exposicion). Un ejemplo dentro de una explicacion NO es una tarea. Si no hay,
+  devuelve [].
+- "fecha_limite": convierte "el jueves" o "la proxima clase" a una fecha usando el calendario
+  de arriba. Si no se dice cuando, pon null. Si dudas de la fecha, confianza 0.4 o menos.
+- "cita" debe aparecer tal cual en la transcripcion.
+- No inventes nada.
+
+TRANSCRIPCION:
+{texto}
+"""
+
+PROMPT_FUSION = """Estos son resumenes de partes consecutivas de UNA misma clase de {materia}.
+Fusionalos. Responde SOLO con un objeto JSON:
+{{"resumen": "dos o tres frases sobre toda la clase", "tema_principal": "nombre corto"}}
+
+{partes}
+"""
+
+_cliente: ClienteLLM | None = None
+
+
+def cliente_llm(conn) -> ClienteLLM:
+    """La cadena para trabajo por lotes: LLM_CADENA_LOTE, o LLM_CADENA si no se define."""
+    global _cliente
+    if _cliente is None:
+        def anotar(d: dict):
+            conn.execute("select registrar_uso_llm(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                         (d["servicio"], d["proposito"], d["proveedor"], d["modelo"], d["estado"],
+                          d["tokens_entrada"], d["tokens_salida"], d["duracion_ms"], d["error"]))
+        def usado():
+            d: dict[str, int] = {}
+            for f in conn.execute("select proveedor, usadas from uso_llm_del_dia()").fetchall():
+                d[f["proveedor"]] = d.get(f["proveedor"], 0) + int(f["usadas"])
+            return d
+
+        # Los lotes dejan libres las ultimas peticiones del dia para el chat.
+        _cliente = ClienteLLM(cargar_cadena("LLM_CADENA_LOTE"), servicio="cli", registrar=anotar,
+                              uso_del_dia=usado,
+                              reserva=int(os.environ.get("LLM_RESERVA_CHAT", "100") or 0))
+    return _cliente
+
+
+def normalizar(s):
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _texto(v, tope=300) -> str | None:
+    if v is None or isinstance(v, (dict, list)):
+        return None
+    v = re.sub(r"\s+", " ", str(v)).strip()
+    return v[:tope] if v and v.lower() not in ("null", "none", "n/a") else None
+
+
+def _numero(v, minimo, maximo) -> float | None:
+    try:
+        n = float(str(v).replace(",", ".").replace("%", "").strip())
+    except (TypeError, ValueError):
+        return None
+    return n if minimo <= n <= maximo else None
+
+
+def validar(d) -> dict:
+    """
+    Lo que devuelve el modelo no es de fiar: campos que faltan, tipos
+    inventados, "la proxima semana" donde va una fecha. Aqui se
+    descarta o corrige antes de que toque la base.
+    """
+    if not isinstance(d, dict):
+        raise ValueError("el modelo no devolvio un objeto JSON")
+    temas, vistos = [], set()
+    for t in d.get("temas") or []:
+        if isinstance(t, str):
+            t = {"nombre": t}
+        if not isinstance(t, dict):
+            continue
+        nombre = _texto(t.get("nombre"), 120)
+        if nombre and normalizar(nombre) not in vistos:
+            vistos.add(normalizar(nombre))
+            temas.append({"nombre": nombre, "descripcion": _texto(t.get("descripcion"), 400)})
+
+    tareas = []
+    for t in d.get("tareas") or []:
+        if not isinstance(t, dict):
+            continue
+        titulo = _texto(t.get("titulo"), 160)
+        if not titulo:
+            continue
+        tipo = normalizar(str(t.get("tipo") or "")).split("|")[0].strip()
+        fecha = _texto(t.get("fecha_limite"), 10)
+        confianza = _numero(t.get("confianza"), 0, 1)
+        try:
+            fecha = date.fromisoformat(fecha).isoformat() if fecha else None
+        except ValueError:
+            fecha, confianza = None, min(confianza or 0.4, 0.4)
+        esfuerzo = _numero(t.get("esfuerzo_est_min"), 5, 6000)
+        tareas.append({
+            "titulo": titulo,
+            "tipo": tipo if tipo in TIPOS_TAREA else "entrega",
+            "fecha_limite": fecha,
+            "esfuerzo_est_min": int(esfuerzo) if esfuerzo else None,
+            "peso_nota": _numero(t.get("peso_nota"), 0, 100),
+            "cita": _texto(t.get("cita"), 500),
+            "confianza": confianza if confianza is not None else 0.5,
+        })
+    return {"resumen": _texto(d.get("resumen"), 900),
+            "tema_principal": _texto(d.get("tema_principal"), 120),
+            "temas": temas[:6], "tareas": tareas}
+
+
+def ventanas(palabras: list[str], por_ventana: int) -> list[str]:
+    if len(palabras) <= por_ventana:
+        return [" ".join(palabras)]
+    n = -(-len(palabras) // por_ventana)                 # techo
+    tam = -(-len(palabras) // n)                         # ventanas parejas
+    return [" ".join(palabras[i:i + tam + 80]) for i in range(0, len(palabras), tam)]
+
+
+def extraer(llm: ClienteLLM, texto: str, materia, codigo, profesor, fecha: date) -> tuple[dict, dict]:
+    """Devuelve (datos validados, info de como se hizo)."""
+    palabras = texto.split()
+    contexto = llm.contexto_disponible()
+    por_ventana = max(600, min(60_000, int((contexto - TOKENS_RESERVA) / TOKENS_POR_PALABRA)))
+    trozos = ventanas(palabras, por_ventana)
+    calendario = ", ".join(f"{DIAS[(fecha + timedelta(days=i)).weekday()][:3]} "
+                           f"{(fecha + timedelta(days=i)).isoformat()}" for i in range(1, 15))
+    partes, modelos = [], set()
+
+    for i, trozo in enumerate(trozos, 1):
+        prompt = PROMPT.format(
+            materia=materia, codigo=codigo, profesor=profesor or "desconocido",
+            fecha=fecha.isoformat(), dia=DIAS[fecha.weekday()], calendario=calendario,
+            parte=f"\nEsta es la parte {i} de {len(trozos)} de la clase." if len(trozos) > 1 else "",
+            texto=trozo)
+        tokens = int(len(trozo.split()) * TOKENS_POR_PALABRA) + 700
+        ultimo_error = None
+        for intento in (1, 2):                 # un reintento si el JSON llega roto
+            data = llm.chat([{"role": "user", "content": prompt}], json_mode=True,
+                            temperatura=0.1, proposito="extraccion", tokens_aprox=tokens,
+                            paciencia=900, max_tokens=1500)
+            modelos.add(data["_proveedor"]["modelo"])
+            try:
+                partes.append(validar(json_de_respuesta(data)))
+                break
+            except ValueError as e:
+                ultimo_error = e
+        else:
+            raise RuntimeError(f"el modelo no devolvio JSON valido ({ultimo_error})")
+
+    info = {"ventanas": len(trozos), "modelos": sorted(modelos)}
+    if len(partes) == 1:
+        return partes[0], info
+
+    # --- fusion de las ventanas ---
+    temas, vistos = [], set()
+    for p in partes:
+        for t in p["temas"]:
+            if normalizar(t["nombre"]) not in vistos:
+                vistos.add(normalizar(t["nombre"]))
+                temas.append(t)
+    tareas = []
+    for p in partes:
+        for t in p["tareas"]:
+            repetida = next((x for x in tareas if SequenceMatcher(
+                None, normalizar(x["titulo"]), normalizar(t["titulo"])).ratio() > 0.8
+                and re.findall(r"\d+", x["titulo"]) == re.findall(r"\d+", t["titulo"])), None)
+            if repetida is None:
+                tareas.append(t)
+            elif t["confianza"] > repetida["confianza"]:
+                tareas[tareas.index(repetida)] = t
+
+    resumenes = [p["resumen"] for p in partes if p["resumen"]]
+    resumen = " ".join(resumenes)[:900]
+    tema = next((p["tema_principal"] for p in partes if p["tema_principal"]), None)
+    try:
+        data = llm.chat([{"role": "user", "content": PROMPT_FUSION.format(
+            materia=materia, partes="\n".join(f"Parte {i}: {r}" for i, r in enumerate(resumenes, 1)))}],
+            json_mode=True, temperatura=0.1, proposito="extraccion", paciencia=600, max_tokens=400)
+        f = json_de_respuesta(data)
+        resumen = _texto(f.get("resumen"), 900) or resumen
+        tema = _texto(f.get("tema_principal"), 120) or tema
+    except (LLMNoDisponible, ValueError, KeyError):
+        pass          # la concatenacion ya sirve
+    return {"resumen": resumen, "tema_principal": tema, "temas": temas[:8], "tareas": tareas}, info
+
+
+def chunk_de_la_cita(cita, chunks_db):
+    """Encuentra de que chunk salio una cita, para poder auditarla."""
+    if not cita:
+        return None
+    n_cita = normalizar(cita)
+    for c in chunks_db:
+        if n_cita[:60] and n_cita[:60] in normalizar(c["texto"]):
+            return c["id"]
+    mejor, puntaje = None, 0.0
+    for c in chunks_db:
+        r = SequenceMatcher(None, n_cita, normalizar(c["texto"])).quick_ratio()
+        if r > puntaje:
+            mejor, puntaje = c["id"], r
+    return mejor if puntaje > 0.35 else None
+
+
+def extraer_sesion(conn, sesion_id) -> str:
+    """Extrae y guarda resumen, temas y propuestas de una clase ya ingerida."""
+    s = una(conn, """
+        select sc.id, sc.fecha, m.codigo, m.nombre, m.profesor, t.id as tid, t.texto
+        from sesiones_clase sc
+        join materias m on m.id = sc.materia_id
+        join transcripciones t on t.sesion_clase_id = sc.id
+        where sc.id = %s""", (sesion_id,))
+    if not s or not s["texto"]:
+        return "sin transcripcion"
+    texto = " ".join(x[2] for x in parsear_contenido(s["texto"]))
+    if len(texto.split()) < 80:
+        return "transcripcion demasiado corta, la salto"
+
+    try:
+        d, info = extraer(cliente_llm(conn), texto, s["nombre"], s["codigo"], s["profesor"],
+                          s["fecha"])
+    except LLMNoDisponible:
+        raise
+    except Exception as e:
+        conn.execute("update transcripciones set error = %s where id = %s",
+                     (f"extraccion: {e}"[:500], s["tid"]))
+        return f"la extraccion fallo: {e}"
+
+    chunks = todas(conn, "select id, texto from transcripcion_chunks "
+                         "where transcripcion_id = %s", (s["tid"],))
+    nuevas = 0
+    # Resumen, temas y propuestas de una clase entran juntos o no entran.
+    with conn.transaction():
+        conn.execute("select guardar_resumen_sesion(%s, %s, %s)",
+                     (sesion_id, d["resumen"], d["tema_principal"]))
+        # Rehacer la extraccion reemplaza los temas de ESA clase.
+        conn.execute("delete from sesion_temas where sesion_clase_id = %s", (sesion_id,))
+        for t in d["temas"]:
+            conn.execute("select registrar_tema(%s, %s, %s, null, %s::date, %s)",
+                         (s["codigo"], t["nombre"], t["descripcion"], s["fecha"], sesion_id))
+        for t in d["tareas"]:
+            payload = {k: v for k, v in t.items() if k not in ("cita", "confianza")}
+            payload["materia"] = s["codigo"]
+            p = una(conn, "select registrar_propuesta(%s, %s, %s::numeric, %s::uuid, %s) as r",
+                    ("tarea", Jsonb(payload), t["confianza"],
+                     chunk_de_la_cita(t["cita"], chunks), t["cita"]))["r"]
+            if p.get("ok") and not p.get("duplicada"):
+                nuevas += 1
+        conn.execute("update transcripciones set error = null where id = %s", (s["tid"],))
+
+    partes = f", en {info['ventanas']} ventanas" if info["ventanas"] > 1 else ""
+    return (f"{len(d['temas'])} temas, {nuevas} propuestas nuevas "
+            f"[{', '.join(info['modelos'])}{partes}]")
+
+
+def cmd_extraer(conn, args):
+    """Solo la parte del LLM, para las clases ya ingeridas. Se puede cortar y retomar."""
+    s = semestre(conn, args.semestre)
+    llm = cliente_llm(conn)
+    if not llm.configurado():
+        sys.exit("No hay ningun modelo configurado (LLM_CADENA en .env).")
+
+    pendientes = todas(conn, """
+        select sc.id, sc.fecha, m.codigo, t.palabras
+        from sesiones_clase sc
+        join materias m on m.id = sc.materia_id
+        join transcripciones t on t.sesion_clase_id = sc.id
+        where m.semestre_id = %(s)s
+          and (%(todas)s or sc.resumen is null)
+          and (%(m)s::text is null or m.codigo = upper(%(m)s))
+        order by sc.fecha desc, m.codigo""",
+                       {"s": s["id"], "todas": args.todas, "m": args.materia})
+    if args.limite:
+        pendientes = pendientes[:args.limite]
+    if not pendientes:
+        print("No hay clases pendientes de extraccion.")
+        return
+
+    print(f"{s['nombre']}: {len(pendientes)} clases por extraer")
+    for e in llm.estado():
+        print(f"  modelo {e['proveedor']}: {e['modelo']}")
+    print()
+
+    hechas = 0
+    for i, c in enumerate(pendientes, 1):
+        print(f"[{i}/{len(pendientes)}] {c['codigo']} {c['fecha']} ({c['palabras']} palabras)",
+              flush=True)
+        try:
+            r = extraer_sesion(conn, c["id"])
+        except LLMNoDisponible as e:
+            print(f"\n  Me quede sin modelos: {e}")
+            print(f"  Quedaron {hechas} clases hechas. Vuelve a correr 'cli extraer' para "
+                  f"seguir donde quedo.")
+            break
+        print("   ", r, flush=True)
+        hechas += not r.startswith("la extraccion fallo")
+
+    if args.todas:
+        # Rehacer deja sueltos los temas de la pasada anterior.
+        for codigo in sorted({c["codigo"] for c in pendientes}):
+            n = una(conn, "select podar_temas_huerfanos(%s) as n", (codigo,))["n"]
+            if n:
+                print(f"{codigo}: {n} temas de la extraccion anterior que ya ninguna clase cubre, "
+                      f"eliminados.")
+
+    n = embeber_temas(conn)
+    if n:
+        print(f"\n{n} temas nuevos vectorizados.")
+    print("\nListo. Revisa la bandeja con: docker compose run --rm cli revisar")
+
+
+# =============================================================
+# 6b. PUENTES ENTRE MATERIAS
+# =============================================================
+# Dos temas de materias distintas que son el mismo concepto. Los
+# embeddings son buenos para proponer candidatos y malos para decidir:
+# solos unian "Transacciones" (BD) con "Anualidades" (Proyectos). Por
+# eso pgvector trae los vecinos y un LLM dice cuales son de verdad.
+
+PROMPT_PUENTES = """Cada linea es un par de temas de DOS materias universitarias distintas, y entre
+parentesis los terminos que comparten. Decide si son un PUENTE real: estudiar uno le sirve
+directamente al estudiante para el otro, porque es el mismo concepto tecnico, la misma tecnica,
+o uno es el fundamento matematico del otro.
+
+Se estricto: la mayoria de los pares NO son puentes. Son false las analogias vagas ("ambos
+optimizan", "ambos son practicas de laboratorio", "ambos usan hardware", "ambos manejan
+datos") y los pares que solo comparten una palabra con sentidos distintos.
+
+Responde SOLO con un objeto JSON con una entrada por cada par, en el mismo orden:
+{{"pares": [{{"n": 1, "relacionados": true, "por_que": "que concepto comparten, en una frase"}}, {{"n": 2, "relacionados": false, "por_que": ""}}]}}
+
+{pares}
+"""
+
+
+def validar_puentes(conn, minimo: float = 0.80, por_lote: int = 20) -> None:
+    candidatos = todas(conn, "select * from candidatos_puente(%s::real, 80)", (minimo,))
+    if not candidatos:
+        print("  puentes: no hay candidatos nuevos por revisar")
+        return
+    llm = cliente_llm(conn)
+    if not llm.configurado():
+        print("  puentes: sin modelo configurado, se omiten")
+        return
+    print(f"  puentes: {len(candidatos)} pares candidatos por validar con el LLM...", flush=True)
+    validos = 0
+    for i in range(0, len(candidatos), por_lote):
+        lote = candidatos[i:i + por_lote]
+        lineas = "\n".join(
+            f"{n}. [{c['materia_a']}] {c['nombre_a']}: {(c['descripcion_a'] or '')[:140]}  <->  "
+            f"[{c['materia_b']}] {c['nombre_b']}: {(c['descripcion_b'] or '')[:140]}"
+            f"  (comparten: {c['terminos']})"
+            for n, c in enumerate(lote, 1))
+        try:
+            data = llm.chat([{"role": "user", "content": PROMPT_PUENTES.format(pares=lineas)}],
+                            json_mode=True, temperatura=0, proposito="puentes",
+                            tokens_aprox=int(len(lineas.split()) * TOKENS_POR_PALABRA) + 600,
+                            paciencia=600, max_tokens=2500)
+            veredictos = json_de_respuesta(data).get("pares") or []
+        except LLMNoDisponible as e:
+            print(f"  puentes: me quede sin modelos ({e}). Lo validado queda guardado; "
+                  f"el resto se retoma en la proxima corrida.")
+            break
+        except (ValueError, AttributeError):
+            print("  puentes: un lote volvio con JSON invalido, se reintenta en la proxima corrida")
+            continue
+        for v in veredictos:
+            if not isinstance(v, dict) or not str(v.get("n", "")).isdigit():
+                continue
+            n = int(v["n"])
+            if not 1 <= n <= len(lote):
+                continue
+            c, ok = lote[n - 1], v.get("relacionados") is True
+            conn.execute("select registrar_puente(%s, %s, %s, %s, %s::real)",
+                         (c["tema_a"], c["tema_b"], ok,
+                          _texto(v.get("por_que"), 300) if ok else None, c["similitud"]))
+            validos += ok
+    total = una(conn, "select count(*) as n from tema_puentes where valido")["n"]
+    print(f"  puentes: {validos} nuevos validados, {total} en total")
+
+
+# =============================================================
+# 7. INGESTA DE CLASES
+# =============================================================
+
+def agrupar_clases(raiz: Path, ignorar, solo_materia=None):
+    grupos: dict[tuple, list[Path]] = {}
+    cortes: dict[tuple, str | None] = {}
+    for ruta, rel in recorrer(raiz, ignorar):
+        if not es_transcripcion(ruta):
+            continue
+        clave = parsear_nombre(ruta)
+        if clave is None:
+            print(f"  nombre con fecha u hora invalida, lo salto: {ruta.name}")
+            continue
+        if solo_materia and clave[0] != solo_materia.upper():
+            continue
+        grupos.setdefault(clave, []).append(ruta)
+        cortes.setdefault(clave, corte_de(rel))
+    for k in grupos:
+        grupos[k].sort(key=lambda r: (parsear_parte(r), r.name))
+    return grupos, cortes
+
+
+def inspeccionar(conn, nombre_semestre=None):
+    s = semestre(conn, nombre_semestre)
+    raiz = carpeta_semestre(s)
+    grupos, cortes = agrupar_clases(raiz, cargar_cfg_ignorar(s))
+    conocidas = {r["codigo"] for r in todas(
+        conn, "select codigo from materias where semestre_id = %s", (s["id"],))}
+    hechas = {(r["codigo"], r["fecha"]): r["con_resumen"] for r in todas(conn, """
+        select m.codigo, sc.fecha, sc.resumen is not null as con_resumen
+        from sesiones_clase sc
+        join materias m on m.id = sc.materia_id
+        join transcripciones t on t.sesion_clase_id = sc.id and t.estado = 'lista'
+        where m.semestre_id = %s""", (s["id"],))}
+
+    print(f"\n{s['nombre']}  ->  {raiz}\n")
+    por_materia: dict[str, int] = {}
+    for (cod, f, h), rutas in sorted(grupos.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        if (cod, f) in hechas:
+            estado = "ingerida" if hechas[(cod, f)] else "ingerida, SIN EXTRAER (cli extraer)"
+        else:
+            estado = "PENDIENTE" if cod in conocidas else "materia no configurada"
+        partes = f" ({len(rutas)} partes)" if len(rutas) > 1 else ""
+        fmt = detectar_formato(rutas[0].read_text(encoding="utf-8", errors="replace")[:4000])
+        print(f"  {cod} {f} {h or ''}{partes:12} [{fmt}]  {estado}")
+        por_materia[cod] = por_materia.get(cod, 0) + 1
+    print(f"\n{sum(por_materia.values())} clases: " +
+          ", ".join(f"{k}={v}" for k, v in sorted(por_materia.items())))
+
+
+def procesar_clase(conn, s, rutas, codigo, fecha, hora, corte, con_extraccion, forzar):
+    texto_crudo, segmentos = leer_partes(rutas)
+    if not segmentos:
+        return "vacio o ilegible"
+
+    res = una(conn, "select registrar_sesion_clase(%s, %s, %s, %s) as r",
+              (codigo, fecha, hora, corte))["r"]
+    if not res["ok"]:
+        return f"ERROR: {res['error']}"
+    sesion_id = res["id"]
+
+    previa = una(conn, "select estado from transcripciones where sesion_clase_id = %s",
+                 (sesion_id,))
+    if previa and previa["estado"] == "lista" and not forzar:
+        return "ya procesada (usa --forzar para rehacer)"
+
+    mat = una(conn, "select nombre from materias where id = %s", (res["materia_id"],))
+
+    # Los embeddings se calculan ANTES de abrir la transaccion para no
+    # tenerla abierta mientras el modelo trabaja.
+    chunks = chunkear(segmentos)
+    contexto = f"Materia: {mat['nombre']}. Clase del {fecha.isoformat()}. "
+    vectores = embeber([contexto + c["texto"] for c in chunks], "passage")
+
+    rutas_rel = ";".join(str(Path(s["carpeta"]) / r.relative_to(DATOS / s["carpeta"]))
+                         .replace("\\", "/") for r in rutas)
+    dur = max((x[1] or 0) for x in segmentos) if segmentos[0][0] is not None else None
+
+    # La transcripcion y sus chunks entran juntos o no entran. Queda
+    # 'lista' aqui: buscar ya funciona aunque la extraccion venga despues.
+    with conn.transaction():
+        tid = una(conn, "select registrar_transcripcion(%s, %s, %s, %s) as id",
+                  (sesion_id, rutas_rel, texto_crudo, int(dur) if dur else None))["id"]
+        with conn.cursor() as cur:
+            cur.executemany(
+                "insert into transcripcion_chunks "
+                "(transcripcion_id, orden, texto, inicio_seg, fin_seg, embedding) "
+                "values (%s, %s, %s, %s, %s, %s::vector)",
+                [(tid, i, c["texto"], c["inicio_seg"], c["fin_seg"], v)
+                 for i, (c, v) in enumerate(zip(chunks, vectores))])
+        conn.execute("update transcripciones set estado = 'lista', chunks_generados = %s, "
+                     "procesada_en = now() where id = %s", (len(chunks), tid))
+
+    resumen = f"{len(chunks)} chunks"
+    if con_extraccion:
+        resumen += ", " + extraer_sesion(conn, sesion_id)
+    return resumen
+
+
+def ingestar(conn, args):
+    s = semestre(conn, args.semestre)
+    raiz = carpeta_semestre(s)
+    con_extraccion = not args.sin_extraccion
+    if con_extraccion and not cliente_llm(conn).configurado():
+        sys.exit("No hay ningun modelo configurado (LLM_CADENA en .env). O usa --sin-extraccion.")
+
+    grupos, cortes = agrupar_clases(raiz, cargar_cfg_ignorar(s), args.materia)
+    claves = sorted(grupos, key=lambda k: (k[1], k[0]))
+    if args.limite:
+        claves = claves[:args.limite]
+    print(f"{s['nombre']}: {len(claves)} clases en la carpeta\n")
+
+    for i, clave in enumerate(claves, 1):
+        codigo, fecha, hora = clave
+        print(f"[{i}/{len(claves)}] {codigo} {fecha}", flush=True)
+        try:
+            print("   ", procesar_clase(conn, s, grupos[clave], codigo, fecha, hora,
+                                        cortes[clave], con_extraccion, args.forzar), flush=True)
+        except LLMNoDisponible as e:
+            print(f"    Sin modelos para extraer: {e}")
+            print("    Sigo solo con chunks y embeddings; despues corre 'cli extraer'.")
+            con_extraccion = False
+        except Exception as e:
+            print(f"    ERROR: {e}")
+
+    embeber_temas(conn)
+    # El corpus cambio: se rehace el vocabulario (IDF) y las
+    # estadisticas que usa el planificador de consultas.
+    conn.execute("select refrescar_lexemas()")
+    conn.execute("select analizar_tablas()")
+    print("\nListo. Revisa la bandeja con: docker compose run --rm cli revisar")
+
+
+# =============================================================
+# 8. REVISION, BUSQUEDA Y ESTADO
+# =============================================================
+
+def revisar(conn, descartar_vencidas=False):
+    if descartar_vencidas:
+        r = una(conn, "select purgar_propuestas_vencidas() as r")["r"]
+        print(f"{r['purgadas']} propuestas con fecha ya pasada descartadas.")
+    props = todas(conn, "select * from v_propuestas")
+    if not props:
+        print("Bandeja vacia.")
+        return
+    vencidas = sum(1 for p in props if p["vencida"])
+    print(f"\n{len(props)} propuestas pendientes"
+          + (f" ({vencidas} con fecha ya pasada: 'cli revisar --descartar-vencidas' "
+             f"las quita de un golpe)" if vencidas else ""))
+    print("  [a] aceptar   [r] rechazar   [s] saltar   [q] salir\n")
+    aceptar, rechazar = [], []
+    for i, p in enumerate(props, 1):
+        conf = f"{float(p['confianza']):.0%}" if p["confianza"] is not None else "?"
+        print(f"[{i}/{len(props)}] {p['titulo']}")
+        print(f"    {p['materia'] or '?'} | {p['subtipo'] or '?'} | "
+              f"fecha {p['fecha'] or 'sin fecha'}{' (YA PASO)' if p['vencida'] else ''} "
+              f"| confianza {conf}")
+        if p["cita_texto"]:
+            print(f"    \"{p['cita_texto'][:160]}\"")
+        if p["clase_origen"]:
+            mins = f" min {p['inicio_seg'] // 60}" if p["inicio_seg"] else ""
+            print(f"    clase del {p['clase_origen']}{mins}")
+        try:
+            r = input("    > ").strip().lower()
+        except EOFError:
+            print("\n(sin terminal interactiva: corre con 'docker compose run --rm cli revisar')")
+            break
+        if r == "q":
+            break
+        if r == "a":
+            aceptar.append(p["id"])
+        elif r == "r":
+            rechazar.append(p["id"])
+        print()
+
+    if aceptar:
+        res = una(conn, "select aceptar_propuestas(%s::uuid[]) as r", (aceptar,))["r"]
+        fallos = [x for x in res if not x.get("ok")]
+        print(f"{len(aceptar) - len(fallos)} aceptadas")
+        for f in fallos:
+            print(f"  fallo: {f.get('error')}")
+    if rechazar:
+        conn.execute("select rechazar_propuestas(%s::uuid[])", (rechazar,))
+        print(f"{len(rechazar)} rechazadas")
+
+
+def buscar(conn, consulta, materia=None):
+    vec = embeber([consulta], "query")[0]
+    mid = una(conn, "select resolver_materia(%s) as id", (materia,))["id"] if materia else None
+    r = todas(conn, """select * from buscar_transcripciones(
+                         p_query => %s, p_embedding => %s::vector,
+                         p_materia_id => %s, p_limite => 6)""", (consulta, vec, mid))
+    if not r:
+        print("Sin resultados.")
+        return
+    for i, x in enumerate(r, 1):
+        marca = f" min {x['inicio_seg'] // 60}" if x["inicio_seg"] is not None else ""
+        print(f"\n[{i}] {x['codigo']} | {x['fecha']}{marca} | score {x['score']:.4f}")
+        print(f"    {x['texto'][:400]}")
+    print()
+
+
+def uso(conn, dias=7):
+    filas = todas(conn, "select * from v_uso_llm where dia > current_date - %s", (dias,))
+    if not filas:
+        print("Todavia no hay llamadas al LLM registradas.")
+        return
+    print(f"\n{'dia':10} {'proveedor':8} {'modelo':26} {'ok':>5} {'429':>5} {'err':>4} "
+          f"{'tokens ent.':>12} {'tokens sal.':>12} {'ms':>6}")
+    for f in filas:
+        print(f"{f['dia']!s:10} {f['proveedor']:8} {f['modelo'][:26]:26} {f['exitosas']:5} "
+              f"{f['sin_cuota']:5} {f['errores']:4} {f['tokens_entrada']:12} "
+              f"{f['tokens_salida']:12} {f['ms_promedio'] or 0:6.0f}")
+    print()
+
+
+def estado(conn):
+    print("\nSemestres:")
+    for s in todas(conn, "select * from v_semestres"):
+        print(f"  {'*' if s['activo'] else ' '} {s['nombre']:28} {s['fecha_inicio']} a "
+              f"{s['fecha_fin']}  materias={s['materias']} clases={s['clases_registradas']} "
+              f"tareas={s['tareas']}")
+    print("\nIngesta del semestre activo:")
+    for r in todas(conn, """
+            select v.*, (select count(*) from sesiones_clase sc join materias m
+                           on m.id = sc.materia_id
+                          where m.codigo = v.codigo and sc.resumen is not null
+                            and m.semestre_id = (select id from semestres where activo)) as extraidas
+            from v_ingesta v"""):
+        print(f"  {r['codigo']:8} {r['materia'][:32]:32} clases={r['sesiones']:3} "
+              f"extraidas={r['extraidas']:3} chunks={r['chunks']}")
+    n = una(conn, "select count(*) as n from materiales")["n"]
+    p = una(conn, "select count(*) as n from v_propuestas")["n"]
+    t = una(conn, "select count(*) as n from temas")["n"]
+    print(f"\nMateriales: {n}   Temas: {t}   Propuestas pendientes: {p}")
+    print("\nModelos para trabajo por lotes:")
+    for e in cliente_llm(conn).estado():
+        cupo = (f"  ({e['usadas_hoy']} de {e['presupuesto_diario']} peticiones de hoy)"
+                if e["presupuesto_diario"] else "")
+        print(f"  {e['proveedor']}: {e['modelo']}{cupo}"
+              f"{'' if e['disponible'] else '  -> ' + e['motivo']}")
+    print()
+
+
+# =============================================================
+# main
+# =============================================================
+
+def main():
+    ap = argparse.ArgumentParser(prog="cli", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("configurar", help="Carga un semestre desde un YAML")
+    c.add_argument("yaml", type=Path)
+
+    i = sub.add_parser("inspeccionar", help="Lista las clases encontradas, sin tocar nada")
+    i.add_argument("--semestre")
+
+    m = sub.add_parser("materiales", help="Registra los archivos de la carpeta del semestre")
+    m.add_argument("--semestre")
+    m.add_argument("--dry-run", action="store_true")
+
+    g = sub.add_parser("ingestar", help="Ingiere las transcripciones de clase")
+    g.add_argument("--semestre")
+    g.add_argument("--materia", help="Solo esta materia (codigo)")
+    g.add_argument("--sin-extraccion", action="store_true",
+                   help="Solo chunks y embeddings, sin llamar al LLM")
+    g.add_argument("--forzar", action="store_true", help="Rehacer clases ya procesadas")
+    g.add_argument("--limite", type=int, help="Procesar como maximo N clases")
+
+    x = sub.add_parser("extraer", help="Resumen, temas y compromisos de las clases ya ingeridas")
+    x.add_argument("--semestre")
+    x.add_argument("--materia", help="Solo esta materia (codigo)")
+    x.add_argument("--todas", action="store_true", help="Rehacer tambien las ya extraidas")
+    x.add_argument("--limite", type=int, help="Procesar como maximo N clases")
+
+    r = sub.add_parser("revisar", help="Aceptar o rechazar propuestas detectadas")
+    r.add_argument("--descartar-vencidas", action="store_true",
+                   help="Rechaza de un golpe las que tienen fecha ya pasada")
+
+    b = sub.add_parser("buscar", help="Prueba la busqueda en transcripciones")
+    b.add_argument("consulta")
+    b.add_argument("--materia")
+
+    gr = sub.add_parser("grafo", help="Construye el grafo de conocimiento en Neo4j")
+    gr.add_argument("--umbral", type=float, default=0.80,
+                    help="Similitud minima para considerar un par de temas como candidato a puente")
+    gr.add_argument("--sin-puentes", action="store_true",
+                    help="No validar puentes nuevos con el LLM")
+
+    u = sub.add_parser("uso", help="Consumo del LLM por dia y proveedor")
+    u.add_argument("--dias", type=int, default=7)
+
+    sub.add_parser("estado", help="Resumen de semestres e ingesta")
+
+    a = ap.parse_args()
+    conn = conectar()
+    try:
+        match a.cmd:
+            case "configurar":
+                configurar(conn, a.yaml)
+            case "inspeccionar":
+                inspeccionar(conn, a.semestre)
+            case "materiales":
+                materiales(conn, a.semestre, a.dry_run)
+            case "ingestar":
+                ingestar(conn, a)
+            case "extraer":
+                cmd_extraer(conn, a)
+            case "revisar":
+                revisar(conn, a.descartar_vencidas)
+            case "buscar":
+                buscar(conn, a.consulta, a.materia)
+            case "grafo":
+                import grafo
+                n = embeber_temas(conn)
+                if n:
+                    print(f"{n} temas vectorizados.")
+                if not a.sin_puentes:
+                    validar_puentes(conn, a.umbral)
+                grafo.construir(conn)
+            case "uso":
+                uso(conn, a.dias)
+            case "estado":
+                estado(conn)
+    except psycopg.Error as e:
+        sys.exit(f"Error de la base de datos: {e.diag.message_primary or e}")
+    except KeyboardInterrupt:
+        sys.exit("\nInterrumpido. Lo que ya se guardo, queda guardado.")
+
+
+if __name__ == "__main__":
+    main()

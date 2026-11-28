@@ -1,0 +1,126 @@
+# =============================================================
+# Configuracion del semestre (EJEMPLO con datos inventados)
+# =============================================================
+# Copia este archivo con otro nombre (por ejemplo mi-semestre.yaml),
+# cambia los datos por los tuyos y corre:
+#
+#   docker compose run --rm cli configurar /config/mi-semestre.yaml
+#
+# Un archivo por semestre. Al activar uno nuevo, el anterior queda
+# archivado (no se borra nada). Volver a correr el mismo archivo es
+# seguro: actualiza en vez de duplicar.
+#
+# Los YAML de esta carpeta estan en .gitignore (salvo este ejemplo):
+# tu horario no se sube a git por accidente.
+#
+# OJO con las horas: van entre comillas ("12:00"). Sin comillas, YAML
+# las lee como numeros en base 60.
+# =============================================================
+
+semestre:
+  nombre: "Semestre de ejemplo (2027-10)"   # unico; asi lo nombra el agente
+  numero: 1
+  periodo: "2027-10"
+  carpeta: "Semestre ejemplo"      # subcarpeta dentro de SEMESTRES_DIR
+  fecha_inicio: 2027-01-25
+  fecha_fin: 2027-05-28
+  activo: true                     # el semestre activo es el que usa el agente
+
+# codigo  = 3 letras + 4 digitos. Es el prefijo de las transcripciones
+#           (BDD1001_2027-02-02.txt) y lo que entiende el agente.
+# nrc     = identificador de la seccion; cualquier texto unico sirve.
+# color   = hexadecimal, se usa en el panel.
+# carpeta = nombre de la subcarpeta de la materia dentro de la carpeta
+#           del semestre. Lo que no este mapeado igual se indexa como
+#           material sin materia.
+# dia     = lunes, martes, miercoles, jueves, viernes, sabado, domingo
+#           (sin tildes).
+materias:
+  - codigo: BDD1001
+    nrc: "1001"
+    nombre: Bases de Datos
+    profesor: Ana Perez
+    color: "#F5A46B"
+    carpeta: Bases de datos
+    horario:
+      - { dia: martes, inicio: "10:00", fin: "12:00", salon: A-101 }
+      - { dia: jueves, inicio: "10:00", fin: "12:00", salon: A-101 }
+
+  - codigo: RED2002
+    nrc: "1002"
+    nombre: Redes de Computadores
+    profesor: Carlos Gomez
+    color: "#F5D26B"
+    carpeta: Redes
+    horario:
+      - { dia: lunes,     inicio: "14:00", fin: "16:00", salon: B-204 }
+      - { dia: miercoles, inicio: "16:00", fin: "17:00", salon: LAB-3 }
+
+  - codigo: MAT3003
+    nrc: "1003"
+    nombre: Calculo Integral
+    profesor: Laura Martinez
+    color: "#4FD1D9"
+    carpeta: Calculo
+    horario:
+      - { dia: miercoles, inicio: "08:00", fin: "10:00", salon: C-12 }
+      - { dia: viernes,   inicio: "08:00", fin: "09:00", salon: C-12 }
+
+  - codigo: HUM4004
+    nrc: "1004"
+    nombre: Etica Profesional
+    profesor: Jorge Rodriguez
+    color: "#C79BF0"
+    horario:
+      - { dia: sabado, inicio: "09:00", fin: "12:00", modalidad: virtual }
+
+# Proyectos del semestre. Las subtareas se cierran solas: cuando todas
+# quedan hechas, un trigger marca el proyecto como hecho.
+# tipo: parcial, quiz, taller, proyecto, lectura, entrega, exposicion
+proyectos:
+  - titulo: "Proyecto final de Bases de Datos"
+    materia: BDD1001
+    tipo: proyecto
+    fecha_limite: 2027-05-20
+    prioridad: 5                   # 1 (baja) a 5 (alta)
+    descripcion: >
+      Aplicacion con base de datos relacional, procedimientos, funciones,
+      triggers y vistas, desplegada en Docker.
+    subtareas:
+      - { titulo: "Modelo entidad-relacion", tipo: entrega, fecha_limite: 2027-03-15, esfuerzo_est_min: 180 }
+      - { titulo: "Esquema y datos de prueba", tipo: entrega, fecha_limite: 2027-04-10, esfuerzo_est_min: 240 }
+      - { titulo: "Presentacion final", tipo: exposicion, fecha_limite: 2027-05-20, esfuerzo_est_min: 120 }
+
+  - titulo: "Parcial 1 de Calculo"
+    materia: MAT3003
+    tipo: parcial
+    fecha_limite: 2027-03-05
+    peso_nota: 25                  # porcentaje de la nota final
+    esfuerzo_est_min: 300
+
+ideas: []
+#  - titulo: "Usar el agente para el semillero"
+#    descripcion: "Organizar las lecturas del semillero"
+#    etiquetas: [semillero]
+
+eventos: []
+#  - titulo: "Visita al data center"
+#    inicio: "2027-03-19T12:00:00-05:00"
+#    fin: "2027-03-19T14:00:00-05:00"
+#    materia: BDD1001
+
+# Preferencias de estudio: las usan huecos_libres y el planificador.
+# Tambien se cambian hablando con el agente ("no me pongas a estudiar
+# despues de las 9"). Las horas, entre comillas.
+preferencias:
+  estudio_desde: "07:00"     # el dia de estudio va de aqui...
+  estudio_hasta: "22:00"     # ...hasta aqui
+  max_min_dia: 300           # tope de minutos de estudio por dia
+  descanso_min: 15           # pausa entre bloques
+  bloque_min: 45             # un bloque dura como minimo...
+  bloque_max: 120            # ...y como maximo
+
+# Patrones (relativos a la carpeta del semestre) que no se indexan.
+ignorar:
+  - "*/node_modules/*"
+  - "*.tmp"

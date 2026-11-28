@@ -1,0 +1,32 @@
+# Claves y contrasenas: nunca a git (la plantilla es .env.example)
+.env
+.env.*
+!.env.example
+
+# Respaldos de la base y del codigo (tienen datos personales)
+backups/*
+!backups/.gitkeep
+*.dump
+
+# Configuracion personal de cada semestre (horario, profesores, salones).
+# Solo se sube la plantilla con datos inventados.
+semestres/*.yaml
+semestres/*.yml
+!semestres/ejemplo-semestre.yaml
+
+# Datos locales
+datos/
+transcripciones/
+
+# Version anterior sobre Supabase (ya no se usa)
+legado/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Herramientas locales
+CLAUDE.md
+.claude/

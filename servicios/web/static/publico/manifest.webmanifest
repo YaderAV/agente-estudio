@@ -1,0 +1,12 @@
+{
+  "name": "Secretario académico",
+  "short_name": "Secretario",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f4f0",
+  "theme_color": "#b84f14",
+  "lang": "es",
+  "icons": [
+    { "src": "/publico/icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

@@ -1,0 +1,533 @@
+# =============================================================
+# Agente secretario academico - docker compose
+# =============================================================
+#   docker compose up -d --build        levanta el nucleo
+#   docker compose ps                   estado de los servicios
+#   docker compose logs -f agente       ver al agente
+#   docker compose down                 apaga (los datos QUEDAN en los volumenes)
+#   docker compose down -v              apaga y BORRA los datos (cuidado)
+#
+# Panel web (interfaz grafica):  http://localhost:8010   (clave: PANEL_PASSWORD en .env)
+#
+# Perfiles opcionales (se suman al nucleo):
+#   docker compose --profile local up -d      modelo de lenguaje local (Ollama + GPU)
+#   docker compose --profile grafo up -d      grafo de conocimiento (Neo4j)
+#   docker compose --profile internet up -d   abre el panel a internet por un tunel cifrado
+#
+# Herramientas (perfil "herramientas", se corren a demanda):
+#   docker compose run --rm cli configurar /config/mi-semestre.yaml
+#   docker compose run --rm cli ingestar
+#   docker compose run --rm cli extraer
+#   docker compose run --rm cli grafo
+#   docker compose run --rm respaldo
+#   docker compose run --rm migrar
+# =============================================================
+
+name: agente
+
+# Conexion comun de los microservicios: usan el rol agente_app,
+# que no puede alterar el esquema (ver db/init/07_roles.sh).
+x-conexion-app: &conexion-app
+  PGHOST: db
+  PGPORT: "5432"
+  PGDATABASE: ${POSTGRES_DB:-agente}
+  PGUSER: agente_app
+  PGPASSWORD: ${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD en .env}
+  TZ: America/Bogota
+
+# Cadena de modelos de lenguaje. Se prueban en orden; si uno se queda
+# sin cuota o no responde, se pasa al siguiente (servicios/comun/llm.py).
+#   nube   Gemini Flash-Lite (free tier)      -> rapido, 1M de contexto
+#   local  Ollama en este PC o en otro        -> sin cuota, privado, sin internet
+#   extra  cualquier API compatible con OpenAI (Groq, OpenRouter, LM Studio...)
+x-llm: &llm
+  LLM_CADENA: ${LLM_CADENA:-nube,local}
+  LLM_CADENA_LOTE: ${LLM_CADENA_LOTE:-}
+  # --- nube (LLM_BASE_URL / LLM_MODEL / LLM_API_KEY son los nombres antiguos y siguen valiendo)
+  LLM_NUBE_URL: ${LLM_NUBE_URL:-${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}}
+  LLM_NUBE_MODELO: ${LLM_NUBE_MODELO:-${LLM_MODEL:-gemini-3.5-flash-lite}}
+  LLM_NUBE_KEY: ${LLM_NUBE_KEY:-${LLM_API_KEY:-}}
+  LLM_NUBE_RPM: ${LLM_NUBE_RPM:-15}
+  # Presupuesto diario: al llegar al tope se pasa al siguiente sin gastar
+  # peticiones en errores 429. Los lotes (cli) dejan LLM_RESERVA_CHAT libres.
+  LLM_NUBE_RPD: ${LLM_NUBE_RPD:-500}
+  LLM_RESERVA_CHAT: ${LLM_RESERVA_CHAT:-100}
+  # 1 = cargar el modelo local en la GPU al arrancar (ocupa VRAM siempre).
+  LLM_PRECALENTAR: ${LLM_PRECALENTAR:-}
+  LLM_NUBE_CONTEXTO: ${LLM_NUBE_CONTEXTO:-1000000}
+  LLM_NUBE_RAZONAMIENTO: ${LLM_NUBE_RAZONAMIENTO:-}
+  # --- local
+  LLM_LOCAL_URL: ${LLM_LOCAL_URL:-http://ollama:11434/v1}
+  LLM_LOCAL_MODELO: ${LLM_LOCAL_MODELO:-qwen3.5:4b}
+  LLM_LOCAL_KEY: ${LLM_LOCAL_KEY:-ollama}
+  LLM_LOCAL_RPM: ${LLM_LOCAL_RPM:-0}
+  LLM_LOCAL_CONTEXTO: ${OLLAMA_CONTEXTO:-8192}
+  LLM_LOCAL_RAZONAMIENTO: ${LLM_LOCAL_RAZONAMIENTO:-none}
+  # --- extra
+  LLM_EXTRA_URL: ${LLM_EXTRA_URL:-}
+  LLM_EXTRA_MODELO: ${LLM_EXTRA_MODELO:-}
+  LLM_EXTRA_KEY: ${LLM_EXTRA_KEY:-}
+  LLM_EXTRA_RPM: ${LLM_EXTRA_RPM:-0}
+  LLM_EXTRA_RPD: ${LLM_EXTRA_RPD:-0}
+  LLM_EXTRA_CONTEXTO: ${LLM_EXTRA_CONTEXTO:-32000}
+  LLM_EXTRA_RAZONAMIENTO: ${LLM_EXTRA_RAZONAMIENTO:-}
+  # --- que modelo hace que (README, "Que modelo hace que"). Vacio = orden de LLM_CADENA.
+  LLM_RUTA_DECIDIR: ${LLM_RUTA_DECIDIR:-}
+  LLM_RUTA_REDACTAR: ${LLM_RUTA_REDACTAR:-}
+  LLM_RUTA_SINTETIZAR: ${LLM_RUTA_SINTETIZAR:-}
+  LLM_RUTA_CREAR: ${LLM_RUTA_CREAR:-}
+
+x-grafo: &grafo
+  NEO4J_URL: ${NEO4J_URL:-http://neo4j:7474}
+  NEO4J_USER: neo4j
+  NEO4J_PASSWORD: ${NEO4J_PASSWORD:-cambia-esto-grafo}
+
+services:
+
+  # -----------------------------------------------------------
+  # Base de datos: PostgreSQL 16 + pgvector
+  # -----------------------------------------------------------
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: agente-db
+    restart: unless-stopped
+    # Ajustes para un portatil con SSD. Los valores de fabrica de
+    # Postgres suponen 128 MB de cache y disco giratorio.
+    command:
+      - postgres
+      - -c
+      - timezone=America/Bogota
+      - -c
+      - log_timezone=America/Bogota
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-256MB}      # cache de paginas propia
+      - -c
+      - effective_cache_size=1GB                        # lo que el SO ademas cachea
+      - -c
+      - work_mem=16MB                                   # por ordenamiento / hash
+      - -c
+      - maintenance_work_mem=128MB                      # crear indices (HNSW), ANALYZE
+      - -c
+      - random_page_cost=1.1                            # SSD: leer salteado cuesta casi igual
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - jit=off                                         # consultas cortas: compilar cuesta mas que ejecutar
+      - -c
+      - shared_preload_libraries=pg_stat_statements     # estadisticas por consulta
+      - -c
+      - pg_stat_statements.track=all                    # tambien las de adentro de las funciones
+      - -c
+      - track_io_timing=on
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-agente}
+      POSTGRES_USER: ${POSTGRES_USER:-agente_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD en .env}
+      LECTOR_DB_PASSWORD: ${LECTOR_DB_PASSWORD:?Falta LECTOR_DB_PASSWORD en .env}
+      TZ: America/Bogota
+    volumes:
+      # PERSISTENCIA: los datos viven en un volumen con nombre, fuera
+      # del contenedor. Borrar o recrear el contenedor no los toca.
+      - pgdata:/var/lib/postgresql/data
+      # Scripts de creacion: corren solo la primera vez (volumen vacio).
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      # 127.0.0.1: los puertos se publican solo para este PC. Sin eso
+      # quedan abiertos a toda la red (el wifi de la universidad) y la
+      # API no pide contrasena. Para abrirlos a proposito: ENLACE=0.0.0.0
+      - "${ENLACE:-127.0.0.1}:${DB_PUERTO:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # -----------------------------------------------------------
+  # Microservicio de embeddings (modelo multilingual-e5-small)
+  # -----------------------------------------------------------
+  embeddings:
+    build: ./servicios/embeddings
+    container_name: agente-embeddings
+    restart: unless-stopped
+    environment:
+      MODELO_EMB: intfloat/multilingual-e5-small
+      # 1 = no consultar internet si el modelo ya esta en la cache
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+    volumes:
+      # Cache del modelo (~470 MB, se descarga una sola vez). Por defecto
+      # es el volumen "modelos"; con HF_CACHE_DIR en .env se reutiliza la
+      # cache de Hugging Face del PC y no se descarga nada.
+      - ${HF_CACHE_DIR:-modelos}:/modelos
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if b'true' in urllib.request.urlopen('http://localhost:8001/salud').read() else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
+  # -----------------------------------------------------------
+  # API REST: expone las funciones, vistas y procedimientos
+  # Documentacion interactiva en http://localhost:8000/docs
+  # -----------------------------------------------------------
+  api:
+    build: ./servicios/api
+    container_name: agente-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      embeddings:
+        condition: service_started
+    environment:
+      <<: [*conexion-app, *grafo]
+      EMBEDDINGS_URL: http://embeddings:8001
+      DATOS_DIR: /datos
+    volumes:
+      # La carpeta de semestres, solo lectura: el panel abre desde aqui
+      # las diapositivas, los talleres y el audio de cada clase.
+      - ${SEMESTRES_DIR:-./datos}:/datos:ro
+    ports:
+      - "${ENLACE:-127.0.0.1}:${API_PUERTO:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/salud')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # -----------------------------------------------------------
+  # Agente (LLM + herramientas). Chat en http://localhost:8002
+  # y por Telegram si hay token.
+  # -----------------------------------------------------------
+  agente:
+    build:
+      context: ./servicios/agente
+      additional_contexts:
+        comun: ./servicios/comun        # llm.py, compartido con la cli
+    container_name: agente-agente
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      <<: *llm
+      API_URL: http://api:8000
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      RESUMEN_DIARIO_HORA: ${RESUMEN_DIARIO_HORA:-06:30}
+      # 1 = confirmar una accion con la frase que devuelve la base, sin
+      # una segunda llamada al modelo. 0 = el modelo siempre redacta.
+      REDACCION_DIRECTA: ${REDACCION_DIRECTA:-1}
+      # Segundos que se espera al primer modelo antes de lanzar el
+      # siguiente en paralelo. 0 = sin carrera.
+      LLM_CARRERA_SEG: ${LLM_CARRERA_SEG:-2.5}
+      TZ: America/Bogota
+    ports:
+      - "${ENLACE:-127.0.0.1}:${AGENTE_PUERTO:-8002}:8002"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/salud')"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+  # -----------------------------------------------------------
+  # Adminer: ver y consultar la base desde el navegador
+  # http://localhost:8080  (servidor: db)
+  # -----------------------------------------------------------
+  adminer:
+    image: adminer:4.8.1
+    container_name: agente-adminer
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    ports:
+      - "${ENLACE:-127.0.0.1}:${ADMINER_PUERTO:-8080}:8080"
+
+  # -----------------------------------------------------------
+  # Panel web: la interfaz grafica.  http://localhost:8010
+  # -----------------------------------------------------------
+  # Calendario, cursos, palacios mentales, repaso y el chat con el
+  # agente. Es el UNICO servicio pensado para salir a internet, y por
+  # eso es el que menos puede: no tiene la clave de la base ni la del
+  # modelo, corre sin privilegios y con el disco en solo lectura. Todo
+  # lo que muestra lo pide a la API, despues de comprobar la sesion.
+  web:
+    build: ./servicios/web
+    container_name: agente-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_URL: http://api:8000
+      AGENTE_URL: http://agente:8002
+      # Clave de entrada (minimo 12 caracteres). Sin ella nadie entra.
+      PANEL_PASSWORD: ${PANEL_PASSWORD:-}
+      PANEL_SESION_DIAS: ${PANEL_SESION_DIAS:-30}
+      TZ: America/Bogota
+    ports:
+      # Siempre 127.0.0.1: a internet sale solo por el tunel, nunca
+      # abriendo el puerto del PC.
+      - "127.0.0.1:${PANEL_PUERTO:-8010}:8010"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/salud')"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+  # ===========================================================
+  # PERFIL "internet": entrar al panel desde fuera de casa
+  # ===========================================================
+  #   docker compose --profile internet up -d
+  #   docker compose logs tunel      <- ahi aparece https://<algo>.trycloudflare.com
+  #   docker compose stop tunel      <- cierra la puerta
+  #
+  # El tunel es una conexion SALIENTE y cifrada hacia Cloudflare: no
+  # se abre ningun puerto del router ni del PC. Del otro lado solo se
+  # llega al servicio web, que pide la clave. La API, el agente, la
+  # base y Adminer no quedan expuestos.
+  #
+  # Este tunel "rapido" no necesita cuenta, pero la direccion cambia
+  # cada vez que se reinicia. Para una direccion fija, usa "tunel-fijo"
+  # (cuenta gratuita de Cloudflare + un dominio) o Tailscale (README).
+  tunel:
+    image: cloudflare/cloudflared:2026.11.0
+    profiles: ["internet"]
+    container_name: agente-tunel
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    command: tunnel --no-autoupdate --url http://web:8010
+
+  #   docker compose --profile internet-fijo up -d
+  # Con CLOUDFLARE_TUNNEL_TOKEN en .env (panel de Cloudflare > Zero
+  # Trust > Tunnels > crear tunel > servicio http://web:8010).
+  tunel-fijo:
+    image: cloudflare/cloudflared:2026.11.0
+    profiles: ["internet-fijo"]
+    container_name: agente-tunel-fijo
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    command: tunnel --no-autoupdate run
+
+  # ===========================================================
+  # PERFIL "local": modelo de lenguaje en tu propia GPU
+  # ===========================================================
+  #   docker compose --profile local up -d
+  #
+  # Sirve de respaldo cuando la nube se queda sin cuota y de motor
+  # principal si quieres privacidad o no tienes internet. El modelo
+  # debe CABER ENTERO en la VRAM; si se desborda a la RAM se vuelve
+  # 5-10 veces mas lento:
+  #    6 GB de VRAM  ->  LLM_LOCAL_MODELO=qwen3.5:4b   (3.4 GB)
+  #   12 GB de VRAM  ->  LLM_LOCAL_MODELO=qwen3.5:9b   (6.6 GB)  y  OLLAMA_CONTEXTO=16384
+  # Verifica con:  docker compose exec ollama ollama ps   (debe decir "100% GPU")
+  #
+  # Sin GPU NVIDIA: borra el bloque "deploy" (correra en CPU, lento).
+  ollama:
+    image: ollama/ollama:0.40.15
+    profiles: ["local"]
+    container_name: agente-ollama
+    restart: unless-stopped
+    environment:
+      # Ollama usa 4096 tokens por defecto en GPUs de menos de 24 GB, y
+      # solo el prompt con las herramientas del agente ya pesa ~2700.
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXTO:-8192}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+      OLLAMA_NUM_PARALLEL: "1"
+      # Menos VRAM para el contexto: atencion "flash" y cache de claves y
+      # valores en 8 bits en vez de 16. Deja sitio para mas contexto o un
+      # modelo mas grande sin tocar la calidad de forma apreciable.
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE:-q8_0}
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      # OLLAMA_ENLACE=0.0.0.0 en el PC de 12 GB para que el portatil lo
+      # use por la red local. Ollama no tiene contrasena: solo en una
+      # red de confianza (la de tu casa, o Tailscale).
+      - "${OLLAMA_ENLACE:-127.0.0.1}:${OLLAMA_PUERTO:-11434}:11434"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Descarga el modelo local la primera vez y termina.
+  ollama-modelo:
+    image: ollama/ollama:0.40.15
+    profiles: ["local"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODELO: ${LLM_LOCAL_MODELO:-qwen3.5:4b}
+    entrypoint: ["/bin/sh", "-c", "ollama pull \"$$MODELO\" && echo \"Modelo $$MODELO listo.\""]
+    restart: "no"
+
+  # ===========================================================
+  # PERFIL "grafo": grafo de conocimiento en Neo4j
+  # ===========================================================
+  #   docker compose --profile grafo up -d
+  #   docker compose run --rm cli grafo        (lo construye / actualiza)
+  #   http://localhost:7474                    (Neo4j Browser, usuario neo4j)
+  #
+  # PostgreSQL es la fuente de verdad; el grafo es una proyeccion de
+  # lectura que se puede reconstruir entera en cualquier momento.
+  neo4j:
+    image: neo4j:5.26-community
+    profiles: ["grafo"]
+    container_name: agente-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-cambia-esto-grafo}
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 128m
+    volumes:
+      - neo4jdata:/data
+    ports:
+      - "${ENLACE:-127.0.0.1}:${NEO4J_PUERTO:-7474}:7474"
+      - "${ENLACE:-127.0.0.1}:${NEO4J_BOLT_PUERTO:-7687}:7687"
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'return 1' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+
+  # ===========================================================
+  # HERRAMIENTAS (no arrancan con "up"; se corren con "run")
+  # ===========================================================
+
+  # Configuracion de semestres, ingesta, extraccion y grafo.
+  cli:
+    build:
+      context: ./servicios/cli
+      additional_contexts:
+        comun: ./servicios/comun
+    profiles: ["herramientas"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: [*conexion-app, *llm, *grafo]
+      EMBEDDINGS_URL: http://embeddings:8001
+      DATOS_DIR: /datos
+    volumes:
+      # Carpeta raiz donde viven "6to semestre", "7mo semestre", ...
+      # Solo lectura: la ingesta nunca modifica tus archivos.
+      - ${SEMESTRES_DIR:-./datos}:/datos:ro
+      - ./semestres:/config:ro
+    stdin_open: true
+    tty: true
+
+  # Reaplica los scripts SQL sobre una base existente (son idempotentes).
+  migrar:
+    image: pgvector/pgvector:pg16
+    profiles: ["herramientas"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER:-agente_admin}
+      POSTGRES_DB: ${POSTGRES_DB:-agente}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      LECTOR_DB_PASSWORD: ${LECTOR_DB_PASSWORD}
+    volumes:
+      - ./db/init:/sql:ro
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -e
+        for f in /sql/*.sql; do
+          echo "== $$f"
+          psql -v ON_ERROR_STOP=1 -q -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f "$$f" 2>&1 \
+            | grep -v "already exists, skipping" || true
+        done
+        bash /sql/07_roles.sh > /dev/null
+        echo "Migracion completa."
+
+  # Respaldo logico con pg_dump (formato custom) en ./backups
+  respaldo:
+    image: pgvector/pgvector:pg16
+    profiles: ["herramientas"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-agente_admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-agente}
+      TZ: America/Bogota
+    volumes:
+      - ./backups:/backups
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -e
+        f=/backups/agente_$$(date +%Y%m%d_%H%M%S).dump
+        pg_dump -Fc -f "$$f"
+        echo "Respaldo creado: $$f"
+        ls -lh /backups/*.dump
+
+  # Restaurar: docker compose run --rm restaurar /backups/agente_XXXX.dump
+  restaurar:
+    image: pgvector/pgvector:pg16
+    profiles: ["herramientas"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-agente_admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-agente}
+    volumes:
+      - ./backups:/backups
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -e
+        test -n "$$1" || { echo "Uso: docker compose run --rm restaurar /backups/archivo.dump"; exit 1; }
+        pg_restore --clean --if-exists -d "$$PGDATABASE" "$$1"
+        echo "Restaurado desde $$1"
+      - restaurar
+
+volumes:
+  pgdata:
+    name: agente_pgdata
+  modelos:
+    name: agente_modelos
+  ollama:
+    name: agente_ollama
+  neo4jdata:
+    name: agente_neo4jdata
