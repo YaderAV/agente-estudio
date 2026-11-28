@@ -7,9 +7,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
-COPY main.py bd.py panel.py ./
 
-RUN useradd --no-create-home --uid 10001 app
+# transcripcion.py vive en servicios/comun y lo comparten la API y la cli.
+# "comun" es un contexto adicional declarado en docker-compose.yml.
+COPY --from=comun transcripcion.py ./
+COPY main.py bd.py panel.py carga.py ./
+
+RUN useradd --no-create-home --uid 10001 app \
+ && mkdir -p /subidos && chown app /subidos
+# /subidos: archivos que se suben desde el panel (volumen agente_subidos).
+# Al crear el volumen, Docker copia este dueno: la app puede escribir ahi.
 USER app
 
 EXPOSE 8000

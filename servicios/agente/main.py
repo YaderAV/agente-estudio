@@ -10,22 +10,19 @@ Servicio "agente": el asistente estilo Jarvis.
 - Comandos con "/" (/hoy, /semana, /pendientes...): responden directo
   desde la base, sin gastar ni una llamada al modelo. El asistente
   sigue siendo util aunque no haya ningun LLM disponible.
-- Canales: HTTP (POST /chat, siempre activo) y Telegram por long
-  polling (si hay TELEGRAM_BOT_TOKEN). Long polling no necesita URL
-  publica, por eso funciona dentro de Docker en tu PC.
+- Canal: HTTP (POST /chat). Lo usan el panel web (chat lateral) y la
+  pagina simple de http://localhost:8002.
 - No toca la base: todo pasa por la API.
 """
 
 import json
 import os
-import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import httpx
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -35,9 +32,6 @@ import herramientas as H
 from llm import ClienteLLM, LLMNoDisponible
 
 TZ = ZoneInfo("America/Bogota")
-TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "")
-RESUMEN_HORA = os.environ.get("RESUMEN_DIARIO_HORA", "06:30").strip()
 
 MAX_VUELTAS = 6
 MAX_HISTORIAL_CHARS = 1500      # por mensaje guardado
@@ -152,16 +146,15 @@ Reglas:
   en una linea."""
 
 
-def system_prompt(canal: str) -> str:
+def system_prompt(canal: str = "web") -> str:
     """
     Lo estable va primero y la hora al final: los servidores (Ollama,
     Gemini) reutilizan el prefijo identico entre llamadas, y con la
-    hora arriba ese prefijo cambiaba cada minuto.
+    hora arriba ese prefijo cambiaba cada minuto. El unico canal es la
+    web; el parametro queda por quien lo llama (evaluar.py, comparar.py).
     """
     n = datetime.now(TZ)
-    estilo = ("Canal: Telegram. Se breve, sin encabezados ni tablas; listas cortas con guiones."
-              if canal == "telegram"
-              else "Canal: web. Puedes usar markdown sencillo (negritas y listas).")
+    estilo = "Canal: web. Puedes usar markdown sencillo (negritas y listas)."
     return (f"{REGLAS}\n{estilo}\n\n"
             f"Materias del semestre activo: {H.materias_activas()}\n\n"
             f"Calendario: {H.calendario_corto()}\n"
@@ -186,9 +179,9 @@ Todo lo demas, escribelo como le hablarias a un asistente."""
 def comando(texto: str) -> str | None:
     """Devuelve la respuesta si el texto es un comando; None si no."""
     partes = texto.strip().split()
-    c = partes[0].lower().split("@")[0] if partes else ""
+    c = partes[0].lower() if partes else ""
     h = H.hoy()
-    if c in ("/start", "/ayuda", "/help"):
+    if c in ("/ayuda", "/help"):
         return AYUDA
     if c == "/hoy":
         return H.resumen_diario(h)
@@ -346,65 +339,6 @@ SIN_MODELO = ("Ahora mismo no tengo ningun modelo de lenguaje disponible, asi qu
               "/pendientes, /horario, /plan, /propuestas, /estado.\n\nDetalle: ")
 
 
-# =============================================================
-# Telegram (long polling)
-# =============================================================
-
-def _tg(metodo: str, **datos):
-    return httpx.post(f"https://api.telegram.org/bot{TG_TOKEN}/{metodo}", json=datos, timeout=30)
-
-
-def telegram_loop():
-    offset = 0
-    print("Telegram: escuchando por long polling.", flush=True)
-    while True:
-        try:
-            r = httpx.get(f"https://api.telegram.org/bot{TG_TOKEN}/getUpdates",
-                          params={"timeout": 50, "offset": offset}, timeout=60)
-            for upd in r.json().get("result", []):
-                offset = upd["update_id"] + 1
-                msg = upd.get("message") or upd.get("edited_message") or {}
-                chat_id = str(msg.get("chat", {}).get("id", ""))
-                texto = (msg.get("text") or "").strip()
-                if not texto:
-                    continue
-                if TG_CHAT and chat_id != TG_CHAT:
-                    print(f"Telegram: ignoro chat no autorizado {chat_id}", flush=True)
-                    continue
-                _tg("sendChatAction", chat_id=chat_id, action="typing")
-                try:
-                    respuesta, _, _ = procesar(f"tg:{chat_id}", texto, "telegram")
-                except LLMNoDisponible as e:
-                    respuesta = SIN_MODELO + str(e)
-                except Exception as e:
-                    respuesta = f"Fallo algo: {e}"
-                _tg("sendMessage", chat_id=chat_id, text=respuesta[:4000])
-        except Exception as e:
-            print(f"Telegram: error {e}; reintento en 5 s", flush=True)
-            time.sleep(5)
-
-
-def resumen_diario_loop():
-    """Manda el parte del dia a la hora configurada. No usa el LLM."""
-    try:
-        hh, mm = (int(x) for x in RESUMEN_HORA.split(":"))
-    except ValueError:
-        print(f"RESUMEN_DIARIO_HORA invalida: {RESUMEN_HORA!r}. Sin resumen diario.", flush=True)
-        return
-    print(f"Resumen diario por Telegram a las {hh:02d}:{mm:02d}.", flush=True)
-    while True:
-        ahora = datetime.now(TZ)
-        proximo = ahora.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if proximo <= ahora:
-            proximo += timedelta(days=1)
-        time.sleep((proximo - ahora).total_seconds())
-        try:
-            _tg("sendMessage", chat_id=TG_CHAT, text="Buenos dias.\n\n" + H.resumen_diario())
-        except Exception as e:
-            print(f"No pude mandar el resumen diario: {e}", flush=True)
-        time.sleep(61)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     for e in llm.estado():
@@ -417,13 +351,6 @@ async def lifespan(app: FastAPI):
     print(f"Carrera entre modelos: {f'a los {CARRERA_SEG:g} s' if CARRERA_SEG else 'no'}", flush=True)
     if os.environ.get("LLM_PRECALENTAR", "").strip() in ("1", "true", "si"):
         llm.precalentar()            # deja el modelo local cargado desde el arranque
-    if TG_TOKEN:
-        threading.Thread(target=telegram_loop, daemon=True).start()
-        if TG_CHAT and RESUMEN_HORA:
-            threading.Thread(target=resumen_diario_loop, daemon=True).start()
-    else:
-        print("Sin TELEGRAM_BOT_TOKEN: el agente responde solo por HTTP (POST /chat).",
-              flush=True)
     yield
 
 
@@ -437,7 +364,7 @@ class Mensaje(BaseModel):
 
 @app.get("/salud")
 def salud():
-    return {"ok": True, "modelos": llm.estado(), "telegram": bool(TG_TOKEN),
+    return {"ok": True, "modelos": llm.estado(),
             "llm_configurado": llm.configurado(), "rutas": llm.rutas_efectivas(CLASES),
             "redaccion_directa": REDACCION_DIRECTA, "carrera_seg": CARRERA_SEG}
 

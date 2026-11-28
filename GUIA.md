@@ -23,15 +23,14 @@ mira el [README](README.md).
 2. [Descargar el proyecto](#2-descargar-el-proyecto)
 3. [Conseguir la clave gratis del modelo](#3-conseguir-la-clave-gratis-del-modelo)
 4. [Crear tu archivo `.env`](#4-crear-tu-archivo-env)
-5. [Organizar la carpeta de tu semestre](#5-organizar-la-carpeta-de-tu-semestre)
-6. [Describir tu semestre en un YAML](#6-describir-tu-semestre-en-un-yaml)
-7. [Levantar el sistema](#7-levantar-el-sistema)
-8. [Cargar tu semestre](#8-cargar-tu-semestre)
-9. [Cargar tus clases y materiales](#9-cargar-tus-clases-y-materiales)
-10. [Usarlo](#10-usarlo)
-11. [Extras opcionales](#11-extras-opcionales)
-12. [El día a día](#12-el-día-a-día)
-13. [Problemas comunes](#13-problemas-comunes)
+5. [Levantar el sistema](#5-levantar-el-sistema)
+6. [Cargar tu semestre, materias y horario](#6-cargar-tu-semestre-materias-y-horario)
+7. [Registrar clases y subir materiales](#7-registrar-clases-y-subir-materiales)
+8. [Usarlo](#8-usarlo)
+9. [Opcional: cargar todo desde una carpeta](#9-opcional-cargar-todo-desde-una-carpeta)
+10. [Extras opcionales](#10-extras-opcionales)
+11. [El día a día](#11-el-día-a-día)
+12. [Problemas comunes](#12-problemas-comunes)
 
 ---
 
@@ -46,7 +45,6 @@ mira el [README](README.md).
 | 8 GB de RAM (16 GB mejor) | todos los servicios a la vez | sí |
 | GPU **NVIDIA** con 6 GB o más | modelo local de respaldo (sin cuota y sin internet) | no |
 | **Python 3.10+** | solo si quieres transcribir audios de clase en tu PC | no |
-| Telegram | hablar con el agente desde el celular | no |
 
 En **Windows**, Docker Desktop usa WSL2: el instalador te lo pide la primera vez.
 Después de instalarlo, ábrelo y espera a que diga *Engine running*. Para comprobarlo,
@@ -85,8 +83,11 @@ uso personal (unas 500 peticiones al día; cada mensaje al agente gasta 1 a 3).
 3. Guárdala para el paso siguiente. **No la compartas ni la subas a GitHub.**
 
 ¿Prefieres no usar Google? Cualquier API compatible con OpenAI sirve (Groq,
-OpenRouter, LM Studio...), o puedes usar solo el modelo local de la sección 11.
+OpenRouter, LM Studio...), o puedes usar solo el modelo local de la sección 10.
 Los detalles están comentados en `.env.example`.
+
+Sin ningún modelo el panel funciona igual (horario, calendario, cursos, carga de
+datos, repaso); solo el chat con el agente queda limitado a los comandos con `/`.
 
 ---
 
@@ -110,7 +111,9 @@ Cambia como mínimo estas líneas:
 | `LLM_API_KEY` | la clave de Gemini del paso 3 |
 | `PANEL_PASSWORD` | la clave para entrar al panel web, **mínimo 12 caracteres** |
 | `NEO4J_PASSWORD` | solo si vas a usar el grafo; mínimo 8 caracteres |
-| `SEMESTRES_DIR` | la carpeta que **contiene** la carpeta de tu semestre (paso 5) |
+
+`SEMESTRES_DIR` déjalo vacío: solo hace falta si vas a cargar tus clases desde una
+carpeta (sección 9).
 
 Consejos para las contraseñas:
 
@@ -123,111 +126,13 @@ Consejos para las contraseñas:
   ```
 
 - Elige bien `POSTGRES_PASSWORD` desde el principio: la base la toma **solo la
-  primera vez** que se crea (ver [Problemas comunes](#13-problemas-comunes)).
+  primera vez** que se crea (ver [Problemas comunes](#12-problemas-comunes)).
 
 Todo lo demás del `.env` puede quedarse como viene.
 
 ---
 
-## 5. Organizar la carpeta de tu semestre
-
-El agente lee tus apuntes, diapositivas y transcripciones de clase desde una carpeta
-de tu PC. La monta en **solo lectura**: nunca modifica ni borra tus archivos.
-
-La estructura esperada:
-
-```
-C:\Users\TU_USUARIO\Desktop\          ← esto va en SEMESTRES_DIR
-└── Semestre ejemplo\                  ← "carpeta" del semestre en el YAML
-    ├── Bases de datos\                ← "carpeta" de una materia en el YAML
-    │   ├── Clases\                    ← las transcripciones van en una carpeta "Clases"
-    │   │   ├── BDD1001_2027-02-02.txt
-    │   │   ├── BDD1001_2027-02-04_parte1.txt
-    │   │   └── BDD1001_2027-02-04_parte2_normalizacion.txt
-    │   ├── Corte 1\
-    │   │   ├── Diapositivas tema 1.pdf
-    │   │   └── Taller 1.docx
-    │   └── Parcial 1.pdf
-    ├── Redes\
-    │   └── ...
-    └── Otra cosa sin materia\         ← se indexa igual, como material suelto
-```
-
-En el `.env` quedaría:
-
-```
-SEMESTRES_DIR=C:/Users/TU_USUARIO/Desktop
-```
-
-(Usa `/` aunque estés en Windows.) Si dejas `SEMESTRES_DIR` vacío, se usa la carpeta
-`datos/` dentro del proyecto: también vale crear ahí `datos/Semestre ejemplo/...`.
-
-### Reglas de los nombres
-
-**Transcripciones de clase** (lo que permite preguntar "¿qué dijo el profe...?"):
-
-- Deben estar dentro de una carpeta llamada `Clases` (en cualquier nivel).
-- Extensión `.txt`, `.srt` o `.vtt`.
-- Nombre: `CODIGO_AAAA-MM-DD[_HHMM][_ParteN][_descripcion]`
-  - `CODIGO` = 3 letras + 4 números, el mismo `codigo` de la materia en el YAML.
-  - Las partes de una misma clase (`_parte1`, `_parte2`) se unen solas.
-
-**Materiales**: PDF, Word, PowerPoint, Excel, código, audio y video se registran
-solos. El tipo se deduce del nombre: si dice *diapositiva* → diapositivas; *parcial*,
-*examen* o *quiz* → evaluación; *taller* o *lab* → taller. Una carpeta que empiece por
-`Corte` (por ejemplo `Corte 1`) marca el corte académico.
-
-**¿No tienes transcripciones?** El sistema funciona igual: horario, entregas,
-calendario, planificador y chat no las necesitan. Solo no podrás buscar en lo que
-se dijo en clase. Para transcribir tus grabaciones, ver la sección 11.
-
----
-
-## 6. Describir tu semestre en un YAML
-
-Tus materias, horario y proyectos se escriben en un archivo de la carpeta
-`semestres/`. Parte de la plantilla, que tiene datos inventados:
-
-```powershell
-copy semestres\ejemplo-semestre.yaml semestres\mi-semestre.yaml
-notepad semestres\mi-semestre.yaml
-```
-
-Lo que tienes que cambiar:
-
-```yaml
-semestre:
-  nombre: "Semestre 2027-1"         # cualquier nombre, único
-  carpeta: "Semestre ejemplo"       # nombre EXACTO de la carpeta del paso 5
-  fecha_inicio: 2027-01-25
-  fecha_fin: 2027-05-28
-  activo: true
-
-materias:
-  - codigo: BDD1001                 # 3 letras + 4 números
-    nrc: "1001"                     # cualquier identificador único de la sección
-    nombre: Bases de Datos
-    profesor: Ana Perez
-    color: "#F5A46B"                # color en el panel, formato #RRGGBB
-    carpeta: Bases de datos         # nombre EXACTO de la subcarpeta de la materia
-    horario:
-      - { dia: martes, inicio: "10:00", fin: "12:00", salon: A-101 }
-```
-
-Reglas que suelen dar problemas:
-
-- **Las horas van entre comillas**: `"10:00"`, no `10:00`.
-- Los días van **sin tilde**: `lunes`, `martes`, `miercoles`, `jueves`, `viernes`,
-  `sabado`, `domingo`.
-- `modalidad` puede ser `presencial` (por defecto), `virtual` o `hibrida`.
-- Si dos clases se cruzan, la carga se rechaza y el error dice cuáles.
-- `proyectos`, `ideas`, `eventos` y `preferencias` son opcionales.
-
-Tus YAML personales **no se suben a git** (están en `.gitignore`); solo el ejemplo.
-
----
-
-## 7. Levantar el sistema
+## 5. Levantar el sistema
 
 Con Docker Desktop abierto:
 
@@ -252,56 +157,89 @@ docker compose logs -f api        # o agente, web, db...   (Ctrl+C para salir)
 ```
 
 La primera vez, la base ejecuta los scripts de `db/init/` y crea todas las tablas,
-funciones, procedimientos, triggers y vistas. Tus datos quedan en un **volumen** de
-Docker (`agente_pgdata`): apagar o reiniciar no los borra.
+funciones, procedimientos, triggers y vistas. Tus datos quedan en **volúmenes** de
+Docker (`agente_pgdata` para la base, `agente_subidos` para los archivos que subas):
+apagar o reiniciar no los borra.
+
+Abre el panel en **<http://localhost:8010>** y entra con tu `PANEL_PASSWORD`. Como
+todavía no hay nada cargado, el panel te lleva directo a la pantalla **Semestre**.
 
 ---
 
-## 8. Cargar tu semestre
+## 6. Cargar tu semestre, materias y horario
 
-```powershell
-docker compose run --rm cli configurar /config/mi-semestre.yaml
-```
+Todo se hace en la pantalla **Semestre** del panel (menú de la izquierda).
 
-(`/config` es la carpeta `semestres/` vista desde dentro de Docker.)
+1. **Crear el semestre.** Pulsa *Crear semestre*, ponle un nombre (por ejemplo
+   `Semestre 2027-1`) y las fechas de inicio y fin. Deja marcada la casilla
+   *Dejarlo como semestre activo*: el semestre activo es el que ven el calendario,
+   los cursos y el agente.
+2. **Agregar las materias.** Pulsa *Nueva materia* por cada una:
+   - **Código**: corto y sin espacios (`BDD1001`, `RED2002`). Así la nombras ante
+     el agente.
+   - **Nombre**, y si quieres profesor, NRC o sección, créditos y color. El color
+     se propone solo, distinto para cada materia.
+3. **Poner el horario.** En la tarjeta de cada materia pulsa *Horario* y agrega un
+   bloque por cada clase fija a la semana (día, hora de inicio y fin, salón,
+   modalidad). Si un bloque se cruza con otra materia, el panel te dice con cuál y
+   no lo guarda.
 
-Verás cada materia y al final tu horario. Si algo está mal (un cruce de horario, un
-color inválido), **no se guarda nada a medias**: corrige el YAML y vuelve a correr el
-mismo comando. Repetirlo es seguro: actualiza en vez de duplicar.
+Para corregir algo: *Editar* en la materia, o clic sobre un bloque del horario para
+cambiarlo o quitarlo. Al final de la pantalla aparece el horario de la semana
+completo para revisarlo.
 
----
-
-## 9. Cargar tus clases y materiales
-
-```powershell
-docker compose run --rm cli inspeccionar               # qué encontró, sin guardar nada
-docker compose run --rm cli materiales                 # registra PDFs, diapositivas, talleres...
-docker compose run --rm cli ingestar --sin-extraccion  # trocea las clases: ya se puede buscar
-docker compose run --rm cli extraer                    # el modelo resume cada clase y saca temas
-docker compose run --rm cli revisar                    # aprueba lo que el modelo detectó
-```
-
-- `inspeccionar` es el primer paso siempre: si dice que no encuentra la carpeta,
-  revisa `SEMESTRES_DIR` en el `.env` y `carpeta` en tu YAML.
-- `extraer` gasta cuota del modelo (una petición por clase, más si son largas). Se
-  puede cortar con Ctrl+C y retomar: solo procesa lo que falta.
-- `revisar` muestra los parciales, talleres y entregas que el modelo "oyó" en clase.
-  **Nada entra a tu calendario sin tu aprobación**. También se aprueban desde el
-  panel, en *Bandeja*.
-
-Para probar la búsqueda:
-
-```powershell
-docker compose run --rm cli buscar "qué es la normalización" --materia BDD1001
-docker compose run --rm cli estado
-```
-
-Cada vez que agregues clases nuevas a la carpeta, vuelve a correr `ingestar` (sin
-`--sin-extraccion` hace las dos cosas de una vez).
+**Semestre nuevo:** pulsa *Nuevo semestre* con la casilla de activar marcada. El
+anterior queda archivado (no se borra nada) y aparece en *Otros semestres*, desde
+donde se puede volver a activar.
 
 ---
 
-## 10. Usarlo
+## 7. Registrar clases y subir materiales
+
+Cada materia del semestre es un **curso** (menú *Cursos*, o los nombres de abajo a la
+izquierda).
+
+### Clases
+
+En el curso → pestaña **Clases** → **Registrar clase**:
+
+- **Fecha** (y hora, si no es la de tu horario ese día).
+- **Tema de la clase**, un **resumen** y los **temas vistos** (uno por línea o
+  separados por comas). Los temas alimentan el repaso y el mapa de temas del curso.
+- **Transcripción o apuntes** (opcional): pega el texto, o sube un archivo `.txt`,
+  `.srt` o `.vtt`. Con texto, la clase **se puede buscar** ("¿qué dijo el profe
+  sobre…?"), el agente puede citarla y sirve para crear su **palacio mental**.
+  Si el archivo trae marcas de tiempo (`.srt`, `.vtt` o la salida de
+  `transcribir.py`), la búsqueda dice en qué minuto se habló de cada cosa.
+- **Grabación** (opcional): el audio o video de la clase. Queda en la página de la
+  clase, y tocando una marca de tiempo de la transcripción se oye desde ahí.
+
+Al registrar, el panel te lleva a la página de la clase. Desde ahí se puede
+**Editar** (dejar vacío el texto conserva la transcripción que ya tiene) o
+eliminar.
+
+### Materiales
+
+En el curso → pestaña **Materiales**:
+
+- **Subir archivo**: diapositivas, talleres, parciales, lecturas... (hasta 200 MB por
+  archivo; se cambia con `MAX_SUBIDA_MB` en el `.env`). El tipo se deduce del nombre
+  si no lo eliges: *taller*, *parcial*, *diapositivas*...
+- **Agregar enlace**: un video, un libro en línea, una carpeta compartida.
+
+Los archivos subidos se guardan en el volumen `agente_subidos`, dentro de Docker en
+tu PC, y entran en los respaldos (sección 11). Los cargados desde el panel tienen un
+botón para borrarlos.
+
+### Entregas y parciales
+
+En **Calendario** o en el curso → **Evaluaciones** → *Entrega*. Con la fecha y el
+tiempo que calculas, el planificador les reserva sesiones de estudio. También se
+pueden pedir al agente: "anota el parcial 2 de bases de datos para el 15 de marzo".
+
+---
+
+## 8. Usarlo
 
 | Qué | Dirección |
 |---|---|
@@ -322,6 +260,7 @@ la red).
   materiales y evaluaciones.
 - **Estudio**: palacios mentales por clase y repaso espaciado (tarjetas).
 - **Bandeja**: lo detectado en clase esperando tu visto bueno.
+- **Semestre**: el semestre activo, sus materias y el horario.
 - **Sistema**: qué modelo responde, consumo, preferencias y sesiones abiertas.
 
 El botón **Hablar con el agente** abre el chat en cualquier pantalla.
@@ -351,7 +290,77 @@ modelo disponible):
 
 ---
 
-## 11. Extras opcionales
+## 9. Opcional: cargar todo desde una carpeta
+
+Si ya tienes tus clases organizadas en carpetas (muchas transcripciones, PDFs por
+corte), puedes cargarlas de una vez en lugar de una por una. Las dos formas
+conviven: lo que entra por carpeta se ve y se edita en el panel, y al revés.
+
+### La carpeta
+
+En el `.env`, `SEMESTRES_DIR` es la carpeta que **contiene** la de tu semestre. Se
+monta en **solo lectura**: nunca se modifican ni borran tus archivos.
+
+```
+C:\Users\TU_USUARIO\Desktop\          ← SEMESTRES_DIR=C:/Users/TU_USUARIO/Desktop
+└── Semestre ejemplo\                  ← "carpeta" del semestre en el YAML
+    ├── Bases de datos\                ← "carpeta" de una materia en el YAML
+    │   ├── Clases\                    ← las transcripciones van en una carpeta "Clases"
+    │   │   ├── BDD1001_2027-02-02.txt
+    │   │   ├── BDD1001_2027-02-04_parte1.txt
+    │   │   └── BDD1001_2027-02-04_parte2_normalizacion.txt
+    │   ├── Corte 1\
+    │   │   ├── Diapositivas tema 1.pdf
+    │   │   └── Taller 1.docx
+    │   └── Parcial 1.pdf
+    └── Redes\
+        └── ...
+```
+
+(Usa `/` aunque estés en Windows.) Reglas de los nombres:
+
+- **Transcripciones**: dentro de una carpeta `Clases`, con extensión `.txt`, `.srt` o
+  `.vtt` y nombre `CODIGO_AAAA-MM-DD[_HHMM][_ParteN][_descripcion]`. Aquí el
+  `CODIGO` debe ser 3 letras + 4 números (como `BDD1001`). Las partes de una misma
+  clase se unen solas.
+- **Materiales**: PDF, Word, PowerPoint, Excel, código, audio y video se registran
+  solos. Una subcarpeta que empiece por `Corte` marca el corte académico.
+
+### El YAML del semestre
+
+En lugar de crear el semestre y las materias a mano, se pueden describir en un
+archivo de `semestres/`. Parte de la plantilla, que tiene datos inventados:
+
+```powershell
+copy semestres\ejemplo-semestre.yaml semestres\mi-semestre.yaml
+notepad semestres\mi-semestre.yaml
+docker compose run --rm cli configurar /config/mi-semestre.yaml
+```
+
+Las horas van **entre comillas** (`"10:00"`) y los días **sin tilde** (`miercoles`,
+`sabado`). Si algo está mal (un cruce de horario, un color inválido), no se guarda
+nada a medias: corrige el archivo y vuelve a correr el comando. Repetirlo es seguro.
+Tus YAML personales **no se suben a git** (están en `.gitignore`); solo el ejemplo.
+
+### Cargar las clases y los materiales
+
+```powershell
+docker compose run --rm cli inspeccionar               # qué encontró, sin guardar nada
+docker compose run --rm cli materiales                 # registra PDFs, diapositivas, talleres...
+docker compose run --rm cli ingestar --sin-extraccion  # trocea las clases: ya se puede buscar
+docker compose run --rm cli extraer                    # el modelo resume cada clase y saca temas
+docker compose run --rm cli revisar                    # aprueba lo que el modelo detectó
+```
+
+- `extraer` gasta cuota del modelo (una petición por clase, más si son largas). Se
+  puede cortar con Ctrl+C y retomar. También procesa las clases registradas desde
+  el panel que tengan texto pero no resumen.
+- `revisar` muestra los parciales y talleres que el modelo "oyó" en clase. **Nada
+  entra a tu calendario sin tu aprobación**; también se aprueban en *Bandeja*.
+
+---
+
+## 10. Extras opcionales
 
 ### Modelo local (requiere GPU NVIDIA)
 
@@ -378,16 +387,6 @@ Para **usar solo el modelo local** (sin clave de Google), pon en el `.env`
 `docker compose --profile local up -d`. Ten en cuenta que un modelo pequeño se
 equivoca más que la nube al decidir acciones y al resumir clases (las mediciones
 están en el README).
-
-### Telegram
-
-1. Crea un bot hablando con **@BotFather** en Telegram y copia el token.
-2. Escríbele a **@userinfobot** para saber tu *chat id*.
-3. En el `.env`: `TELEGRAM_BOT_TOKEN=...` y `TELEGRAM_CHAT_ID=...`
-4. `docker compose up -d agente`
-
-El bot solo te responde a ti (a ese chat id). Con `RESUMEN_DIARIO_HORA=06:30` te
-manda cada mañana el parte del día. El PC tiene que estar encendido.
 
 ### Grafo de conocimiento (Neo4j)
 
@@ -421,14 +420,14 @@ pip install faster-whisper
 python transcribir.py "C:\Users\TU_USUARIO\Desktop\Semestre ejemplo"
 ```
 
-Busca audios y videos con el formato de nombre de la sección 5
-(`BDD1001_2027-02-02.m4a`) y deja el `.txt` al lado. Pon las grabaciones dentro de
-la carpeta `Clases` de cada materia para que luego `ingestar` encuentre los `.txt`.
+Busca audios y videos cuyo nombre empiece por `CODIGO_AAAA-MM-DD`
+(`BDD1001_2027-02-02.m4a`) y deja el `.txt` al lado, con marcas de tiempo. Ese
+`.txt` se sube luego en *Registrar clase*, o se ingiere con la carga por carpeta.
 Sin GPU también funciona, pero mucho más lento.
 
 ---
 
-## 12. El día a día
+## 11. El día a día
 
 ```powershell
 docker compose up -d            # encender (también arranca solo con Docker Desktop)
@@ -439,9 +438,12 @@ docker compose ps               # ver el estado
 **Respaldos** (hazlos antes de cambios grandes):
 
 ```powershell
-docker compose run --rm respaldo                                   # crea backups\agente_FECHA.dump
+docker compose run --rm respaldo                                   # backups\agente_FECHA.dump (+ _archivos.tar.gz)
 docker compose run --rm restaurar /backups/agente_20270301_1500.dump
 ```
+
+El respaldo guarda la base y, en un `.tar.gz` al lado, los archivos subidos desde
+el panel. `restaurar` devuelve los dos si encuentra ambos.
 
 **Actualizar el proyecto** cuando haya cambios en GitHub:
 
@@ -451,16 +453,13 @@ docker compose up -d --build
 docker compose run --rm migrar     # aplica los cambios de la base sin perder datos
 ```
 
-**Semestre nuevo**: crea otro YAML (por ejemplo `semestres/semestre-2027-2.yaml`) con
-`activo: true`, organiza su carpeta y corre `configurar` con ese archivo. El anterior
-queda archivado y consultable.
-
 > **Cuidado:** `docker compose down -v` borra los volúmenes, es decir, **toda tu base
-> de datos**. Para apagar usa `docker compose stop` o `docker compose down` (sin `-v`).
+> de datos y los archivos subidos**. Para apagar usa `docker compose stop` o
+> `docker compose down` (sin `-v`).
 
 ---
 
-## 13. Problemas comunes
+## 12. Problemas comunes
 
 **`docker: command not found` o "failed to connect to the docker API"**
 Docker Desktop no está abierto. Ábrelo y espera a que diga *Engine running*.
@@ -479,13 +478,29 @@ estás empezando y no tienes datos que conservar, puedes recrearla desde cero:
 contraseñas de `APP_DB_PASSWORD` y `LECTOR_DB_PASSWORD` sí se pueden cambiar
 después: `docker compose run --rm migrar` y `docker compose up -d`.
 
-**`No encuentro /datos/...` al ingerir**
-`SEMESTRES_DIR` debe apuntar a la carpeta que **contiene** la del semestre, y
-`carpeta` en el YAML debe ser el nombre exacto (mayúsculas y tildes incluidas). En
-Windows, la unidad debe estar compartida con Docker (Docker Desktop → Settings →
-Resources → File sharing, si aparece esa opción).
+**"No hay un semestre activo" al crear una materia**
+Crea el semestre primero (pantalla Semestre), o activa uno de *Otros semestres*.
 
-**`inspeccionar` no ve mis transcripciones**
+**Registrar una clase con texto dice que el servicio de embeddings no responde**
+El modelo que vectoriza el texto todavía está cargando (pasa en el primer minuto
+tras encender) o el contenedor se cayó. Revisa `docker compose ps embeddings`,
+espera a que diga *healthy* y vuelve a guardar.
+
+**Subir un archivo falla**
+Si pasa de 200 MB, sube `MAX_SUBIDA_MB` en el `.env` y `docker compose up -d api`.
+Si el registro de la API (`docker compose logs api`) dice "No puedo escribir en
+/subidos", corre el comando que aparece ahí mismo.
+
+**El puerto 5432 / 8000 / 8010 ya está en uso**
+Otro programa lo ocupa (por ejemplo un PostgreSQL instalado). Cámbialo en el `.env`:
+`DB_PUERTO=5433`, `API_PUERTO=8100`, `PANEL_PUERTO=8011`... y
+`docker compose up -d`.
+
+**`No encuentro /datos/...` al ingerir (carga por carpeta)**
+`SEMESTRES_DIR` debe apuntar a la carpeta que **contiene** la del semestre, y
+`carpeta` en el YAML debe ser el nombre exacto (mayúsculas y tildes incluidas).
+
+**`inspeccionar` no ve mis transcripciones (carga por carpeta)**
 Revisa que estén dentro de una carpeta `Clases`, que la extensión sea `.txt`, `.srt`
 o `.vtt` y que el nombre empiece exactamente por `CODIGO_AAAA-MM-DD`
 (por ejemplo `BDD1001_2027-02-02.txt`).
@@ -493,12 +508,7 @@ o `.vtt` y que el nombre empiece exactamente por `CODIGO_AAAA-MM-DD`
 **El agente responde "sin modelo disponible" o error 429**
 Se acabó la cuota gratuita del día o la clave es incorrecta. Mira `/estado` en el
 chat o `docker compose run --rm cli uso`. Los comandos con `/` siguen funcionando, y
-con el modelo local (sección 11) el agente sigue respondiendo.
-
-**El puerto 5432 / 8000 / 8010 ya está en uso**
-Otro programa lo ocupa (por ejemplo un PostgreSQL instalado). Cámbialo en el `.env`:
-`DB_PUERTO=5433`, `API_PUERTO=8100`, `PANEL_PUERTO=8011`... y
-`docker compose up -d`.
+con el modelo local (sección 10) el agente sigue respondiendo.
 
 **Las horas salen corridas**
 El proyecto usa la zona horaria de Colombia (`America/Bogota`, UTC−5) en la base y en
@@ -508,5 +518,6 @@ hay que reemplazar `America/Bogota` por la tuya en todos los archivos donde apar
 `servicios/agente/herramientas.py`) antes de crear la base.
 
 **Quiero empezar de cero**
-`docker compose down -v` (borra la base) y `docker compose up -d --build`. Tus
-archivos de la carpeta del semestre no se tocan nunca.
+`docker compose down -v` (borra la base y los archivos subidos) y
+`docker compose up -d --build`. Los archivos de tu carpeta del semestre no se tocan
+nunca.

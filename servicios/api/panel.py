@@ -22,6 +22,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from bd import filas, fn_escalar, fn_tabla, resolver_materia, una
+from carga import PREFIJO, ruta_subida
 
 router = APIRouter()
 
@@ -108,7 +109,9 @@ def temas_del_curso(codigo: str):
 @router.get("/cursos/{codigo}/materiales", tags=["cursos"])
 def materiales_del_curso(codigo: str):
     m = _materia(codigo)
-    return filas("""select id, titulo, tipo, corte, extension, tamano_bytes, ruta_archivo
+    return filas("""select id, titulo, tipo, corte, extension, tamano_bytes, ruta_archivo,
+                           url_externa, (ruta_archivo like '@subidos/%%' or url_externa is not null)
+                             as manual
                     from materiales where materia_id = %s
                     order by corte nulls last, tipo, titulo""", (m["id"],))
 
@@ -311,10 +314,16 @@ def archivo_de_material(material_id: UUID, descargar: bool = False):
     m = una("select titulo, extension, ruta_archivo from materiales where id = %s", (material_id,))
     if not m or not m["ruta_archivo"]:
         raise HTTPException(404, "No existe ese material.")
-    ruta = (DATOS / m["ruta_archivo"]).resolve()
-    if DATOS not in ruta.parents or not ruta.is_file():
-        raise HTTPException(404, "El archivo ya no esta en la carpeta del semestre. "
-                                 "Actualiza la lista con: docker compose run --rm cli materiales")
+    if m["ruta_archivo"].startswith(PREFIJO):
+        # Subido desde el panel: vive en el volumen agente_subidos.
+        ruta = ruta_subida(m["ruta_archivo"])
+        if ruta is None or not ruta.is_file():
+            raise HTTPException(404, "El archivo subido ya no esta en el volumen agente_subidos.")
+    else:
+        ruta = (DATOS / m["ruta_archivo"]).resolve()
+        if DATOS not in ruta.parents or not ruta.is_file():
+            raise HTTPException(404, "El archivo ya no esta en la carpeta del semestre. "
+                                     "Actualiza la lista con: docker compose run --rm cli materiales")
     ext = ruta.suffix.lower()
     tipo = TIPOS_MIME.get(ext) or mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
     # Un SVG o un HTML pueden traer scripts: esos siempre se descargan.

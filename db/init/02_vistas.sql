@@ -197,7 +197,8 @@ select
   s.nombre as semestre,
   mt.ruta_archivo,
   mt.extension,
-  mt.tamano_bytes
+  mt.tamano_bytes,
+  mt.url_externa            -- al final: CREATE OR REPLACE VIEW solo admite columnas nuevas al final
 from materiales mt
 left join materias  m on m.id = mt.materia_id
 left join semestres s on s.id = coalesce(mt.semestre_id, m.semestre_id);

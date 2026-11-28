@@ -9,6 +9,9 @@ import {
   cuando, duracion, reloj, tamano, miles, porciento, resaltar, archivoDe, avisar, estado,
 } from "./nucleo.js";
 import { botonPalacio, nuevaTarea, estudiarAhora } from "./acciones.js";
+import { formClase, formSubirMaterial, formEnlace, eliminarMaterial, formMateria, eliminarClase } from "./carga.js";
+
+const abrir = (p) => p.catch((e) => avisar(e.message, true));
 import { filaEntrega } from "./hoy.js";
 
 const enlaceTarjeta = { color: "inherit", textDecoration: "none" };
@@ -23,7 +26,14 @@ function barraDominio(x, ancho = "100%") {
 export async function lista(lienzo) {
   const cursos = await api("/cursos");
   lienzo.append(h("div", { class: "cabecera" }, h("div", h("h1", "Cursos"),
-    h("div", { class: "sub" }, "Cada materia con lo que se ha visto, sus materiales y lo que sigue."))));
+    h("div", { class: "sub" }, "Cada materia con lo que se ha visto, sus materiales y lo que sigue.")),
+  h("div", { class: "acciones" }, h("a", { class: "boton", href: "#/semestre" }, ico("semestre"), "Materias y horario"))));
+  if (!cursos.length) {
+    lienzo.append(h("div", { class: "tarjeta" }, vacio("Aún no hay cursos",
+      "Cada materia del semestre activo es un curso. Créalas en la pantalla Semestre.",
+      h("a", { class: "boton primario", href: "#/semestre" }, ico("mas"), "Cargar el semestre"))));
+    return;
+  }
   lienzo.append(h("div", { class: "rejilla", style: { gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" } },
     cursos.map((c) => h("a", { class: "tarjeta curso clic", color: c.color, href: `#/cursos/${c.codigo}`, style: enlaceTarjeta },
       h("div", h("div", { class: "nombre" }, c.materia),
@@ -56,8 +66,12 @@ function porCorte(filas, pintar) {
 
 async function pestanaClases(c) {
   const clases = await api(`/cursos/${c.codigo}/clases`);
-  if (!clases.length) return vacio("Sin clases registradas", "Cuando transcribas e ingieras una clase de esta materia aparece aquí.");
-  return porCorte(clases, (fs) => fs.map((k) => h("div", { class: "clase-item" },
+  const barra = h("div", { class: "fila entre envuelve", style: { marginBottom: "4px" } },
+    h("span", { class: "suave" }, clases.length ? `${clases.length} clases registradas` : ""),
+    boton("Registrar clase", () => abrir(formClase({ codigo: c.codigo })), "primario", "mas"));
+  if (!clases.length) return [barra, vacio("Sin clases registradas",
+    "Registra cada clase con su tema, un resumen y los temas vistos. Si pegas la transcripción o tus apuntes, se puede buscar en ella y crear su palacio mental.")];
+  return [barra, porCorte(clases, (fs) => fs.map((k) => h("div", { class: "clase-item" },
     h("div", { class: "fecha" }, diaCorto(k.fecha)),
     h("div", h("a", { href: `#/clase/${k.id}`, style: { fontWeight: 650, color: "var(--texto)" } }, k.tema_principal || "Clase sin título"),
       k.resumen && h("div", { class: "resumen" }, k.resumen),
@@ -67,7 +81,7 @@ async function pestanaClases(c) {
       k.duracion_seg ? h("span", { class: "pequeno tenue" }, duracion(k.duracion_seg)) : null,
       k.palacio_id
         ? h("a", { class: "boton chico", href: `#/palacio/${k.palacio_id}` }, ico("palacio"), `Palacio · ${k.estaciones}`)
-        : botonPalacio(k.id)))));
+        : (k.palabras ? botonPalacio(k.id) : null))))).flat()];
 }
 
 async function pestanaTemas(c) {
@@ -98,22 +112,44 @@ async function pestanaTemas(c) {
 
 const VISIBLES = new Set(["pdf", "m4a", "mp3", "wav", "ogg", "mp4", "webm", "txt", "md", "png", "jpg", "jpeg", "gif", "webp", "sql", "py", "csv", "c", "java"]);
 
-export const enlaceArchivo = (m) => h("a", { class: "archivo", href: archivoDe(m.id, !VISIBLES.has((m.extension || "").toLowerCase())),
-  target: "_blank", rel: "noopener" },
-h("span", { class: "ext" }, (m.extension || "?").slice(0, 4)),
-h("span", { class: "crece" }, h("div", { class: "corta" }, m.titulo), h("div", { class: "pequeno tenue" }, [m.tipo, tamano(m.tamano_bytes)].filter(Boolean).join(" · "))),
-ico("descargar"));
+// Solo se enlazan direcciones web: un "javascript:" guardado como enlace no se abre nunca.
+const esWeb = (u) => /^https?:\/\//i.test(u || "");
+const dominio = (u) => {
+  try {
+    return new URL(u).hostname;
+  } catch {
+    return "";
+  }
+};
+
+export const enlaceArchivo = (m) => h("a", { class: "archivo",
+  href: m.url_externa ? (esWeb(m.url_externa) ? m.url_externa : "#") : archivoDe(m.id, !VISIBLES.has((m.extension || "").toLowerCase())),
+  target: "_blank", rel: "noopener noreferrer" },
+h("span", { class: "ext" }, m.url_externa ? "web" : (m.extension || "?").slice(0, 4)),
+h("span", { class: "crece" }, h("div", { class: "corta" }, m.titulo), h("div", { class: "pequeno tenue" },
+  [m.tipo, m.url_externa ? dominio(m.url_externa) : tamano(m.tamano_bytes)].filter(Boolean).join(" · "))),
+ico(m.url_externa ? "enlace" : "descargar"));
+
+// Los cargados desde el panel se pueden quitar desde aqui; los de la carpeta, no.
+const filaMaterial = (m) => (m.manual
+  ? h("div", { class: "fila", style: { gap: "2px" } }, h("div", { class: "crece" }, enlaceArchivo(m)),
+    botonAccion("", () => eliminarMaterial(m), "chico fantasma peligro", "borrar"))
+  : enlaceArchivo(m));
 
 async function pestanaMateriales(c) {
   const mats = await api(`/cursos/${c.codigo}/materiales`);
-  if (!mats.length) return vacio("Sin materiales", "Se registran con: docker compose run --rm cli materiales");
+  const acciones = h("div", { class: "fila", style: { gap: "6px" } },
+    boton("Agregar enlace", () => abrir(formEnlace(c.codigo)), "", "enlace"),
+    boton("Subir archivo", () => abrir(formSubirMaterial(c.codigo)), "primario", "subir"));
+  if (!mats.length) return [h("div", { class: "fila", style: { justifyContent: "flex-end" } }, acciones),
+    vacio("Sin materiales", "Sube diapositivas, talleres, parciales o lecturas de esta materia, o agrega enlaces.")];
   const tipos = [...new Set(mats.map((m) => m.tipo))].sort();
   let tipo = "", texto = "";
   const cuerpo = h("div");
   const pintar = () => {
     const q = texto.toLowerCase();
     const fs = mats.filter((m) => (!tipo || m.tipo === tipo) && (!q || m.titulo.toLowerCase().includes(q)));
-    cuerpo.replaceChildren(...(fs.length ? porCorte(fs, (g) => h("div", { class: "rejilla", style: { gap: "2px 14px" } }, g.map(enlaceArchivo))).flat()
+    cuerpo.replaceChildren(...(fs.length ? porCorte(fs, (g) => h("div", { class: "rejilla", style: { gap: "2px 14px" } }, g.map(filaMaterial))).flat()
       : [vacio("Nada con ese filtro", "Prueba con otra palabra o quita el tipo.")]));
   };
   const chips = h("div", { class: "fila envuelve", style: { gap: "6px" } },
@@ -128,7 +164,7 @@ async function pestanaMateriales(c) {
   pintar();
   return [h("div", { class: "fila envuelve", style: { marginBottom: "6px" } },
     h("input", { class: "campo", type: "search", placeholder: "Filtrar por nombre…", style: { maxWidth: "280px" },
-      oninput: (e) => { texto = e.target.value; pintar(); } }), chips), cuerpo];
+      oninput: (e) => { texto = e.target.value; pintar(); } }), chips, h("div", { class: "crece" }), acciones), cuerpo];
 }
 
 async function pestanaEvaluaciones(c) {
@@ -197,6 +233,10 @@ export async function curso(lienzo, r) {
           c.horario.map((x) => h("span", { class: "chip" }, `${x.dia.slice(0, 3)} ${x.hora_inicio.slice(0, 5)}–${x.hora_fin.slice(0, 5)}${x.salon ? " · " + x.salon : ""}`)),
           c.proxima_clase ? h("span", { class: "chip acento" }, `Próxima clase: ${cuando(c.proxima_clase.inicio)}`) : null)),
       h("div", { class: "acciones" },
+        botonAccion("Editar materia", async () => {
+          const m = (await api("/materias")).find((x) => x.codigo === c.codigo);
+          if (m) abrir(formMateria(m));
+        }, "fantasma", "editar"),
         c.tarjetas_por_repasar ? h("a", { class: "boton primario", href: `#/estudio/repaso?materia=${c.codigo}` }, ico("estudio"), `Repasar ${c.tarjetas_por_repasar}`) : null)),
     h("div", { class: "rejilla fichas" },
       h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, c.clases), h("div", { class: "rotulo" }, "clases"),
@@ -273,6 +313,8 @@ export async function clase(lienzo, r) {
       h("div", { class: "acciones" },
         c.anterior ? h("a", { class: "boton chico", href: `#/clase/${c.anterior.id}`, title: "Clase anterior" }, ico("izq"), diaCorto(c.anterior.fecha)) : null,
         c.siguiente ? h("a", { class: "boton chico", href: `#/clase/${c.siguiente.id}`, title: "Clase siguiente" }, diaCorto(c.siguiente.fecha), ico("der")) : null,
+        boton("Editar", () => abrir(formClase({ clase: c })), "chico fantasma", "editar"),
+        botonAccion("", () => eliminarClase(c), "chico fantasma peligro", "borrar"),
         c.palacio_id
           ? h("a", { class: "boton primario", href: `#/palacio/${c.palacio_id}` }, ico("palacio"), "Ver el palacio")
           : (c.palabras ? botonPalacio(c.id, "Crear palacio mental", "primario") : null))),
@@ -293,7 +335,9 @@ export async function clase(lienzo, r) {
     seccion("Transcripción",
       [cuenta, h("input", { class: "campo", type: "search", placeholder: "Buscar en esta clase…", style: { width: "220px", minHeight: "34px", padding: "5px 10px" },
         oninput: (e) => filtrar(e.target.value) })],
-      nodos.length ? h("div", { class: "tarjeta" }, nodos.map((x) => x.n)) : vacio("Sin transcripción", "Esta clase no tiene texto ingerido.")));
+      nodos.length ? h("div", { class: "tarjeta" }, nodos.map((x) => x.n))
+        : vacio("Sin transcripción", "Pega la transcripción o tus apuntes con Editar: así se puede buscar en esta clase y crear su palacio mental.",
+          boton("Agregar texto", () => abrir(formClase({ clase: c })), "", "editar"))));
 
   return {
     fijo: true,                      // un repintado cortaria el audio

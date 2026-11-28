@@ -21,8 +21,8 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
                                    │     web      │  clave + sesión, sin acceso a la base
                                    │ panel  :8010 │──────────┐
                                    └──────┬───────┘          │
-                 Telegram ─┐              │ chat             │ datos
-                           ▼              ▼                  ▼
+                                          │ chat             │ datos
+                                          ▼                  ▼
   ┌──────────────┐   HTTP   ┌──────────────┐   HTTP   ┌──────────────┐
   │   agente     │ ───────► │     api      │ ───────► │  embeddings  │
   │ LLM + tools  │          │   FastAPI    │          │ e5-small CPU │
@@ -44,8 +44,8 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | `db` | PostgreSQL 16 con pgvector. Toda la lógica de negocio vive aquí | `pgvector/pgvector:pg16` |
 | `embeddings` | Convierte texto en vectores (multilingual-e5-small, 384 dims) | propia |
 | `api` | REST sobre funciones, vistas y procedimientos. Swagger en `/docs` | propia |
-| `agente` | El asistente: cadena de modelos + herramientas. Chat web y Telegram | propia |
-| `web` | **Panel**: calendario, cursos, palacios mentales, repaso y chat. Pide clave | propia |
+| `agente` | El asistente: cadena de modelos + herramientas. Chat en el panel y en `:8002` | propia |
+| `web` | **Panel**: carga del semestre, calendario, cursos, palacios mentales, repaso y chat. Pide clave | propia |
 | `adminer` | Ver la base desde el navegador | `adminer:4.8.1` |
 | `tunel` *(perfil `internet`)* | Abre el panel a internet sin abrir puertos | `cloudflare/cloudflared` |
 | `ollama` *(perfil `local`)* | Modelo de lenguaje en tu GPU: respaldo sin cuota y sin internet | `ollama/ollama` |
@@ -59,14 +59,14 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 |---|---|
 | **Docker** | `docker-compose.yml`: 6 servicios permanentes, 4 perfiles opcionales y 4 herramientas |
 | **Persistencia (volumen)** | Volumen `agente_pgdata` en `/var/lib/postgresql/data`. Demo: `scripts/demo_persistencia.ps1` |
-| **Funciones** | `db/init/03_funciones.sql` (agenda, huecos libres, planificador, búsqueda híbrida, resolvers por texto), `04_ingesta.sql`, `08_estudio.sql` (palacios, FSRS-4.5 en PL/pgSQL: `retencion`, `repasar_tarjeta`, `tarjetas_para_repasar`) y `09_panel.sql` (`tablero`, `calendario`, sesiones del panel, `uso_llm_por_proposito`) |
+| **Funciones** | `db/init/03_funciones.sql` (agenda, huecos libres, planificador, búsqueda híbrida, resolvers por texto), `04_ingesta.sql`, `08_estudio.sql` (palacios, FSRS-4.5 en PL/pgSQL: `retencion`, `repasar_tarjeta`, `tarjetas_para_repasar`) `09_panel.sql` (`tablero`, `calendario`, sesiones del panel, `uso_llm_por_proposito`) y `10_carga_manual.sql` (`guardar_semestre`, `guardar_materia`, `guardar_bloque`, `guardar_clase`... para cargar todo desde el panel) |
 | **Procedimientos** | `db/init/05_procedimientos.sql`: `sp_configurar_semestre`, `sp_activar_semestre`, `sp_registrar_materia`, `sp_reemplazar_horario`, `sp_cerrar_semestre`, `sp_mantenimiento` (con `COMMIT` entre pasos) |
 | **Triggers** | `db/init/06_triggers.sql`: auditoría con `OLD`/`NEW`, coherencia de estado, cierre y cancelación en cascada de proyectos, sesión completada → tema y esfuerzo, protección de semestres cerrados, normalización; en `08_estudio.sql`: renumerar estaciones, repaso → último contacto con el tema, auditoría de palacios y recorridos |
 | **Vistas** | `db/init/02_vistas.sql`: 12 vistas + 1 vista materializada (`mv_carga_semanal`); `08_estudio.sql` (`v_cursos`, `v_palacios`, `v_tarjetas`, `v_dominio_temas`, `v_actividad_estudio`) y `09_panel.sql` (`v_panel_sesiones`, `v_panel_accesos`) |
-| **Microservicios / API** | `servicios/`: api, embeddings, agente, web, cli (+ `comun/llm.py` compartido) |
+| **Microservicios / API** | `servicios/`: api, embeddings, agente, web, cli (+ `comun/llm.py` y `comun/transcripcion.py` compartidos) |
 | **NoSQL / grafos** | Neo4j como proyección de lectura (`servicios/cli/grafo.py`), pgvector para búsqueda semántica, `jsonb` en auditoría y propuestas |
 | Roles y permisos (DCL) | `db/init/07_roles.sh`: `agente_app` (sin DDL, no puede tocar la auditoría) y `agente_lector` (solo lectura) |
-| Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`) |
+| Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
 | Pruebas | `scripts/pruebas.sql` (26 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
@@ -77,7 +77,7 @@ Requisitos: Docker Desktop. La versión detallada, con cada paso explicado, est�
 [GUIA.md](GUIA.md).
 
 ```powershell
-copy .env.example .env      # y rellenar contraseñas, LLM_API_KEY y SEMESTRES_DIR
+copy .env.example .env      # y rellenar contraseñas, LLM_API_KEY y PANEL_PASSWORD
 docker compose up -d --build
 docker compose ps           # esperar a que db, api y agente digan "healthy"
 ```
@@ -196,8 +196,8 @@ en la red de tu casa o por una VPN tipo Tailscale.
 
 **C. Todo en el PC de 12 GB.** Clonar el proyecto ahí, restaurar un respaldo
 (`docker compose run --rm restaurar /backups/...`) y levantar con el perfil `local`.
-Tiene sentido si ese PC puede quedarse encendido: el bot de Telegram responde
-siempre y manda el resumen de la mañana.
+Tiene sentido si ese PC puede quedarse encendido: el panel y el agente quedan
+disponibles todo el día.
 
 Cualquier otro proveedor compatible con OpenAI (Groq, OpenRouter, LM Studio) entra
 como `extra`; ver `.env.example`. El consumo queda registrado en la base:
@@ -206,7 +206,36 @@ como `extra`; ver `.env.example`. El consumo queda registrado en la base:
 docker compose run --rm cli uso          # peticiones, rebotes por cuota y latencia por día
 ```
 
-## Configurar un semestre
+## Cargar el semestre desde el panel
+
+La forma normal de cargar los datos es a mano, desde el panel, sin archivos de
+configuración ni carpetas:
+
+| Dónde | Qué se carga |
+|---|---|
+| **Semestre** | el semestre (nombre, fechas, activo o archivado), sus materias y el horario de cada una, bloque por bloque |
+| **Cursos → Clases** | una clase: fecha, tema, resumen, temas vistos, y opcionalmente la transcripción o los apuntes (pegados o como `.txt`/`.srt`/`.vtt`) y la grabación |
+| **Cursos → Materiales** | archivos (diapositivas, talleres, parciales) y enlaces |
+
+Cada formulario llama una función de `db/init/10_carga_manual.sql` a través de la
+API (`servicios/api/carga.py`), y esas funciones reutilizan los mismos
+procedimientos que la carga por YAML (`sp_configurar_semestre`,
+`sp_activar_semestre`, `sp_registrar_materia`, `registrar_sesion_clase`,
+`registrar_tema`). El horario sin cruces lo sigue garantizando la restricción de
+exclusión `bloque_sin_solape`; la función solo busca antes con qué choca para
+decirlo en una frase. El texto de una clase se trocea y vectoriza con el mismo
+código que la ingesta por carpeta (`servicios/comun/transcripcion.py` y el servicio
+de embeddings), y la clase y su transcripción entran en una sola transacción.
+
+Los archivos subidos viven en el volumen `agente_subidos`; en la base queda la ruta
+(`@subidos/...`). Los materiales de la carpeta del semestre no se pueden borrar desde
+el panel (volverían con `cli materiales`); los subidos y los enlaces, sí.
+
+La carga por YAML y carpeta de las dos secciones siguientes sigue disponible para
+cargar muchas clases de una vez. Las dos conviven: lo que entra por un lado se ve y
+se edita por el otro.
+
+## Configurar un semestre por YAML
 
 Cada semestre es un YAML en `semestres/`. La plantilla, con datos inventados, es
 `semestres/ejemplo-semestre.yaml`: cópiala con otro nombre y pon tus materias. Los
@@ -228,7 +257,7 @@ formalmente (cancela lo pendiente): `POST /semestres/{nombre}/cerrar`.
 
 ## Ingerir la carpeta del semestre
 
-`SEMESTRES_DIR` (en `.env`) es la carpeta que contiene `6to semestre`,
+`SEMESTRES_DIR` (en `.env`, opcional) es la carpeta que contiene `6to semestre`,
 `7mo semestre`... Se monta en solo lectura: la ingesta nunca modifica tus archivos.
 
 ```powershell
@@ -267,6 +296,7 @@ tuya y `docker compose up -d web`).
 | **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), temas y puentes entre materias, materiales, evaluaciones y palacios |
 | **Estudio** | palacios mentales por clase (recorrido guiado, "ponerme a prueba", imprimir), recorridos propios y repaso espaciado FSRS |
 | **Bandeja** | lo que el agente oyó en clase (talleres, parciales) esperando tu visto bueno |
+| **Semestre** | crear y editar el semestre, sus materias y el horario; activar un semestre archivado |
 | **Sistema** | modelos, uso por clase de trabajo, preferencias, sesiones abiertas, mantenimiento y auditoría |
 
 El chat con el agente va en un panel lateral en todas las pantallas; cuando el
@@ -328,11 +358,6 @@ Por HTTP:
 curl -X POST http://localhost:8002/chat -H "content-type: application/json" `
      -d '{\"texto\": \"qué tengo esta semana?\"}'
 ```
-
-Por Telegram: poner `TELEGRAM_BOT_TOKEN` (de @BotFather) y `TELEGRAM_CHAT_ID` (de
-@userinfobot) en `.env` y `docker compose up -d agente`. Usa long polling, así que
-no necesita una URL pública. Cada mañana (`RESUMEN_DIARIO_HORA`, 06:30 por defecto)
-manda el parte del día.
 
 ## Grafo de conocimiento (Neo4j)
 
@@ -407,6 +432,10 @@ docker compose run --rm respaldo                                   # crea backup
 docker compose run --rm restaurar /backups/agente_20261107_1500.dump
 ```
 
+Si hay archivos subidos desde el panel, `respaldo` deja al lado
+`agente_FECHA_archivos.tar.gz` con el volumen `agente_subidos`, y `restaurar` lo
+devuelve cuando lo encuentra junto al `.dump`.
+
 ## Estructura
 
 ```
@@ -424,11 +453,12 @@ agente/
 │   ├── 06_triggers.sql
 │   ├── 07_roles.sh          → roles y permisos
 │   ├── 08_estudio.sql       → recorridos, palacios mentales y repaso FSRS
-│   └── 09_panel.sql         → tablero, calendario, sesiones del panel
+│   ├── 09_panel.sql         → tablero, calendario, sesiones del panel
+│   └── 10_carga_manual.sql  → semestre, materias, horario, clases y materiales a mano
 ├── servicios/
-│   ├── api/                 → FastAPI
-│   ├── agente/              → cadena de modelos + herramientas + Telegram + evaluar.py
-│   ├── comun/               → llm.py (cliente con conmutación) y su prueba
+│   ├── api/                 → FastAPI (carga.py: la carga manual del panel)
+│   ├── agente/              → cadena de modelos + herramientas + evaluar.py
+│   ├── comun/               → llm.py (cliente con conmutación) y transcripcion.py (parseo y troceado)
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
 │   ├── embeddings/          → sentence-transformers (CPU)
 │   └── cli/                 → configurar / ingestar / extraer / revisar / grafo
@@ -436,6 +466,15 @@ agente/
 ├── scripts/                 → demo_persistencia.ps1 y pruebas.sql
 └── transcribir.py           → audio → texto con la GPU (fuera de Docker)
 ```
+
+## Próximos pasos
+
+- **Automatizar la carga.** Hoy las clases y los materiales se cargan a mano desde
+  el panel, o por lotes con la cli. Falta revisar qué conviene automatizar: detectar
+  solos los archivos nuevos de la carpeta, transcribir los audios sin salir del
+  panel y extraer resumen, temas y entregas con el modelo desde el panel.
+- **Una página con el chatbot integrado.** El canal por Telegram se retiró; el chat
+  vivirá en el panel web.
 
 ## Decisiones de diseño
 

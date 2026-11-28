@@ -171,7 +171,10 @@ services:
   # Documentacion interactiva en http://localhost:8000/docs
   # -----------------------------------------------------------
   api:
-    build: ./servicios/api
+    build:
+      context: ./servicios/api
+      additional_contexts:
+        comun: ./servicios/comun        # transcripcion.py, compartido con la cli
     container_name: agente-api
     restart: unless-stopped
     depends_on:
@@ -183,10 +186,15 @@ services:
       <<: [*conexion-app, *grafo]
       EMBEDDINGS_URL: http://embeddings:8001
       DATOS_DIR: /datos
+      SUBIDOS_DIR: /subidos
+      # Tamano maximo de un archivo subido desde el panel.
+      MAX_SUBIDA_MB: ${MAX_SUBIDA_MB:-200}
     volumes:
       # La carpeta de semestres, solo lectura: el panel abre desde aqui
       # las diapositivas, los talleres y el audio de cada clase.
       - ${SEMESTRES_DIR:-./datos}:/datos:ro
+      # Lo que se sube desde el panel (materiales, grabaciones).
+      - subidos:/subidos
     ports:
       - "${ENLACE:-127.0.0.1}:${API_PUERTO:-8000}:8000"
     healthcheck:
@@ -197,7 +205,7 @@ services:
 
   # -----------------------------------------------------------
   # Agente (LLM + herramientas). Chat en http://localhost:8002
-  # y por Telegram si hay token.
+  # y en el panel web.
   # -----------------------------------------------------------
   agente:
     build:
@@ -212,9 +220,6 @@ services:
     environment:
       <<: *llm
       API_URL: http://api:8000
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
-      RESUMEN_DIARIO_HORA: ${RESUMEN_DIARIO_HORA:-06:30}
       # 1 = confirmar una accion con la frase que devuelve la base, sin
       # una segunda llamada al modelo. 0 = el modelo siempre redacta.
       REDACCION_DIRECTA: ${REDACCION_DIRECTA:-1}
@@ -473,7 +478,8 @@ services:
         bash /sql/07_roles.sh > /dev/null
         echo "Migracion completa."
 
-  # Respaldo logico con pg_dump (formato custom) en ./backups
+  # Respaldo logico con pg_dump (formato custom) en ./backups, y al
+  # lado un .tar.gz con los archivos subidos desde el panel (si hay).
   respaldo:
     image: pgvector/pgvector:pg16
     profiles: ["herramientas"]
@@ -488,17 +494,24 @@ services:
       TZ: America/Bogota
     volumes:
       - ./backups:/backups
+      - subidos:/subidos:ro
     entrypoint:
       - bash
       - -c
       - |
         set -e
-        f=/backups/agente_$$(date +%Y%m%d_%H%M%S).dump
-        pg_dump -Fc -f "$$f"
-        echo "Respaldo creado: $$f"
-        ls -lh /backups/*.dump
+        f=/backups/agente_$$(date +%Y%m%d_%H%M%S)
+        pg_dump -Fc -f "$$f.dump"
+        echo "Respaldo creado: $$f.dump"
+        if [ -n "$$(ls -A /subidos 2>/dev/null)" ]; then
+          tar czf "$${f}_archivos.tar.gz" -C /subidos .
+          echo "Archivos subidos: $${f}_archivos.tar.gz"
+        fi
+        ls -lh /backups/agente_*
 
   # Restaurar: docker compose run --rm restaurar /backups/agente_XXXX.dump
+  # Si al lado esta agente_XXXX_archivos.tar.gz, tambien devuelve los
+  # archivos subidos desde el panel.
   restaurar:
     image: pgvector/pgvector:pg16
     profiles: ["herramientas"]
@@ -512,6 +525,7 @@ services:
       PGDATABASE: ${POSTGRES_DB:-agente}
     volumes:
       - ./backups:/backups
+      - subidos:/subidos
     entrypoint:
       - bash
       - -c
@@ -520,6 +534,12 @@ services:
         test -n "$$1" || { echo "Uso: docker compose run --rm restaurar /backups/archivo.dump"; exit 1; }
         pg_restore --clean --if-exists -d "$$PGDATABASE" "$$1"
         echo "Restaurado desde $$1"
+        a="$${1%.dump}_archivos.tar.gz"
+        if [ -f "$$a" ]; then
+          tar xzf "$$a" -C /subidos
+          chown -R 10001 /subidos          # el usuario de la API
+          echo "Archivos subidos restaurados desde $$a"
+        fi
       - restaurar
 
 volumes:
@@ -531,3 +551,5 @@ volumes:
     name: agente_ollama
   neo4jdata:
     name: agente_neo4jdata
+  subidos:
+    name: agente_subidos

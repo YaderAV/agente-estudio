@@ -143,6 +143,9 @@ export async function ver(lienzo) {
 
   // Cursos
   lienzo.append(seccion("Cursos", h("a", { class: "boton chico fantasma", href: "#/cursos" }, "Ver todos"),
+    t.cursos.length ? null : h("div", { class: "tarjeta" }, vacio("Aún no hay materias",
+      "Carga tu semestre, tus materias y tu horario para que aparezcan aquí tus clases y entregas.",
+      h("a", { class: "boton primario", href: "#/semestre" }, ico("semestre"), "Cargar el semestre"))),
     h("div", { class: "rejilla" }, t.cursos.map((c) => h("a", { class: "tarjeta curso clic", color: c.color, href: `#/cursos/${c.codigo}`,
       style: { color: "inherit", textDecoration: "none" } },
     h("div", h("div", { class: "nombre" }, c.materia), h("div", { class: "pequeno tenue" }, c.codigo)),

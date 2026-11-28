@@ -61,6 +61,11 @@ def _armar(fn: str, firma: dict[str, str], args: dict) -> tuple[str, dict]:
     return f"{fn}({', '.join(partes)})", params
 
 
+# Para quien necesita la llamada armada dentro de su propia transaccion
+# (carga.py: la clase y su transcripcion entran juntas).
+armar_llamada = _armar
+
+
 def fn_escalar(fn: str, firma: dict[str, str], **args) -> Any:
     llamada, params = _armar(fn, firma, args)
     return una(f"select {llamada} as r", params)["r"]

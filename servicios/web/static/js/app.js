@@ -18,6 +18,7 @@ import * as calendario from "./calendario.js";
 import * as cursos from "./cursos.js";
 import * as estudio from "./estudio.js";
 import * as bandeja from "./bandeja.js";
+import * as semestre from "./semestre.js";
 import * as sistema from "./sistema.js";
 import { montarChat, alternarChat } from "./chat.js";
 
@@ -30,11 +31,13 @@ const VISTAS = {
   estudio: (l, r) => (r.partes[1] === "repaso" ? estudio.repaso(l, r) : estudio.inicio(l, r)),
   palacio: estudio.palacio,
   bandeja: bandeja.ver,
+  semestre: semestre.ver,
   sistema: sistema.ver,
 };
 const SECCIONES = [
   ["hoy", "Hoy", "hoy"], ["calendario", "Calendario", "calendario"], ["cursos", "Cursos", "cursos"],
-  ["estudio", "Estudio", "estudio"], ["bandeja", "Bandeja", "bandeja"], ["sistema", "Sistema", "sistema"],
+  ["estudio", "Estudio", "estudio"], ["bandeja", "Bandeja", "bandeja"], ["semestre", "Semestre", "semestre"],
+  ["sistema", "Sistema", "sistema"],
 ];
 const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio" };
 
@@ -142,9 +145,15 @@ async function arrancar() {
   }
   armarMenu();
   montarChat(document.getElementById("chat"));
-  if (!location.hash) history.replaceState(null, "", "#/hoy");
+  // Sin materias todavia (recien instalado), se empieza por cargarlas.
+  if (!location.hash) history.replaceState(null, "", estado.cursos.length ? "#/hoy" : "#/semestre");
   window.addEventListener("hashchange", () => pintar());
   window.addEventListener("panel:recargar", () => pintar());
+  // Se crearon, editaron o borraron materias: el menu lateral las lista.
+  window.addEventListener("panel:cursos", () => {
+    armarMenu();
+    marcarMenu(DE_SECCION[rutaActual().partes[0]] || rutaActual().partes[0] || "hoy");
+  });
   window.addEventListener("panel:cambio", () => {
     contadores();
     if (!actual.fijo) pintar(true);

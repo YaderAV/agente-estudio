@@ -22,6 +22,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+import carga
 import panel
 from bd import filas, fn_escalar, fn_tabla, pool, procedimiento, resolver_materia, una
 
@@ -34,6 +35,10 @@ NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     pool.open(wait=True, timeout=60)
+    if not os.access(carga.SUBIDOS, os.W_OK):
+        print(f"No puedo escribir en {carga.SUBIDOS}: subir archivos desde el panel va a fallar. "
+              "Arreglalo con: docker compose run --rm --no-deps --user root "
+              "--entrypoint chown api -R 10001 /subidos", flush=True)
     yield
     pool.close()
 
@@ -64,6 +69,8 @@ async def error_bd(request: Request, exc: psycopg.Error):
 
 # Lo que usa el panel web (cursos, palacios, tarjetas, acceso): panel.py
 app.include_router(panel.router)
+# Cargar a mano semestre, materias, horario, clases y materiales: carga.py
+app.include_router(carga.router)
 
 
 # =============================================================
@@ -103,7 +110,7 @@ def cerrar_semestre(nombre: str):
 @app.get("/materias", tags=["semestres"])
 def materias():
     return filas("""
-        select m.codigo, m.nrc, m.nombre, m.profesor, m.carpeta, m.color, m.id
+        select m.codigo, m.nrc, m.nombre, m.profesor, m.carpeta, m.color, m.creditos, m.id
         from materias m join semestres s on s.id = m.semestre_id
         where s.activo order by m.codigo""")
 

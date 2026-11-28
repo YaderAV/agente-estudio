@@ -218,7 +218,6 @@ function refrescarEstado() {
     const pausados = ms.filter(m => !m.disponible && m !== activo).length;
     if (activo && pausados) t += " · " + pausados + " en pausa";
     if (ms.length > 1 && activo) t += " · " + ms.length + " en cadena";
-    if (d.telegram) t += " · Telegram activo";
     document.getElementById("estado").textContent = t;
   }).catch(() => document.getElementById("estado").textContent = "sin conexión con el agente");
 }

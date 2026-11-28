@@ -73,6 +73,9 @@ const TRAZOS = {
   ojo: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z",
   imprimir: "M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z",
   descargar: "M12 4v11M7 11l5 5 5-5M5 20h14",
+  subir: "M12 16V5M7 9l5-5 5 5M5 20h14",
+  enlace: "M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1",
+  semestre: "M4 5h16v15H4zM4 10h16M9 10v10M8 3v4M16 3v4",
 };
 
 export function ico(nombre) {
@@ -159,6 +162,30 @@ async function pedir(base, ruta, { metodo = "GET", cuerpo, params, tolerar = fal
   return d;
 }
 
+// Sube un archivo tal cual (el cuerpo del pedido ES el archivo, sin
+// multipart). Los datos que lo acompanan van en la URL.
+export async function subirArchivo(ruta, archivo, params = {}) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v != null && v !== "") q.set(k, v);
+  let r;
+  try {
+    r = await fetch(`/api${ruta}?${q}`, {
+      method: "POST", credentials: "same-origin", body: archivo,
+      headers: { "X-Panel": "1", "Content-Type": archivo.type || "application/octet-stream" },
+    });
+  } catch {
+    throw new Error("Se cortó la subida. Revisa que el PC esté encendido.");
+  }
+  if (r.status === 401) {
+    location.href = "/login";
+    throw new Error("La sesión venció.");
+  }
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(detalle(d) || `No se pudo subir (error ${r.status}).`);
+  if (d && d.ok === false) throw new Error(d.error || "No se pudo subir.");
+  return d;
+}
+
 export const api = (ruta, op) => pedir("/api", ruta, op);
 export const agente = (ruta, op) => pedir("/agente", ruta, op);
 export const propio = (ruta, op) => pedir("", ruta, op);
@@ -172,6 +199,13 @@ export const archivoDe = (materialId, descargar = false) =>
 export const cambio = () => window.dispatchEvent(new Event("panel:cambio"));
 // Vuelve a cargar la pantalla actual desde cero (aunque sea "fija").
 export const recargarVista = () => window.dispatchEvent(new Event("panel:recargar"));
+// Cambiaron las materias o el semestre: se relee la lista de cursos
+// (el menu lateral la muestra) y se avisa como cualquier otro cambio.
+export async function cursosCambiaron() {
+  await cargarCursos().catch(() => {});
+  window.dispatchEvent(new Event("panel:cursos"));
+  cambio();
+}
 
 // ---------- fechas (siempre hora de Bogota, UTC-5, sin horario de verano) ----------
 
@@ -321,8 +355,9 @@ export const confirmar = (titulo, sub, si = "Sí", peligro = false) =>
     { texto: si, clase: peligro ? "peligro" : "primario", valor: true }] });
 
 // Formulario generico. campos: {n, rotulo, tipo, valor, opciones, requerido,
-// ayuda, filas, min, max, paso}; un arreglo de dos campos va en una fila.
-// tipos: texto, area, fecha, hora, numero, select, casilla.
+// ayuda, filas, min, max, paso, acepta}; un arreglo de dos campos va en una fila.
+// tipos: texto, area, fecha, hora, numero, select, casilla, color, archivo.
+// Un campo "archivo" devuelve el File elegido (o null).
 export function formulario({ titulo, sub, campos, guardar = "Guardar", al, extra = [] }) {
   const entradas = {};
   function campo(c) {
@@ -339,11 +374,15 @@ export function formulario({ titulo, sub, campos, guardar = "Guardar", al, extra
       e = h("input", { type: "checkbox", checked: !!c.valor });
       entradas[c.n] = e;
       return h("label", { class: "fila", style: { margin: "12px 0 4px", cursor: "pointer" } }, e, c.rotulo);
+    } else if (c.tipo === "archivo") {
+      e = h("input", { class: "campo", type: "file", accept: c.acepta });
+      if (c.alElegir) e.addEventListener("change", () => c.alElegir(e.files[0] || null, entradas));
     } else {
-      e = h("input", { class: "campo", type: { fecha: "date", hora: "time", numero: "number" }[c.tipo] || "text" });
+      e = h("input", { class: "campo", type: { fecha: "date", hora: "time", numero: "number", color: "color" }[c.tipo] || "text" });
       for (const k of ["min", "max", "paso"]) if (c[k] != null) e.setAttribute(k === "paso" ? "step" : k, c[k]);
+      if (c.tipo === "color") e.style.padding = "4px";
     }
-    if (c.valor != null) e.value = c.valor;
+    if (c.valor != null && c.tipo !== "archivo") e.value = c.valor;
     if (c.requerido) e.required = true;
     if (c.marcador) e.placeholder = c.marcador;
     entradas[c.n] = e;
@@ -354,6 +393,7 @@ export function formulario({ titulo, sub, campos, guardar = "Guardar", al, extra
     const v = {};
     for (const [n, e] of Object.entries(entradas)) {
       if (e.type === "checkbox") v[n] = e.checked;
+      else if (e.type === "file") v[n] = e.files[0] || null;
       else if (e.type === "number") v[n] = e.value === "" ? null : Number(e.value);
       else v[n] = e.value.trim() === "" ? null : e.value.trim();
     }

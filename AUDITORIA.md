@@ -90,7 +90,7 @@ si Neo4j u Ollama están arriba (son perfiles aparte). No es un error.
    administrador: revócala en Supabase y borra la línea. No la toqué.
 3. El modelo para el PC de 12 GB no está medido en ese PC. Corre `evaluar.py` allí antes de
    decidir entre `qwen3.5:9b` y otro (por ejemplo `gemma4:12b`, que no probé).
-4. Telegram no está configurado: el bot y el resumen diario no se probaron de punta a punta
+4. Telegram no está configurado: el bot y el resumen diario no se probaron de punta a punta (el canal de Telegram se retiró del proyecto el 2026-11-27)
    (el contenido del resumen sí, es el de `/hoy`).
 5. Hay 61 propuestas en la bandeja, muchas con fecha pasada: `cli revisar --descartar-vencidas`.
    Flash-Lite propone algunas flojas; para eso existe la bandeja.
