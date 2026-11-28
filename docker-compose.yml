@@ -12,7 +12,7 @@
 # Perfiles opcionales (se suman al nucleo):
 #   docker compose --profile local up -d      modelo de lenguaje local (Ollama + GPU)
 #   docker compose --profile grafo up -d      grafo de conocimiento (Neo4j)
-#   docker compose --profile internet up -d   abre el panel a internet por un tunel cifrado
+#   docker compose --profile internet up -d   abre el panel a internet (solo para TUNEL_CORREOS)
 #
 # Herramientas (perfil "herramientas", se corren a demanda):
 #   docker compose run --rm cli configurar /config/mi-semestre.yaml
@@ -298,12 +298,19 @@ services:
   #
   # El tunel es una conexion SALIENTE y cifrada hacia Cloudflare: no
   # se abre ningun puerto del router ni del PC. Del otro lado solo se
-  # llega al servicio web, que pide la clave. La API, el agente, la
-  # base y Adminer no quedan expuestos.
+  # llega al servicio web. La API, el agente, la base y Adminer no
+  # quedan expuestos.
   #
-  # Este tunel "rapido" no necesita cuenta, pero la direccion cambia
-  # cada vez que se reinicia. Para una direccion fija, usa "tunel-fijo"
-  # (cuenta gratuita de Cloudflare + un dominio) o Tailscale (README).
+  # Solo entran los correos de TUNEL_CORREOS (.env): Cloudflare Access
+  # le manda a cada uno un codigo de un solo uso, y despues el panel
+  # pide su clave (PANEL_PASSWORD). Dos puertas. Si TUNEL_CORREOS esta
+  # vacio o mal escrito, cloudflared NO arranca: el panel nunca queda
+  # abierto a cualquiera por un olvido.
+  #
+  # Este tunel "rapido" no necesita cuenta ni dominio, pero la direccion
+  # cambia cada vez que arranca, y Cloudflare lo limita a 200 peticiones
+  # simultaneas. Para una direccion fija, usa "tunel-fijo" (cuenta
+  # gratuita de Cloudflare + un dominio) o Tailscale (README).
   tunel:
     image: cloudflare/cloudflared:2026.11.0
     profiles: ["internet"]
@@ -312,7 +319,10 @@ services:
     depends_on:
       web:
         condition: service_healthy
-    command: tunnel --no-autoupdate --url http://web:8010
+    # En forma de lista: la lista de correos llega como UN solo argumento
+    # aunque tenga espacios despues de las comas.
+    command: ["tunnel", "--no-autoupdate", "--url", "http://web:8010",
+              "--allowed-mail", "${TUNEL_CORREOS:-}"]
 
   #   docker compose --profile internet-fijo up -d
   # Con CLOUDFLARE_TUNNEL_TOKEN en .env (panel de Cloudflare > Zero

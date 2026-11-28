@@ -400,16 +400,41 @@ docker compose run --rm cli grafo           # lo construye desde la base
 Abre <http://localhost:7474> (usuario `neo4j`, clave `NEO4J_PASSWORD`). En el
 [README](README.md#grafo-de-conocimiento-neo4j) hay consultas de ejemplo.
 
-### Abrir el panel desde el celular (fuera de casa)
+### Abrir el panel desde internet (solo para quien tú digas)
 
-```powershell
-docker compose --profile internet up -d
-docker compose logs tunel          # busca la dirección https://algo.trycloudflare.com
-docker compose stop tunel          # para cerrarlo
-```
+Sirve para entrar desde el celular fuera de casa o para mostrárselo a alguien, sin
+abrir puertos ni crear cuentas. Solo entran las personas cuyo correo autorices.
 
-Solo sale el panel (con su clave). La dirección cambia en cada arranque. Si quieres
-una fija, ver la sección *Desde internet, solo tú* del README.
+1. En el `.env`, escribe los correos autorizados, separados por comas:
+
+   ```
+   TUNEL_CORREOS=tu@correo.com, profesor@universidad.edu.co
+   ```
+
+   `*@universidad.edu.co` deja entrar a cualquiera con correo de ese dominio.
+
+2. Abre el túnel y busca la dirección:
+
+   ```powershell
+   docker compose --profile internet up -d
+   docker compose logs tunel | Select-String trycloudflare    # https://algo.trycloudflare.com
+   ```
+
+3. Comparte esa dirección. Al abrirla, cada persona escribe su correo, recibe un
+   **código de un solo uso** de Cloudflare, y después pone la **clave del panel**
+   (`PANEL_PASSWORD`). Quien no esté en la lista no recibe código y no ve nada.
+
+4. Para cerrarlo: `docker compose stop tunel`.
+
+Ten en cuenta:
+
+- **La dirección cambia** cada vez que el túnel arranca (también si reinicias el PC).
+  Vuelve a mirarla con el comando del paso 2.
+- Para **agregar o quitar a alguien**, cambia `TUNEL_CORREOS` y corre
+  `docker compose --profile internet up -d tunel`. Sale una dirección nueva y los
+  accesos anteriores dejan de valer.
+- Con el PC apagado no hay panel.
+- Si quieres una dirección fija, ver la sección *Desde internet, solo tú* del README.
 
 ### Transcribir tus grabaciones
 
@@ -490,6 +515,15 @@ espera a que diga *healthy* y vuelve a guardar.
 Si pasa de 200 MB, sube `MAX_SUBIDA_MB` en el `.env` y `docker compose up -d api`.
 Si el registro de la API (`docker compose logs api`) dice "No puedo escribir en
 /subidos", corre el comando que aparece ahí mismo.
+
+**El túnel no arranca y su registro dice "allowed mail rule ... is empty" o "is not a valid email address"**
+Falta `TUNEL_CORREOS` en el `.env` o tiene un correo mal escrito. Es a propósito: sin
+una lista válida el panel no sale a internet. Corrígelo y vuelve a correr
+`docker compose --profile internet up -d tunel`.
+
+**Una persona autorizada no recibe el código de Cloudflare**
+Que revise la carpeta de spam y que escriba el correo exactamente como está en
+`TUNEL_CORREOS`. El código vence a los 10 minutos.
 
 **El puerto 5432 / 8000 / 8010 ya está en uso**
 Otro programa lo ocupa (por ejemplo un PostgreSQL instalado). Cámbialo en el `.env`:

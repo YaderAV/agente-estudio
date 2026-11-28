@@ -305,20 +305,34 @@ agente cambia algo, la pantalla se actualiza.
 ### Desde internet, solo tú
 
 El panel es lo único que sale. La API, el agente, la base y Adminer siguen solo
-en `127.0.0.1`. Protecciones: clave (mínimo 12 caracteres) + sesión guardada en la
-base como hash; 5 intentos fallidos por IP cada 15 min; cookie `HttpOnly`,
-`Secure`, `SameSite=Strict`; cabecera obligatoria y comprobación de origen contra
-CSRF; CSP sin scripts en línea; el contenedor no tiene la clave de la base ni la
-del modelo, corre sin privilegios y con el disco en solo lectura. Desde Sistema →
-Seguridad se ven y se cierran las sesiones abiertas.
+en `127.0.0.1`. Para llegar al panel desde internet hay **dos puertas**:
+
+1. **Cloudflare Access**, antes de tocar el PC: solo pasan los correos de
+   `TUNEL_CORREOS` (en `.env`, separados por comas; `*@dominio` admite un dominio
+   entero). Cada persona escribe su correo y recibe un código de un solo uso.
+   Si `TUNEL_CORREOS` está vacío o mal escrito, el túnel no arranca: el panel nunca
+   queda abierto a cualquiera por un olvido.
+2. **La clave del panel** (`PANEL_PASSWORD`, mínimo 12 caracteres) + sesión
+   guardada en la base como hash; 5 intentos fallidos por IP cada 15 min; cookie
+   `HttpOnly`, `Secure`, `SameSite=Strict`; cabecera obligatoria y comprobación de
+   origen contra CSRF; CSP sin scripts en línea; el contenedor no tiene la clave de
+   la base ni la del modelo, corre sin privilegios y con el disco en solo lectura.
+   Desde Sistema → Seguridad se ven y se cierran las sesiones abiertas.
 
 ```powershell
-docker compose --profile internet up -d     # túnel rápido de Cloudflare, sin cuenta
+# en .env:  TUNEL_CORREOS=tu@correo.com, otra.persona@correo.com
+docker compose --profile internet up -d     # túnel rápido protegido de Cloudflare, sin cuenta ni dominio
 docker compose logs tunel                   # ahí sale https://<algo>.trycloudflare.com
 docker compose stop tunel                   # cierra la puerta
 ```
 
-La dirección del túnel rápido cambia en cada arranque. Para una fija:
+Para agregar o quitar a alguien: cambiar `TUNEL_CORREOS` y
+`docker compose --profile internet up -d tunel` (el túnel se recrea con la lista
+nueva y **otra dirección**; las sesiones de Access anteriores dejan de valer).
+
+La dirección del túnel rápido cambia en cada arranque (también al reiniciar el PC),
+y Cloudflare lo limita a 200 peticiones simultáneas: sobra para uso personal. Para
+una dirección fija:
 **Cloudflare Tunnel** con cuenta gratuita y un dominio (`CLOUDFLARE_TUNNEL_TOKEN`,
 `--profile internet-fijo`; se puede sumar Cloudflare Access para pedir además un
 código por correo) o **Tailscale** (instalarlo en el PC y en el celular: solo tus
