@@ -1,0 +1,254 @@
+% =============================================================
+% Documento del proyecto final (maximo 5 paginas, segun el enunciado).
+% Compilar desde esta carpeta:  pdflatex proyecto_final.tex  (dos veces)
+% El diccionario de datos completo esta en anexo_diccionario.tex,
+% generado del catalogo con scripts/generar_diccionario.py.
+% =============================================================
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=1.8cm,top=1.6cm,bottom=1.8cm]{geometry}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage{booktabs,tabularx,array}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,shapes.geometric}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\renewcommand{\arraystretch}{1.12}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\cod}[1]{\texttt{#1}}
+
+% --- Completa tu nombre completo y los de tu equipo, si aplica.
+\newcommand{\autor}{Alejandro}
+
+\begin{document}
+
+{\LARGE\bfseries Agente secretario académico}\par\smallskip
+{\large Proyecto final de Bases de Datos (IST7111) · Universidad del Norte}\par\smallskip
+\autor{} · 2 de diciembre de 2026 · Repositorio: \url{https://github.com/YaderAV/agente-estudio}
+\par\medskip\hrule\medskip
+
+% =============================================================
+\section{Problema y alcance}
+
+Un estudiante de sexto semestre lleva 7 materias, 68 clases grabadas y entregas regadas en varios
+lugares. Lo que se dice en clase se pierde (un parcial anunciado de palabra, la explicación de un
+tema), las entregas no están en un solo sitio, y un plan de estudio hecho a mano choca con el horario
+y no tiene en cuenta qué tema hay que entender antes de cuál.
+
+El \textbf{agente secretario} reúne todo en una base de datos y responde en español sobre la agenda,
+las clases y qué estudiar. PostgreSQL guarda el semestre, el horario, las clases transcritas (con
+búsqueda por palabras y por significado), las tareas, las sesiones de estudio y la auditoría, y en
+ella viven las reglas de negocio: restricciones, funciones, procedimientos, triggers y vistas. Neo4j
+guarda el grafo de prerrequisitos entre temas. Una API REST expone todo, un agente con modelo de
+lenguaje la usa como herramientas y un panel web es la interfaz.
+
+\textbf{Alcance:} un usuario; un semestre activo a la vez (los anteriores quedan archivados y
+consultables); clases cargadas a mano desde el panel o por lotes; todo corre en Docker en el PC del
+estudiante. Fuera de alcance: varios usuarios, transcribir audio dentro de Docker y sincronizar con
+calendarios externos. \textbf{Datos actuales:} 7 materias, 68 clases, 2.572 fragmentos buscables,
+234 temas, 426 materiales y 327 relaciones de prerrequisito.
+
+% =============================================================
+\section{Modelo de datos}
+
+\begin{figure}[h]
+  \centering
+  \input{figuras/er.tikz}
+  \caption{Modelo entidad-relación (27 tablas). Cada línea es una llave foránea y el punto marca el
+  lado \emph{muchos}; la línea vertical junta las tablas que apuntan a \cod{materias}. Se omiten
+  algunas FK opcionales (\cod{materiales}, \cod{sesiones\_estudio} y \cod{tarjetas} también apuntan
+  a \cod{temas}).}
+\end{figure}
+
+Todo cuelga de \cod{materias}, que pertenece a un \cod{semestre}: un semestre nuevo es una fila, no
+una base nueva, y archivarlo es apagar \cod{activo}. El modelo está en \textbf{tercera forma normal}:
+cada dato vive en un solo lugar (el profesor en \cod{materias}; el salón en \cod{bloques\_horario},
+porque cambia según el día) y las relaciones muchos a muchos usan tablas intermedias
+(\cod{sesion\_temas}). Hay dos redundancias deliberadas y controladas:
+\cod{bloques\_horario.semestre\_id}, que necesita la restricción de exclusión y que una llave foránea
+compuesta \cod{(materia\_id, semestre\_id)} mantiene coherente con la materia, y las columnas
+generadas (\cod{minutos}, \cod{tsv}), que calcula la base.
+
+Reglas que la base cumple sola, sin importar quién escriba:
+\begin{itemize}
+  \item \textbf{Sin cruces de horario:} \cod{EXCLUDE USING gist (semestre\_id WITH =, dia\_semana WITH =, minutos WITH \&\&)}.
+  \item \textbf{Un solo semestre activo:} índice único parcial \cod{ON semestres (activo) WHERE activo}.
+  \item \textbf{Coherencia de estado:} \cod{CHECK ((estado = 'hecha') = (completada\_en IS NOT NULL))} en \cod{tareas}.
+  \item \textbf{Árbol de proyectos:} \cod{tareas.parent\_id} apunta a la misma tabla; \cod{CHECK (parent\_id IS DISTINCT FROM id)}.
+\end{itemize}
+
+% =============================================================
+\section{Diccionario de datos}
+
+Resumen por tabla. El diccionario completo (247 columnas con tipo, nulos, llaves y valor por
+defecto) está en el anexo \cod{docs/anexo\_diccionario.pdf}, generado del catálogo de PostgreSQL.
+Todas las llaves primarias son \cod{uuid}, salvo las bitácoras (\cod{bigserial}, porque importa el
+orden) y las tablas intermedias (llave compuesta).
+
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{3.15cm}p{5.6cm}L@{}}
+\toprule
+\textrm{Tabla} & Qué guarda & Llaves foráneas y restricciones \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Semestre y horario}}\\
+semestres & Semestre: nombre, fechas, \cod{activo} & solo uno activo; fin $>$ inicio \\
+materias & Código, NRC, nombre, profesor, color & $\to$ semestres; únicos (semestre, código) y (semestre, NRC) \\
+bloques\_horario & Clase fija semanal: día, horas, salón & $\to$ materias (compuesta); exclusión sin cruces \\
+\multicolumn{3}{@{}l}{\textit{Clases y temas}}\\
+sesiones\_clase & Clase dictada: fecha, tema, resumen & $\to$ materias, bloques; única (materia, fecha, hora) \\
+transcripciones & Texto completo de la clase & $\to$ sesiones\_clase (1:1, único) \\
+transcripcion\_chunks & Fragmentos con \cod{vector(384)} y \cod{tsvector} & $\to$ transcripciones; índices HNSW y GIN \\
+temas & Tema de una materia, vector, último contacto & $\to$ materias; único (materia, nombre) \\
+sesion\_temas & N:M clase–tema & PK (clase, tema); $\to$ ambas \\
+tema\_puentes & Mismo concepto en dos materias & PK (tema\_a, tema\_b), \cod{tema\_a < tema\_b} \\
+materiales & Archivos y enlaces & $\to$ semestres, materias, temas; ruta o URL obligatoria \\
+propuestas & Lo detectado en clase, por aprobar (\cod{jsonb}) & $\to$ transcripcion\_chunks \\
+\multicolumn{3}{@{}l}{\textit{Agenda}}\\
+tareas & Entregas, parciales, proyectos & $\to$ materias, temas, tareas (padre) \\
+eventos & Citas con inicio y fin & $\to$ materias; índice GiST de rango \\
+sesiones\_estudio & Bloques de estudio y su estado & $\to$ materias, tareas, temas \\
+ideas & Ideas que pueden volverse tareas & $\to$ semestres, materias, tareas \\
+preferencias & Ajustes clave/valor del planificador & PK clave \\
+\multicolumn{3}{@{}l}{\textit{Estudio}}\\
+recorridos & Lugares en orden (método de loci) & $4 \le$ lugares $\le 80$ \\
+palacios & Palacio mental de una clase & $\to$ materias, sesiones\_clase, recorridos \\
+palacio\_estaciones & Lugar, concepto e imagen & $\to$ palacios, temas \\
+tarjetas & Repaso espaciado (FSRS) & $\to$ temas, materias, clases, chunks, estaciones \\
+repasos & Cada repaso y su calificación (1–4) & $\to$ tarjetas \\
+\multicolumn{3}{@{}l}{\textit{Bitácoras y sistema (sin llaves foráneas)}}\\
+auditoria & OLD/NEW en \cod{jsonb} de cada cambio & solo lectura para la app \\
+uso\_llm & Cada llamada a un modelo & --- \\
+conversaciones & Historial del chat (\cod{jsonb}) & --- \\
+panel\_sesiones & Sesiones del panel (hash SHA-256) & hash único \\
+panel\_accesos & Intentos de login & --- \\
+grafo\_cola & Cambios de temas pendientes para Neo4j & --- \\
+\bottomrule
+\end{tabularx}}
+
+% =============================================================
+\section{Arquitectura}
+
+\begin{figure}[h]
+  \centering
+  \input{figuras/arquitectura.tikz}
+  \caption{Contenedores y flujos. El cliente solo habla con \cod{web}; la API se conecta a
+  \cod{db} y a \cod{grafo} por su nombre en la red de Docker. Cada motor guarda en su volumen.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Contenedores:} 7 servicios permanentes (\cod{db}, \cod{grafo}, \cod{embeddings},
+        \cod{api}, \cod{agente}, \cod{web}, \cod{adminer}), 3 perfiles opcionales (modelo local con
+        Ollama, túnel a internet) y 4 herramientas a demanda (\cod{cli}, \cod{migrar},
+        \cod{respaldo}, \cod{restaurar}), orquestados con \cod{docker-compose.yml}.
+  \item \textbf{Inicialización:} PostgreSQL ejecuta \cod{db/init/01..12} en orden la primera vez
+        (esquema, vistas, funciones, procedimientos, triggers, roles). Los scripts son idempotentes:
+        \cod{migrar} los reaplica sobre una base con datos.
+  \item \textbf{Persistencia:} volúmenes con nombre \cod{agente\_pgdata} y \cod{agente\_grafo}.
+        Bajar y borrar los contenedores no toca los datos (\cod{scripts/demo\_persistencia.ps1}).
+  \item \textbf{Seguridad:} puertos solo en 127.0.0.1; tres roles (\cod{agente\_admin}, \cod{agente\_app}
+        sin DDL y sin poder tocar la auditoría, \cod{agente\_lector} solo lectura); el panel no tiene
+        credenciales de la base y guarda las sesiones como hash.
+  \item \textbf{Microservicios:} \cod{api} (FastAPI) traduce HTTP a llamadas a funciones de la base,
+        con CRUD de eventos, materias, horario, clases, materiales, tareas y relaciones del grafo;
+        \cod{embeddings} vectoriza texto; \cod{agente} decide qué herramienta usar y nunca escribe SQL.
+\end{itemize}
+
+% =============================================================
+\section{Lógica programable en la base}
+
+La lógica vive en la base para que se cumpla igual si el cambio llega por el panel, el agente, la
+API o \cod{psql}. Cifras: 103 funciones (incluidas las de los triggers), 6 procedimientos,
+23 vistas y 2 materializadas, 23 triggers. Cada objeto tiene su explicación en el catálogo
+(\cod{COMMENT ON}, \cod{13\_catalogo.sql}) y se consulta con \cod{SELECT * FROM v\_catalogo}.
+
+\subsection*{Procedimientos (6)}
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{3.6cm}L@{}}
+\toprule
+\textrm{Procedimiento} & Qué hace y por qué es procedimiento \\
+\midrule
+sp\_configurar\_semestre & Crea o actualiza un semestre y devuelve su id por un parámetro \cod{INOUT}; valida las fechas. \\
+sp\_activar\_semestre & Deja un solo semestre activo: primero apaga los demás, luego enciende el pedido (por el índice único parcial). \\
+sp\_registrar\_materia & Crea o actualiza una materia; traduce las violaciones de \cod{CHECK} y \cod{UNIQUE} a frases (color inválido, NRC repetido). \\
+sp\_reemplazar\_horario & Reemplaza el horario de una materia desde JSON, todo o nada: si un bloque choca, no queda ninguno y dice con cuál choca. \\
+sp\_cerrar\_semestre & Archiva un semestre: cancela tareas abiertas, descarta sesiones pendientes y lo desactiva; no borra nada. \\
+sp\_mantenimiento & Siete pasos con \cod{COMMIT} entre cada uno (por eso no puede ser función): purga propuestas vencidas, marca sesiones viejas, borra historial de más de 90 días, refresca las vistas materializadas y corre \cod{ANALYZE}. \\
+\bottomrule
+\end{tabularx}}
+
+\subsection*{Triggers (23)}
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}L@{}}
+\toprule
+Propósito & Triggers y qué hacen \\
+\midrule
+Auditoría (10) & \cod{trg\_<tabla>\_auditoria} en semestres, materias, bloques, tareas, eventos, sesiones de estudio, propuestas, ideas, palacios y recorridos. Una sola función \cod{fn\_auditoria} (\cod{AFTER}, \cod{SECURITY DEFINER}) guarda OLD y NEW en \cod{jsonb} y, en los UPDATE, solo las columnas que cambiaron. La app no puede borrar su rastro. \\
+Validación (4) & \cod{BEFORE}: normalizar el código de materia; impedir tareas en un semestre cerrado; poner o quitar \cod{completada\_en} según el estado; fechar la resolución de una propuesta. \\
+Actualización automática (9) & \cod{actualizado\_en} en 4 tablas; \cod{AFTER} en tareas: completar o cancelar un proyecto en cascada (si a un proyecto no le quedan subtareas abiertas, se marca hecho); sesión completada $\to$ último contacto del tema y esfuerzo real; repaso $\to$ último contacto; renumerar estaciones; cambio en \cod{temas} $\to$ \cod{grafo\_cola}. \\
+\bottomrule
+\end{tabularx}}
+
+\subsection*{Vistas (23 + 2 materializadas)}
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}L@{}}
+\toprule
+Grupo & Vistas \\
+\midrule
+Operación diaria & \cod{v\_horario} (bloques, materias y semestres), \cod{v\_pendientes} (puntaje de urgencia por fecha y peso en la nota), \cod{v\_resumen\_materias}, \cod{v\_semestres} (historial), \cod{v\_materiales}. \\
+Clases y temas & \cod{v\_temas}, \cod{v\_temas\_a\_repasar}, \cod{v\_puentes}, \cod{v\_propuestas}, \cod{v\_ingesta}. \\
+Estudio & \cod{v\_cursos}, \cod{v\_palacios}, \cod{v\_tarjetas}, \cod{v\_dominio\_temas}, \cod{v\_actividad\_estudio}. \\
+Auditoría y operación & \cod{v\_auditoria}, \cod{v\_uso\_llm}, \cod{v\_panel\_sesiones}, \cod{v\_panel\_accesos}, \cod{v\_consultas\_lentas}, \cod{v\_tamanos}, \cod{v\_indices}, \cod{v\_catalogo} (qué hace cada objeto). \\
+Materializadas & \cod{mv\_carga\_semanal} (carga por semana) y \cod{mv\_lexemas} (peso de cada término para la búsqueda); las refresca \cod{sp\_mantenimiento}. \\
+\bottomrule
+\end{tabularx}}\par\smallskip
+Justificación: la API, el panel y el agente leen la misma definición; si cambia cómo se calcula la
+urgencia, cambia la vista y nadie más se entera.
+
+\subsection*{Funciones (103)}
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}L@{}}
+\toprule
+Grupo & Ejemplos y para qué \\
+\midrule
+Escritura con validación & \cod{crear\_tarea}, \cod{actualizar\_tarea}, \cod{completar\_tarea}, \cod{crear\_evento}, \cod{agendar\_sesion}: validan, no duplican y devuelven \cod{\{ok, mensaje | error\}} en una frase que el agente lee para corregirse. \\
+Resolución por texto & \cod{resolver\_materia}, \cod{resolver\_tarea}, \cod{resolver\_tema}: pasan de "el taller de redes" a un id con trigramas (\cod{pg\_trgm}). \\
+Agenda y plan & \cod{agenda}, \cod{huecos\_libres}, \cod{planificar}: reparte las tareas en las horas libres con multirangos, respetando un tope diario y pausas (algoritmo, no modelo de lenguaje). \\
+Búsqueda & \cod{buscar\_transcripciones}: búsqueda híbrida, vectores (HNSW) más texto completo (GIN), fusionados por rango recíproco. \cod{mapa\_de\_tema} y \cod{que\_repasar\_para}: recorridos fijos de 2 o 3 saltos. \\
+Carga e ingesta & \cod{guardar\_semestre}, \cod{guardar\_materia}, \cod{guardar\_clase}, \cod{registrar\_tema}, \cod{registrar\_propuesta}: lo que usan el panel y la cli, sobre los mismos procedimientos. \\
+Estudio & \cod{repasar\_tarjeta} y \cod{retencion}: el algoritmo FSRS-4.5 en PL/pgSQL; \cod{guardar\_palacio}: un palacio mental en una transacción. \\
+Panel y utilidades & \cod{panel\_puede\_intentar} (5 intentos por IP cada 15 min), \cod{tablero}, \cod{calendario}; \cod{fecha\_segura} y \cod{entero\_seguro} toleran lo que devuelve un modelo. \\
+\bottomrule
+\end{tabularx}}
+
+% =============================================================
+\section{Motor NoSQL: grafo de prerrequisitos}
+
+\textbf{Qué guarda.} La relación \emph{para entender A necesitas B}, que no existe en ninguna
+tabla: \cod{(:Tema)-[:REQUIERE \{por\_que, fuente, modelo\}]->(:Tema)}, dentro de una materia y
+entre materias (el CRC de Redes requiere el anillo de polinomios de Teoría de Códigos). Hay 327
+relaciones: 312 de la semilla \cod{grafo/prerrequisitos.json}, 6 propuestas por Gemini y 9 por un
+modelo local; cada una guarda quién la propuso.
+
+\textbf{Por qué un grafo.} Las preguntas son recorridos de largo variable y algoritmos de grafos que
+SQL no trae (Neo4j + Graph Data Science): la ruta de aprendizaje de un tema (hasta 10 niveles en
+Teoría de Códigos), los temas clave (PageRank) y los bloques de estudio (Louvain dentro de cada
+materia). Lo usan el agente (\emph{¿por dónde empiezo X?}, \emph{¿en qué orden preparo el parcial?})
+y el panel (pestaña \emph{Prerrequisitos}). Los recorridos fijos de 2 o 3 saltos se quedaron en SQL.
+
+\textbf{Consistencia.} PostgreSQL es el dueño de los temas; cada tema tiene un nodo con el mismo id.
+Un trigger en \cod{temas} deja cada alta, cambio de nombre o baja en \cod{grafo\_cola}, y la API la
+aplica al grafo antes de cada consulta, dentro de una transacción: si Neo4j no responde, la cola
+espera y no se pierde ningún cambio. Lo que propone un modelo se valida antes de guardarse: el tema
+debe existir y la relación no puede cerrar un ciclo. Si el grafo se cae, el resto del sistema sigue.
+
+\textbf{Pruebas.} \cod{scripts/pruebas.sql} corre 28 bloques con \cod{ASSERT} sobre procedimientos,
+funciones, triggers, vistas, permisos y la cola del grafo, todo dentro de un \cod{ROLLBACK}.
+
+\end{document}

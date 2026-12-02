@@ -1,0 +1,71 @@
+% Modelo entidad-relacion: 27 tablas. Coordenadas en "px" (1180 x 660);
+% la escala la pone quien lo incluye. Cada linea es una llave foranea y
+% el punto marca el lado "muchos".
+\begin{tikzpicture}[
+    x=0.0142cm, y=-0.0142cm,
+    tabla/.style={draw, rounded corners=2pt, minimum width=2.84cm, minimum height=0.454cm,
+                  inner sep=1pt, font=\ttfamily\scriptsize, anchor=north west},
+    centro/.style={tabla, fill=black!12, font=\ttfamily\scriptsize\bfseries},
+    bitacora/.style={tabla, dashed, minimum width=2.2cm},
+    fk/.style={line width=0.5pt},
+    nota/.style={font=\tiny\itshape, text=black!65, anchor=west},
+  ]
+  % --- semestre y horario
+  \node[tabla]  at (10,200)  {semestres};
+  \node[tabla]  at (10,470)  {recorridos};
+  \node[centro] at (250,200) {materias};
+  % --- hijos de materias
+  \node[tabla] at (490,20)  {bloques\_horario};
+  \node[tabla] at (490,80)  {sesiones\_clase};
+  \node[tabla] at (490,140) {materiales};
+  \node[tabla] at (490,200) {temas};
+  \node[tabla] at (490,290) {tareas};
+  \node[tabla] at (490,350) {eventos};
+  \node[tabla] at (490,470) {palacios};
+  % --- segundo nivel
+  \node[tabla] at (730,80)  {transcripciones};
+  \node[tabla] at (730,140) {sesion\_temas (N:M)};
+  \node[tabla] at (730,200) {tema\_puentes (a, b)};
+  \node[tabla] at (730,290) {sesiones\_estudio};
+  \node[tabla] at (730,350) {ideas};
+  \node[tabla] at (730,470) {palacio\_estaciones};
+  % --- tercer nivel
+  \node[tabla] at (970,20)  {propuestas};
+  \node[tabla] at (970,80)  {transcripcion\_chunks};
+  \node[tabla] at (970,470) {tarjetas};
+  \node[tabla] at (970,530) {repasos};
+
+  % --- llaves foraneas (el punto = lado "muchos")
+  \draw[fk] (210,216) -- (250,216);  \fill (250,216) circle (1.4pt);
+  \draw[fk] (450,216) -- (470,216);
+  \draw[fk] (470,36) -- (470,478);
+  \foreach \y in {36,96,156,216,306,366,478} {
+    \draw[fk] (470,\y) -- (490,\y); \fill (490,\y) circle (1.4pt);
+  }
+  \draw[fk] (210,494) -- (490,494);  \fill (490,494) circle (1.4pt);
+  \draw[fk] (690,96) -- (730,96);    \fill (730,96) circle (1.4pt);
+  \draw[fk] (930,96) -- (970,96);    \fill (970,96) circle (1.4pt);
+  \draw[fk] (1070,80) -- (1070,52);  \fill (1070,52) circle (1.4pt);
+  \draw[fk] (690,104) .. controls (712,104) and (708,150) .. (730,150); \fill (730,150) circle (1.4pt);
+  \draw[fk] (690,206) .. controls (712,206) and (708,162) .. (730,162); \fill (730,162) circle (1.4pt);
+  \draw[fk] (690,222) -- (730,222);  \fill (730,222) circle (1.4pt);
+  \draw[fk] (690,306) -- (730,306);  \fill (730,306) circle (1.4pt);
+  \draw[fk] (690,314) .. controls (712,314) and (708,366) .. (730,366); \fill (730,366) circle (1.4pt);
+  \draw[fk] (560,322) .. controls (560,346) and (620,346) .. (620,322); \fill (620,322) circle (1.4pt);
+  \draw[fk] (690,486) -- (730,486);  \fill (730,486) circle (1.4pt);
+  \draw[fk] (930,486) -- (970,486);  \fill (970,486) circle (1.4pt);
+  \draw[fk] (1070,502) -- (1070,530); \fill (1070,530) circle (1.4pt);
+
+  % --- notas
+  \node[nota] at (698,36)  {sin cruces: EXCLUDE USING gist};
+  \node[nota, anchor=center] at (110,252) {solo uno activo};
+  \node[nota, anchor=center] at (710,84)  {1:1};
+  \node[nota] at (624,344) {subtareas};
+
+  % --- bitacoras: sin llaves foraneas
+  \node[nota] at (10,596) {Bitácoras y sistema: sin llaves foráneas, a propósito};
+  \foreach \t [count=\i from 0] in {auditoria, uso\_llm, conversaciones, preferencias,
+                                    panel\_sesiones, panel\_accesos, grafo\_cola} {
+    \node[bitacora] at (10+\i*166,610) {\t};
+  }
+\end{tikzpicture}

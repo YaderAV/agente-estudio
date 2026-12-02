@@ -1,0 +1,41 @@
+% Arquitectura: contenedores de docker-compose, quien llama a quien y
+% donde vive cada dato. Coordenadas en "px" (1000 x 470).
+\begin{tikzpicture}[
+    x=0.0168cm, y=-0.0168cm,
+    caja/.style={draw, rounded corners=3pt, align=center, font=\scriptsize, inner sep=2pt},
+    base/.style={caja, fill=black!12, line width=0.8pt},
+    vol/.style={draw, cylinder, shape border rotate=90, aspect=0.25, align=center,
+                font=\ttfamily\tiny, minimum width=1.6cm, minimum height=0.9cm},
+    flecha/.style={-{Stealth[length=4pt]}, line width=0.5pt},
+    rotulo/.style={font=\tiny\itshape, text=black!70, fill=white, inner sep=1pt},
+  ]
+  \draw[dashed, rounded corners=6pt, black!55] (160,20) rectangle (990,450);
+  \node[font=\scriptsize\bfseries, anchor=west] at (176,40) {docker compose};
+  \node[font=\tiny, text=black!65, anchor=west] at (176,60) {red interna \texttt{agente\_default}; puertos solo en 127.0.0.1};
+
+  \node[caja, minimum width=2.0cm, minimum height=1.0cm] (nav) at (70,226) {\textbf{Navegador}\\tú o el jurado};
+  \node[caja, minimum width=2.5cm, minimum height=1.0cm] (web) at (275,226) {\textbf{web :8010}\\panel con clave};
+  \node[caja, minimum width=2.7cm, minimum height=1.0cm] (agente) at (500,120) {\textbf{agente :8002}\\LLM + 31 herramientas};
+  \node[caja, minimum width=2.7cm, minimum height=1.0cm] (api) at (500,226) {\textbf{api :8000}\\FastAPI, sin lógica};
+  \node[caja, minimum width=2.4cm, minimum height=1.0cm] (emb) at (490,350) {\textbf{embeddings}\\texto $\to$ 384 números};
+  \node[caja, dashed, minimum width=3.0cm, minimum height=1.0cm] (llm) at (750,86) {\textbf{modelo de lenguaje}\\Gemini nube $\to$ Ollama GPU};
+  \node[base, minimum width=3.5cm, minimum height=1.6cm] (db) at (745,200)
+       {\textbf{db :5432}\\PostgreSQL 16 + pgvector\\tablas, funciones, triggers\\\textbf{aquí vive la lógica}};
+  \node[caja, minimum width=3.5cm, minimum height=1.3cm] (grafo) at (745,330)
+       {\textbf{grafo :7474}\\Neo4j + Graph Data Science\\prerrequisitos (REQUIERE)};
+  \node[vol] (v1) at (925,200) {agente\_\\pgdata};
+  \node[vol] (v2) at (925,330) {agente\_\\grafo};
+
+  \draw[flecha] (nav) -- node[rotulo, above=1pt] {clave} (web);
+  \draw[flecha] (web) -- node[rotulo, above=1pt] {/api} (api);
+  \draw[flecha] (web.north) |- node[rotulo, pos=0.75, above=1pt] {chat} (agente.west);
+  \draw[flecha] (agente) -- node[rotulo, right=2pt] {herramientas} (api);
+  \draw[flecha] (agente.east) -- node[rotulo, above=1pt] {decide} (llm.west |- agente.east);
+  \draw[flecha] (api.east |- 0,212) -- node[rotulo, above=1pt] {SQL} (db.west |- 0,212);
+  \draw[flecha] (570,256) |- node[rotulo, pos=0.75, above=1pt] {Cypher} (grafo.west);
+  \draw[flecha] (490,256) -- node[rotulo, right=2pt] {vectores} (emb);
+  \draw[flecha] (db) -- (v1);
+  \draw[flecha] (grafo) -- (v2);
+  \node[rotulo] at (745,272) {psql / DBeaver por el 5432};
+  \node[rotulo] at (745,392) {Neo4j Browser por el 7474};
+\end{tikzpicture}

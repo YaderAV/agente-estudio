@@ -1,0 +1,403 @@
+% Generado por scripts/generar_diccionario.py a partir del catalogo de PostgreSQL.
+% No editar a mano: vuelve a correr el script.
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,booktabs,longtable,array}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\begin{document}
+{\Large\bfseries Anexo: diccionario de datos completo}\par\medskip
+Agente secretario académico · Bases de Datos (IST7111). Generado del catálogo de PostgreSQL
+(\texttt{pg\_attribute}, \texttt{pg\_constraint}) con \texttt{scripts/generar\_diccionario.py}:
+27 tablas y 247 columnas.
+\footnotesize
+\section*{Semestre y horario}
+\subsection*{\texttt{semestres}}
+Un semestre: nombre, fechas y si es el activo (solo uno a la vez).\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+nombre & text & no &  &  \\
+numero & smallint & sí &  &  \\
+periodo & text & sí &  &  \\
+carpeta & text & sí &  &  \\
+fecha\_inicio & date & no &  &  \\
+fecha\_fin & date & no &  &  \\
+activo & boolean & no &  & false \\
+creado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{materias}}
+Una materia del semestre: código, NRC, nombre, profesor y color.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+semestre\_id & uuid & no & FK $\rightarrow$ \texttt{semestres} &  \\
+nrc & text & no &  &  \\
+codigo & text & no &  &  \\
+nombre & text & no &  &  \\
+profesor & text & sí &  &  \\
+creditos & smallint & sí &  &  \\
+color & text & sí &  &  \\
+carpeta & text & sí &  &  \\
+notas & text & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+actualizado\_en & timestamp with time zone & no &  & now() \\
+recorrido\_id & uuid & sí & FK $\rightarrow$ \texttt{recorridos} &  \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{bloques\_horario}}
+Una clase fija de la semana; la restricción de exclusión impide cruces.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+materia\_id & uuid & no & FK $\rightarrow$ \texttt{materias} &  \\
+semestre\_id & uuid & no & FK $\rightarrow$ \texttt{materias} &  \\
+dia\_semana & smallint & no &  &  \\
+hora\_inicio & time without time zone & no &  &  \\
+hora\_fin & time without time zone & no &  &  \\
+salon & text & sí &  &  \\
+modalidad & text & no &  & 'presencial' \\
+minutos & int4range & sí &  & columna generada \\
+\bottomrule\end{longtable}
+\section*{Clases y temas}
+\subsection*{\texttt{sesiones\_clase}}
+Una clase dictada: fecha, tema principal y resumen.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+materia\_id & uuid & no & FK $\rightarrow$ \texttt{materias} &  \\
+bloque\_id & uuid & sí & FK $\rightarrow$ \texttt{bloques\_horario} &  \\
+fecha & date & no &  &  \\
+hora\_inicio & time without time zone & sí &  &  \\
+corte & text & sí &  &  \\
+tema\_principal & text & sí &  &  \\
+resumen & text & sí &  &  \\
+asistio & boolean & sí &  & true \\
+creado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{transcripciones}}
+El texto completo de una clase (relación 1:1 con la clase).\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+sesion\_clase\_id & uuid & no & FK $\rightarrow$ \texttt{sesiones\_clase} &  \\
+ruta\_origen & text & sí &  &  \\
+texto & text & sí &  &  \\
+duracion\_seg & integer & sí &  &  \\
+palabras & integer & sí &  &  \\
+modelo\_asr & text & sí &  & 'whisper-large-v3-turbo' \\
+estado & text & no &  & 'pendiente' \\
+chunks\_generados & integer & sí &  & 0 \\
+error & text & sí &  &  \\
+procesada\_en & timestamp with time zone & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{transcripcion\_chunks}}
+Fragmentos de la transcripción con su vector (pgvector) y su tsvector.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+transcripcion\_id & uuid & no & FK $\rightarrow$ \texttt{transcripciones} &  \\
+orden & integer & no &  &  \\
+texto & text & no &  &  \\
+inicio\_seg & integer & sí &  &  \\
+fin\_seg & integer & sí &  &  \\
+embedding & vector(384) & sí &  &  \\
+tsv & tsvector & sí &  & columna generada \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{temas}}
+Un tema de una materia, con su vector y la última vez que se tocó.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+materia\_id & uuid & no & FK $\rightarrow$ \texttt{materias} &  \\
+nombre & text & no &  &  \\
+descripcion & text & sí &  &  \\
+orden & smallint & sí &  &  \\
+peso\_evaluacion & numeric(5,2) & sí &  &  \\
+ultimo\_contacto & timestamp with time zone & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+embedding & vector(384) & sí &  &  \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{sesion\_temas}}
+Relación N:M: qué temas se vieron en cada clase.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+sesion\_clase\_id & uuid & no & PK, FK $\rightarrow$ \texttt{sesiones\_clase} &  \\
+tema\_id & uuid & no & PK, FK $\rightarrow$ \texttt{temas} &  \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{tema\_puentes}}
+Pares de temas de materias distintas que tratan el mismo concepto.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+tema\_a & uuid & no & PK, FK $\rightarrow$ \texttt{temas} &  \\
+tema\_b & uuid & no & PK, FK $\rightarrow$ \texttt{temas} &  \\
+similitud & real & sí &  &  \\
+valido & boolean & no &  &  \\
+explicacion & text & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{materiales}}
+Archivos y enlaces: diapositivas, talleres, parciales.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+semestre\_id & uuid & sí & FK $\rightarrow$ \texttt{semestres} &  \\
+materia\_id & uuid & sí & FK $\rightarrow$ \texttt{materias} &  \\
+tema\_id & uuid & sí & FK $\rightarrow$ \texttt{temas} &  \\
+titulo & text & no &  &  \\
+tipo & text & no &  & 'documento' \\
+corte & text & sí &  &  \\
+ruta\_archivo & text & sí &  &  \\
+extension & text & sí &  &  \\
+tamano\_bytes & bigint & sí &  &  \\
+url\_externa & text & sí &  &  \\
+notas & text & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{propuestas}}
+Lo que el modelo detectó en clase, esperando aprobación.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+tipo & text & no &  &  \\
+payload & jsonb & no &  &  \\
+confianza & numeric(3,2) & sí &  &  \\
+chunk\_id & uuid & sí & FK $\rightarrow$ \texttt{transcripcion\_chunks} &  \\
+cita\_texto & text & sí &  &  \\
+estado & text & no &  & 'pendiente' \\
+entidad\_creada\_id & uuid & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+resuelta\_en & timestamp with time zone & sí &  &  \\
+\bottomrule\end{longtable}
+\section*{Agenda}
+\subsection*{\texttt{tareas}}
+Entregas, parciales y proyectos; parent\_id arma el árbol de subtareas.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+materia\_id & uuid & sí & FK $\rightarrow$ \texttt{materias} &  \\
+parent\_id & uuid & sí & FK $\rightarrow$ \texttt{tareas} &  \\
+tema\_id & uuid & sí & FK $\rightarrow$ \texttt{temas} &  \\
+titulo & text & no &  &  \\
+descripcion & text & sí &  &  \\
+tipo & text & no &  & 'pendiente' \\
+estado & text & no &  & 'pendiente' \\
+prioridad & smallint & no &  & 3 \\
+fecha\_limite & timestamp with time zone & sí &  &  \\
+esfuerzo\_est\_min & integer & sí &  &  \\
+esfuerzo\_real\_min & integer & sí &  &  \\
+peso\_nota & numeric(5,2) & sí &  &  \\
+origen & text & no &  & 'manual' \\
+completada\_en & timestamp with time zone & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+actualizado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{eventos}}
+Citas y eventos con inicio y fin.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+titulo & text & no &  &  \\
+descripcion & text & sí &  &  \\
+inicio & timestamp with time zone & no &  &  \\
+fin & timestamp with time zone & no &  &  \\
+tipo & text & no &  & 'personal' \\
+ubicacion & text & sí &  &  \\
+materia\_id & uuid & sí & FK $\rightarrow$ \texttt{materias} &  \\
+bloquea\_agenda & boolean & no &  & true \\
+google\_event\_id & text & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{sesiones\_estudio}}
+Bloques de estudio propuestos, agendados o completados.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+materia\_id & uuid & sí & FK $\rightarrow$ \texttt{materias} &  \\
+tarea\_id & uuid & sí & FK $\rightarrow$ \texttt{tareas} &  \\
+tema\_id & uuid & sí & FK $\rightarrow$ \texttt{temas} &  \\
+inicio\_programado & timestamp with time zone & no &  &  \\
+fin\_programado & timestamp with time zone & no &  &  \\
+inicio\_real & timestamp with time zone & sí &  &  \\
+fin\_real & timestamp with time zone & sí &  &  \\
+estado & text & no &  & 'propuesta' \\
+motivo & text & sí &  &  \\
+google\_event\_id & text & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{ideas}}
+Ideas que pueden convertirse en tareas.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+semestre\_id & uuid & sí & FK $\rightarrow$ \texttt{semestres} &  \\
+materia\_id & uuid & sí & FK $\rightarrow$ \texttt{materias} &  \\
+titulo & text & no &  &  \\
+descripcion & text & sí &  &  \\
+etiquetas & text[] & no &  & '\{\}'[] \\
+estado & text & no &  & 'nueva' \\
+tarea\_id & uuid & sí & FK $\rightarrow$ \texttt{tareas} &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+actualizado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{preferencias}}
+Ajustes clave/valor del planificador.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+clave & text & no & PK &  \\
+valor & text & no &  &  \\
+actualizado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\section*{Estudio}
+\subsection*{\texttt{recorridos}}
+Lugares conocidos en orden, para los palacios mentales.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+nombre & text & no &  &  \\
+descripcion & text & sí &  &  \\
+lugares & text[] & no &  &  \\
+predeterminado & boolean & no &  & false \\
+creado\_en & timestamp with time zone & no &  & now() \\
+actualizado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{palacios}}
+Un palacio mental por clase.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+materia\_id & uuid & no & FK $\rightarrow$ \texttt{materias} &  \\
+sesion\_clase\_id & uuid & sí & FK $\rightarrow$ \texttt{sesiones\_clase} &  \\
+recorrido\_id & uuid & sí & FK $\rightarrow$ \texttt{recorridos} &  \\
+titulo & text & no &  &  \\
+hilo & text & sí &  &  \\
+origen & text & no &  & 'agente' \\
+modelo & text & sí &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+actualizado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{palacio\_estaciones}}
+Lugar + concepto + imagen mental de cada estación.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+palacio\_id & uuid & no & FK $\rightarrow$ \texttt{palacios} &  \\
+orden & smallint & no &  &  \\
+lugar & text & no &  &  \\
+concepto & text & no &  &  \\
+imagen & text & no &  &  \\
+explicacion & text & sí &  &  \\
+tema\_id & uuid & sí & FK $\rightarrow$ \texttt{temas} &  \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{tarjetas}}
+Tarjetas de repaso espaciado (FSRS).\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+tema\_id & uuid & sí & FK $\rightarrow$ \texttt{temas} &  \\
+materia\_id & uuid & sí & FK $\rightarrow$ \texttt{materias} &  \\
+frente & text & no &  &  \\
+reverso & text & no &  &  \\
+chunk\_id & uuid & sí & FK $\rightarrow$ \texttt{transcripcion\_chunks} &  \\
+stability & real & sí &  &  \\
+difficulty & real & sí &  &  \\
+due & timestamp with time zone & no &  & now() \\
+state & smallint & no &  & 0 \\
+reps & integer & no &  & 0 \\
+lapses & integer & no &  & 0 \\
+ultimo\_repaso & timestamp with time zone & sí &  &  \\
+suspendida & boolean & no &  & false \\
+creado\_en & timestamp with time zone & no &  & now() \\
+estacion\_id & uuid & sí & FK $\rightarrow$ \texttt{palacio\_estaciones} &  \\
+sesion\_clase\_id & uuid & sí & FK $\rightarrow$ \texttt{sesiones\_clase} &  \\
+origen & text & no &  & 'manual' \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{repasos}}
+Cada repaso de una tarjeta y su calificación.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+tarjeta\_id & uuid & no & FK $\rightarrow$ \texttt{tarjetas} &  \\
+calificacion & smallint & no &  &  \\
+revisado\_en & timestamp with time zone & no &  & now() \\
+duracion\_ms & integer & sí &  &  \\
+stability\_previo & real & sí &  &  \\
+difficulty\_previo & real & sí &  &  \\
+intervalo\_dias & real & sí &  &  \\
+\bottomrule\end{longtable}
+\section*{Bitácoras y sistema (sin llaves foráneas, a propósito)}
+\subsection*{\texttt{auditoria}}
+OLD y NEW en jsonb de cada cambio; la llena un trigger.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & bigint & no & PK & autoincremental \\
+tabla & text & no &  &  \\
+operacion & text & no &  &  \\
+registro\_id & uuid & sí &  &  \\
+antes & jsonb & sí &  &  \\
+despues & jsonb & sí &  &  \\
+cambios & jsonb & sí &  &  \\
+usuario & text & no &  & CURRENT\_USER \\
+fecha & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{uso\_llm}}
+Cada llamada a un modelo de lenguaje.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & bigint & no & PK & autoincremental \\
+fecha & timestamp with time zone & no &  & now() \\
+servicio & text & no &  &  \\
+proposito & text & no &  &  \\
+proveedor & text & no &  &  \\
+modelo & text & no &  &  \\
+estado & smallint & no &  &  \\
+tokens\_entrada & integer & sí &  &  \\
+tokens\_salida & integer & sí &  &  \\
+duracion\_ms & integer & sí &  &  \\
+error & text & sí &  &  \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{conversaciones}}
+Historial del chat con el agente.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & bigint & no & PK & autoincremental \\
+chat\_id & text & no &  &  \\
+rol & text & no &  &  \\
+contenido & jsonb & no &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{panel\_sesiones}}
+Sesiones abiertas del panel (hash del token).\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & uuid & no & PK & uuid\_generate\_v4() \\
+token\_hash & text & no &  &  \\
+creada\_en & timestamp with time zone & no &  & now() \\
+ultimo\_uso & timestamp with time zone & no &  & now() \\
+expira\_en & timestamp with time zone & no &  &  \\
+ip & text & sí &  &  \\
+dispositivo & text & sí &  &  \\
+revocada\_en & timestamp with time zone & sí &  &  \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{panel\_accesos}}
+Cada intento de entrar al panel.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & bigint & no & PK & autoincremental \\
+fecha & timestamp with time zone & no &  & now() \\
+ip & text & no &  &  \\
+exito & boolean & no &  &  \\
+dispositivo & text & sí &  &  \\
+\bottomrule\end{longtable}
+\subsection*{\texttt{grafo\_cola}}
+Cambios de temas pendientes de aplicar al grafo de Neo4j.\par\smallskip
+\begin{longtable}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.5cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}p{0.8cm}>{\raggedright\arraybackslash}p{4.0cm}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule Columna & \textrm{Tipo} & Nulo & Llave & \textrm{Por defecto} \\ \midrule \endhead
+id & bigint & no & PK & autoincremental \\
+tema\_id & uuid & no &  &  \\
+operacion & text & no &  &  \\
+creado\_en & timestamp with time zone & no &  & now() \\
+\bottomrule\end{longtable}
+\end{document}

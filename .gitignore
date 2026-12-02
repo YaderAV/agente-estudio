@@ -19,7 +19,7 @@ datos/
 transcripciones/
 
 # Version anterior sobre Supabase (ya no se usa)
-legado/
+
 
 # Python
 __pycache__/
@@ -33,3 +33,14 @@ CLAUDE.md
 
 # Respaldos del grafo de prerrequisitos (cli grafo exportar)
 grafo/respaldo_*.json
+
+# LaTeX: archivos auxiliares (los .pdf y .png de docs/ si se suben)
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc
+docs/*.synctex.gz
+docs/legado
+# Guias personales para la sustentacion (no se entregan)
+docs/GUION_DEMO_API.md
+docs/GUIA_PANEL.md

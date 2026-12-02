@@ -62,7 +62,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | **Funciones** | `db/init/03_funciones.sql` (agenda, huecos libres, planificador, búsqueda híbrida, resolvers por texto), `04_ingesta.sql`, `08_estudio.sql` (palacios, FSRS-4.5 en PL/pgSQL: `retencion`, `repasar_tarjeta`, `tarjetas_para_repasar`), `09_panel.sql` (`tablero`, `calendario`, sesiones del panel, `uso_llm_por_proposito`), `10_carga_manual.sql` (`guardar_semestre`, `guardar_materia`, `guardar_bloque`, `guardar_clase`... para cargar todo desde el panel) y `11_mapa_temas.sql` (`mapa_de_tema`, `que_repasar_para`) |
 | **Procedimientos** | `db/init/05_procedimientos.sql`: `sp_configurar_semestre`, `sp_activar_semestre`, `sp_registrar_materia`, `sp_reemplazar_horario`, `sp_cerrar_semestre`, `sp_mantenimiento` (con `COMMIT` entre pasos) |
 | **Triggers** | `db/init/06_triggers.sql`: auditoría con `OLD`/`NEW`, coherencia de estado, cierre y cancelación en cascada de proyectos, sesión completada → tema y esfuerzo, protección de semestres cerrados, normalización; en `08_estudio.sql`: renumerar estaciones, repaso → último contacto con el tema, auditoría de palacios y recorridos; en `12_grafo.sql`: cada cambio de un tema avisa al grafo (`grafo_cola`) |
-| **Vistas** | `db/init/02_vistas.sql`: 12 vistas + 1 vista materializada (`mv_carga_semanal`); `08_estudio.sql` (`v_cursos`, `v_palacios`, `v_tarjetas`, `v_dominio_temas`, `v_actividad_estudio`) y `09_panel.sql` (`v_panel_sesiones`, `v_panel_accesos`) |
+| **Vistas** | `db/init/02_vistas.sql`: 12 vistas + 1 vista materializada (`mv_carga_semanal`); `08_estudio.sql` (`v_cursos`, `v_palacios`, `v_tarjetas`, `v_dominio_temas`, `v_actividad_estudio`) y `09_panel.sql` (`v_panel_sesiones`, `v_panel_accesos`) y `13_catalogo.sql` (`v_catalogo`: qué hace cada función, procedimiento, vista y trigger, sacado de su `COMMENT ON`) |
 | **Microservicios / API** | `servicios/`: api, embeddings, agente, web, cli (+ `comun/llm.py` y `comun/transcripcion.py` compartidos) |
 | **NoSQL: grafo** | Neo4j (`grafo`): las relaciones "para entender A necesitas B" solo existen ahí, y se consultan con algoritmos de grafos. Ver *Grafo de prerrequisitos* |
 | Tipos avanzados | pgvector para la búsqueda semántica (`vector(384)` con índice HNSW) y `jsonb` en auditoría y propuestas |
@@ -534,7 +534,8 @@ agente/
 │   ├── 09_panel.sql         → tablero, calendario, sesiones del panel
 │   ├── 10_carga_manual.sql  → semestre, materias, horario, clases y materiales a mano
 │   ├── 11_mapa_temas.sql    → mapa de un tema y qué entra en una evaluación
-│   └── 12_grafo.sql         → cola de cambios de temas hacia el grafo
+│   ├── 12_grafo.sql         → cola de cambios de temas hacia el grafo
+│   └── 13_catalogo.sql      → COMMENT ON de cada objeto + v_catalogo (generado)
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo)
 │   ├── agente/              → cadena de modelos + herramientas + evaluar.py
@@ -542,10 +543,12 @@ agente/
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
 │   ├── embeddings/          → sentence-transformers (CPU)
 │   └── cli/                 → configurar / ingestar / extraer / revisar / puentes / grafo
+├── docs/                    → proyecto_final.tex/.pdf (documento de 5 páginas), anexo_diccionario
+│                              (diccionario completo), Diagrama_ER.png (Workbench), diagrama_arquitectura.png
 ├── grafo/                   → prerrequisitos.json: la semilla del grafo
 ├── semestres/               → un YAML por semestre (en git solo ejemplo-semestre.yaml)
 ├── semilla/                 → 6to semestre anonimizado para llenar una base vacía
-├── scripts/                 → demo_persistencia.ps1, pruebas.sql y generar_semilla.py
+├── scripts/                 → demo_persistencia.ps1, pruebas.sql, demo_sustentacion.sql, demo_inserciones.sql y generadores
 └── transcribir.py           → audio → texto con la GPU (fuera de Docker)
 ```
 
