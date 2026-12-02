@@ -44,6 +44,41 @@ const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio" };
 let actual = { salir: null, fijo: false };
 let turno = 0;
 let pintadoEn = 0;
+let rutaAnterior = null;
+
+// ---------- transiciones entre pantallas ----------
+// Con la API de View Transitions del navegador: la pantalla vieja y la
+// nueva se animan entre si (estilos en estilos.css, "transiciones").
+// Sin esa API, o si el sistema pide menos movimiento, se cambia directo.
+const ORDEN_PESTANAS = ["clases", "temas", "prerrequisitos", "materiales", "evaluaciones", "palacios"];
+const quieto = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function tipoDeCambio(r, antes) {
+  if (!antes) return "seccion";
+  const [a0, a1, a2] = antes.partes, [b0, b1, b2] = r.partes;
+  if (a0 === "cursos" && b0 === "cursos" && a1 && a1 === b1 && a2 !== b2) {   // otra pestana del mismo curso
+    const i = ORDEN_PESTANAS.indexOf(a2 || "clases"), j = ORDEN_PESTANAS.indexOf(b2 || "clases");
+    return j >= i ? "pestana-derecha" : "pestana-izquierda";
+  }
+  return "seccion";
+}
+
+function cambiar(main, nuevo, tipo) {
+  const aplicar = () => { main.classList.remove("esperando"); vaciar(main, nuevo); };
+  if (quieto() || !document.startViewTransition) {
+    aplicar();
+    if (!quieto() && tipo !== "suave") nuevo.classList.add("entra");
+    return Promise.resolve();
+  }
+  if (tipo !== "suave") nuevo.classList.add("aparece");
+  document.documentElement.dataset.transicion = tipo;
+  const t = document.startViewTransition(aplicar);
+  // Si el navegador cancela la animacion (pestana oculta, otra navegacion
+  // encima), el cambio de pantalla igual se hace: no es un error.
+  t.ready.catch(() => {});
+  t.finished.catch(() => {}).finally(() => { delete document.documentElement.dataset.transicion; });
+  return t.updateCallbackDone.catch(aplicar);
+}
 
 async function pintar(repintado = false) {
   const r = rutaActual();
@@ -51,12 +86,19 @@ async function pintar(repintado = false) {
   const mio = ++turno;
   const main = document.getElementById("vista");
   const y = window.scrollY;
+  let espera = null;
 
   if (!repintado) {
     try { actual.salir?.(); } catch { /* una pantalla rota no bloquea la siguiente */ }
     actual = { salir: null, fijo: false };
-    vaciar(main, cargando());
-    window.scrollTo(0, 0);
+    // La pantalla vieja se atenua mientras llega la nueva; el aviso de
+    // "Cargando" solo aparece si la espera se nota.
+    main.classList.add("esperando");
+    espera = setTimeout(() => {
+      if (mio !== turno) return;
+      main.classList.remove("esperando");
+      vaciar(main, cargando());
+    }, 450);
     marcarMenu(DE_SECCION[nombre] || nombre);
   }
 
@@ -65,18 +107,23 @@ async function pintar(repintado = false) {
   try {
     devuelto = (await VISTAS[nombre](lienzo, r)) || {};
   } catch (e) {
+    clearTimeout(espera);
     if (mio !== turno) return;
+    main.classList.remove("esperando");
     vaciar(main, vacio("No pude cargar esta pantalla", e.message, boton("Reintentar", () => pintar(), "primario", "recargar")));
     return;
   }
+  clearTimeout(espera);
   if (mio !== turno) {            // el usuario ya se fue a otra pantalla
     try { devuelto.salir?.(); } catch { /* nada */ }
     return;
   }
   if (repintado) try { actual.salir?.(); } catch { /* nada */ }
   actual = devuelto;
-  vaciar(main, lienzo);
-  if (repintado) window.scrollTo(0, y);
+  const tipo = repintado ? "suave" : tipoDeCambio(r, rutaAnterior);
+  rutaAnterior = r;
+  await cambiar(main, lienzo, tipo);
+  window.scrollTo(0, repintado ? y : 0);
   devuelto.montado?.();
   pintadoEn = Date.now();
 }
@@ -142,6 +189,12 @@ async function arrancar() {
     vaciar(document.getElementById("vista"),
       vacio("El panel no pudo leer la base", e.message, boton("Reintentar", () => location.reload(), "primario", "recargar")));
     return;
+  }
+  // Al cargar o recargar la pagina: el menu entra de lado y el contenido
+  // sube escalonado (clase "arranque", estilos.css).
+  if (!quieto()) {
+    document.documentElement.classList.add("arranque");
+    setTimeout(() => document.documentElement.classList.remove("arranque"), 1400);
   }
   armarMenu();
   montarChat(document.getElementById("chat"));

@@ -403,3 +403,62 @@ dialog h2 { margin-bottom: 4px; }
 .grafo-ruta { margin: 0; padding-left: 24px; display: grid; gap: 5px; }
 .grafo-ruta .titulo { font-weight: 600; }
 .muestra { width: 12px; height: 12px; border-radius: 50%; flex: none; margin: 4px 10px 0 0; display: inline-block; }
+
+/* ---------- transiciones entre pantallas, pestanas y recargas (app.js) ---------- */
+/* View Transitions: el navegador toma una foto de la pantalla vieja y anima
+   el paso a la nueva. "seccion" = otra seccion del menu (sale y sube);
+   "pestana-*" = otra pestana del mismo curso (desliza de lado, la cabecera
+   queda quieta y el subrayado viaja a la pestana nueva); "suave" = los
+   datos cambiaron en la misma pantalla (fundido corto). */
+main#vista { view-transition-name: vista; transition: opacity .18s ease; }
+main#vista.esperando { opacity: .45; pointer-events: none; }
+#lateral a.nav, #lateral a.curso-mini { transition: background-color .2s ease, color .2s ease; }
+.pestanas a { transition: color .2s ease, border-color .2s ease; }
+
+::view-transition-group(*) { animation-duration: .34s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(vista), ::view-transition-new(vista) { animation-duration: .34s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+:root[data-transicion="seccion"]::view-transition-old(vista) { animation-name: vt-sale; }
+:root[data-transicion="seccion"]::view-transition-new(vista) { animation-name: vt-entra; }
+:root[data-transicion="pestana-derecha"]::view-transition-old(vista) { animation-name: vt-sale-izq; }
+:root[data-transicion="pestana-derecha"]::view-transition-new(vista) { animation-name: vt-entra-der; }
+:root[data-transicion="pestana-izquierda"]::view-transition-old(vista) { animation-name: vt-sale-der; }
+:root[data-transicion="pestana-izquierda"]::view-transition-new(vista) { animation-name: vt-entra-izq; }
+:root[data-transicion="suave"]::view-transition-old(vista), :root[data-transicion="suave"]::view-transition-new(vista) { animation-duration: .2s; }
+/* Al cambiar de pestana, lo comun del curso no se mueve: */
+:root[data-transicion^="pestana"] main#vista .migas { view-transition-name: curso-migas; }
+:root[data-transicion^="pestana"] main#vista .cinta { view-transition-name: curso-cinta; }
+:root[data-transicion^="pestana"] main#vista .cabecera { view-transition-name: curso-cabecera; }
+:root[data-transicion^="pestana"] main#vista .rejilla.fichas { view-transition-name: curso-fichas; }
+:root[data-transicion^="pestana"] main#vista .pestanas { view-transition-name: curso-pestanas; }
+:root[data-transicion^="pestana"] main#vista .pestanas a.activo { view-transition-name: pestana-activa; }
+::view-transition-group(pestana-activa) { animation-duration: .38s; z-index: 2; }
+
+@keyframes vt-sale { to { opacity: 0; transform: translateY(-6px) scale(.995); } }
+@keyframes vt-entra { from { opacity: 0; transform: translateY(14px); } }
+@keyframes vt-sale-izq { to { opacity: 0; transform: translateX(-32px); } }
+@keyframes vt-entra-der { from { opacity: 0; transform: translateX(32px); } }
+@keyframes vt-sale-der { to { opacity: 0; transform: translateX(32px); } }
+@keyframes vt-entra-izq { from { opacity: 0; transform: translateX(-32px); } }
+@keyframes lateral-entra { from { opacity: 0; transform: translateX(-18px); } }
+
+/* Las tarjetas y filas de la pantalla nueva aparecen escalonadas. */
+.aparece .rejilla > *, .aparece .lista > .item, .entra .rejilla > *, .entra .lista > .item,
+.arranque main#vista > div > * {
+  animation: vt-entra .42s cubic-bezier(.2, .8, .2, 1) both;
+}
+.aparece .rejilla > :nth-child(2), .aparece .lista > .item:nth-child(2), .entra .rejilla > :nth-child(2), .arranque main#vista > div > :nth-child(2) { animation-delay: .04s; }
+.aparece .rejilla > :nth-child(3), .aparece .lista > .item:nth-child(3), .entra .rejilla > :nth-child(3), .arranque main#vista > div > :nth-child(3) { animation-delay: .08s; }
+.aparece .rejilla > :nth-child(4), .aparece .lista > .item:nth-child(4), .entra .rejilla > :nth-child(4), .arranque main#vista > div > :nth-child(4) { animation-delay: .12s; }
+.aparece .rejilla > :nth-child(5), .aparece .lista > .item:nth-child(5), .entra .rejilla > :nth-child(5), .arranque main#vista > div > :nth-child(5) { animation-delay: .16s; }
+.aparece .rejilla > :nth-child(n+6), .aparece .lista > .item:nth-child(n+6), .entra .rejilla > :nth-child(n+6), .arranque main#vista > div > :nth-child(n+6) { animation-delay: .2s; }
+.entra { animation: vt-entra .34s cubic-bezier(.2, .8, .2, 1) both; }
+
+/* Al cargar o recargar la pagina. */
+.arranque #lateral { animation: lateral-entra .5s cubic-bezier(.2, .8, .2, 1) both; }
+.arranque #barra-movil { animation: vt-entra .5s cubic-bezier(.2, .8, .2, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .aparece *, .entra, .entra *, .arranque * { animation: none !important; }
+  main#vista { transition: none; }
+}
