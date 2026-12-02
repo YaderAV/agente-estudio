@@ -24,14 +24,15 @@
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
 \newcommand{\cod}[1]{\texttt{#1}}
 
-% --- Completa tu nombre completo y los de tu equipo, si aplica.
-\newcommand{\autor}{Alejandro}
+\newcommand{\autores}{Luis Alfonso Herrera · María Sánchez · Eliud Quiroz · Yader Vega ·
+  Jefferson Torres · Natalia Alvarado}
 
 \begin{document}
 
 {\LARGE\bfseries Agente secretario académico}\par\smallskip
 {\large Proyecto final de Bases de Datos (IST7111) · Universidad del Norte}\par\smallskip
-\autor{} · 2 de diciembre de 2026 · Repositorio: \url{https://github.com/YaderAV/agente-estudio}
+\autores\par
+2 de diciembre de 2026 · Repositorio: \url{https://github.com/YaderAV/agente-estudio}
 \par\medskip\hrule\medskip
 
 % =============================================================
@@ -164,7 +165,7 @@ grafo\_cola & Cambios de temas pendientes para Neo4j & --- \\
 \section{Lógica programable en la base}
 
 La lógica vive en la base para que se cumpla igual si el cambio llega por el panel, el agente, la
-API o \cod{psql}. Cifras: 103 funciones (incluidas las de los triggers), 6 procedimientos,
+API o \cod{psql}. Cifras: 104 funciones (incluidas las de los triggers), 6 procedimientos,
 23 vistas y 2 materializadas, 23 triggers. Cada objeto tiene su explicación en el catálogo
 (\cod{COMMENT ON}, \cod{13\_catalogo.sql}) y se consulta con \cod{SELECT * FROM v\_catalogo}.
 
@@ -190,8 +191,8 @@ sp\_mantenimiento & Siete pasos con \cod{COMMIT} entre cada uno (por eso no pued
 Propósito & Triggers y qué hacen \\
 \midrule
 Auditoría (10) & \cod{trg\_<tabla>\_auditoria} en semestres, materias, bloques, tareas, eventos, sesiones de estudio, propuestas, ideas, palacios y recorridos. Una sola función \cod{fn\_auditoria} (\cod{AFTER}, \cod{SECURITY DEFINER}) guarda OLD y NEW en \cod{jsonb} y, en los UPDATE, solo las columnas que cambiaron. La app no puede borrar su rastro. \\
-Validación (4) & \cod{BEFORE}: normalizar el código de materia; impedir tareas en un semestre cerrado; poner o quitar \cod{completada\_en} según el estado; fechar la resolución de una propuesta. \\
-Actualización automática (9) & \cod{actualizado\_en} en 4 tablas; \cod{AFTER} en tareas: completar o cancelar un proyecto en cascada (si a un proyecto no le quedan subtareas abiertas, se marca hecho); sesión completada $\to$ último contacto del tema y esfuerzo real; repaso $\to$ último contacto; renumerar estaciones; cambio en \cod{temas} $\to$ \cod{grafo\_cola}. \\
+Validación (4) & \cod{BEFORE}: normalizar el código de materia; impedir tareas en un semestre cerrado; poner o quitar \cod{completada\_en} según el estado y dar a una parte la materia de su proyecto; fechar la resolución de una propuesta. \\
+Actualización automática (9) & \cod{actualizado\_en} en 4 tablas; \cod{AFTER} en tareas: completar o cancelar un proyecto arrastra a sus partes, la última parte hecha cierra el proyecto y una parte nueva o reabierta lo reabre; sesión completada $\to$ último contacto del tema y esfuerzo real; repaso $\to$ último contacto; renumerar estaciones; cambio en \cod{temas} $\to$ \cod{grafo\_cola}. \\
 \bottomrule
 \end{tabularx}}
 
@@ -211,7 +212,7 @@ Materializadas & \cod{mv\_carga\_semanal} (carga por semana) y \cod{mv\_lexemas}
 Justificación: la API, el panel y el agente leen la misma definición; si cambia cómo se calcula la
 urgencia, cambia la vista y nadie más se entera.
 
-\subsection*{Funciones (103)}
+\subsection*{Funciones (104)}
 {\footnotesize
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}L@{}}
 \toprule
@@ -223,7 +224,7 @@ Agenda y plan & \cod{agenda}, \cod{huecos\_libres}, \cod{planificar}: reparte la
 Búsqueda & \cod{buscar\_transcripciones}: búsqueda híbrida, vectores (HNSW) más texto completo (GIN), fusionados por rango recíproco. \cod{mapa\_de\_tema} y \cod{que\_repasar\_para}: recorridos fijos de 2 o 3 saltos. \\
 Carga e ingesta & \cod{guardar\_semestre}, \cod{guardar\_materia}, \cod{guardar\_clase}, \cod{registrar\_tema}, \cod{registrar\_propuesta}: lo que usan el panel y la cli, sobre los mismos procedimientos. \\
 Estudio & \cod{repasar\_tarjeta} y \cod{retencion}: el algoritmo FSRS-4.5 en PL/pgSQL; \cod{guardar\_palacio}: un palacio mental en una transacción. \\
-Panel y utilidades & \cod{panel\_puede\_intentar} (5 intentos por IP cada 15 min), \cod{tablero}, \cod{calendario}; \cod{fecha\_segura} y \cod{entero\_seguro} toleran lo que devuelve un modelo. \\
+Panel y utilidades & \cod{panel\_puede\_intentar} (5 intentos por IP cada 15 min), \cod{tablero}, \cod{calendario}, \cod{tareas\_del\_curso} (proyectos y sus partes como árbol, con \cod{WITH RECURSIVE}); \cod{fecha\_segura} y \cod{entero\_seguro} toleran lo que devuelve un modelo. \\
 \bottomrule
 \end{tabularx}}
 
