@@ -13,6 +13,7 @@ import { formClase, formSubirMaterial, formEnlace, eliminarMaterial, formMateria
 
 const abrir = (p) => p.catch((e) => avisar(e.message, true));
 import { filaEntrega } from "./hoy.js";
+import { pestanaPrerrequisitos } from "./grafo.js";
 
 const enlaceTarjeta = { color: "inherit", textDecoration: "none" };
 
@@ -51,8 +52,8 @@ export async function lista(lienzo) {
 
 // ---------- un curso ----------
 
-const PESTANAS = [["clases", "Clases"], ["temas", "Temas"], ["materiales", "Materiales"],
-  ["evaluaciones", "Evaluaciones"], ["palacios", "Palacios"]];
+const PESTANAS = [["clases", "Clases"], ["temas", "Temas"], ["prerrequisitos", "Prerrequisitos"],
+  ["materiales", "Materiales"], ["evaluaciones", "Evaluaciones"], ["palacios", "Palacios"]];
 
 function porCorte(filas, pintar) {
   const grupos = new Map();
@@ -221,7 +222,7 @@ export async function curso(lienzo, r) {
   const pestana = PESTANAS.some(([k]) => k === r.partes[2]) ? r.partes[2] : "clases";
   const c = await api(`/cursos/${encodeURIComponent(codigo)}`);
   const contenido = await { clases: pestanaClases, temas: pestanaTemas, materiales: pestanaMateriales,
-    evaluaciones: pestanaEvaluaciones, palacios: pestanaPalacios }[pestana](c);
+    evaluaciones: pestanaEvaluaciones, palacios: pestanaPalacios, prerrequisitos: pestanaPrerrequisitos }[pestana](c);
 
   lienzo.append(
     h("div", { class: "migas" }, h("a", { href: "#/cursos" }, "Cursos"), " / ", c.codigo),

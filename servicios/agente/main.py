@@ -61,6 +61,7 @@ CLASES = ["decidir", "redactar", "sintetizar", "crear"]
 
 # Herramientas cuyo resultado hay que LEER y entender para responder.
 SINTESIS = {"buscar_en_clases", "clases_recientes", "mapa_de_tema", "que_repasar_para",
+            "ruta_de_aprendizaje", "temas_clave", "orden_de_estudio",
             "temas_a_repasar", "ver_palacio", "resumen_semestre"}
 
 # Acciones: la base ya devuelve una frase ("Cree X para el viernes").
@@ -137,6 +138,8 @@ Reglas:
 - Si una herramienta responde ERROR, corrige y reintenta una vez. Si sigue fallando,
   explicale al usuario que paso, sin tecnicismos.
 - Contenido de clase: usa buscar_en_clases y cita materia y fecha. Si no aparece, dilo.
+- Si no entiende un tema o pregunta por donde empezar: ruta_de_aprendizaje. Para preparar
+  un parcial en orden: orden_de_estudio. Para saber que dominar primero: temas_clave.
 - Si pide memorizar una clase o un palacio mental: crear_palacio. Para repasarlo
   conversando, ver_palacio y preguntale estacion por estacion.
 - Cuando tengas lo necesario, responde. No sigas llamando herramientas.

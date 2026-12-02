@@ -30,7 +30,8 @@ mira el [README](README.md).
 9. [Opcional: cargar todo desde una carpeta](#9-opcional-cargar-todo-desde-una-carpeta)
 10. [Extras opcionales](#10-extras-opcionales)
 11. [El día a día](#11-el-día-a-día)
-12. [Problemas comunes](#12-problemas-comunes)
+12. [Cambiar el `.env` después](#12-cambiar-el-env-después)
+13. [Problemas comunes](#13-problemas-comunes)
 
 ---
 
@@ -110,7 +111,7 @@ Cambia como mínimo estas líneas:
 | `LECTOR_DB_PASSWORD` | otra más (usuario de solo lectura, para Adminer) |
 | `LLM_API_KEY` | la clave de Gemini del paso 3 |
 | `PANEL_PASSWORD` | la clave para entrar al panel web, **mínimo 12 caracteres** |
-| `NEO4J_PASSWORD` | solo si vas a usar el grafo; mínimo 8 caracteres |
+| `NEO4J_PASSWORD` | la clave del grafo de prerrequisitos (Neo4j), **mínimo 8 caracteres** |
 
 `SEMESTRES_DIR` déjalo vacío: solo hace falta si vas a cargar tus clases desde una
 carpeta (sección 9).
@@ -125,8 +126,10 @@ Consejos para las contraseñas:
   -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 24 | ForEach-Object {[char]$_})
   ```
 
-- Elige bien `POSTGRES_PASSWORD` desde el principio: la base la toma **solo la
-  primera vez** que se crea (ver [Problemas comunes](#12-problemas-comunes)).
+- Las contraseñas de la base se toman **solo la primera vez** que se crea. Si
+  después las cambias, sigue la [sección 12](#12-cambiar-el-env-después).
+- Guarda una copia del `.env` fuera del proyecto (un gestor de contraseñas, por
+  ejemplo). Si se pierde, la sección 12 explica cómo rehacerlo.
 
 Todo lo demás del `.env` puede quedarse como viene.
 
@@ -141,7 +144,8 @@ docker compose up -d --build
 ```
 
 La primera vez tarda varios minutos: descarga imágenes, construye los servicios y
-baja el modelo de embeddings (~500 MB). Después arranca en segundos.
+baja el modelo de embeddings (~500 MB) y la librería de algoritmos del grafo (~65 MB).
+Después arranca en segundos, también sin internet.
 
 Comprueba el estado:
 
@@ -149,7 +153,7 @@ Comprueba el estado:
 docker compose ps
 ```
 
-Espera a que `db`, `embeddings`, `api`, `agente` y `web` digan **healthy**. Si alguno
+Espera a que `db`, `grafo`, `embeddings`, `api`, `agente` y `web` digan **healthy**. Si alguno
 se queda en *starting* o *unhealthy*, mira su registro:
 
 ```powershell
@@ -247,6 +251,7 @@ pueden pedir al agente: "anota el parcial 2 de bases de datos para el 15 de marz
 | Chat simple con el agente | <http://localhost:8002> |
 | API con documentación interactiva | <http://localhost:8000/docs> |
 | Adminer (ver la base) | <http://localhost:8080> — servidor `db`, usuario `agente_lector`, clave `LECTOR_DB_PASSWORD`, base `agente` |
+| Neo4j Browser (ver el grafo) | <http://localhost:7474> — usuario `neo4j`, clave `NEO4J_PASSWORD` |
 
 Las direcciones solo funcionan **desde tu propio PC** (por seguridad, nada se abre a
 la red).
@@ -257,7 +262,8 @@ la red).
 - **Calendario**: semana, 3 días o mes. Clic en un hueco = evento nuevo; *Planear*
   arma un plan de estudio en tus huecos libres.
 - **Cursos**: por materia, las clases (con transcripción y resumen), temas,
-  materiales y evaluaciones.
+  prerrequisitos (el grafo: qué hay que entender antes de cada tema), materiales y
+  evaluaciones.
 - **Estudio**: palacios mentales por clase y repaso espaciado (tarjetas).
 - **Bandeja**: lo detectado en clase esperando tu visto bueno.
 - **Semestre**: el semestre activo, sus materias y el horario.
@@ -388,17 +394,35 @@ Para **usar solo el modelo local** (sin clave de Google), pon en el `.env`
 equivoca más que la nube al decidir acciones y al resumir clases (las mediciones
 están en el README).
 
-### Grafo de conocimiento (Neo4j)
+### Puentes entre materias
 
-Muestra cómo se conectan temas, clases, evaluaciones y materias:
+Encuentra temas de materias distintas que tratan el mismo concepto (el CRC de
+Redes y los códigos detectores de errores de Teoría de Códigos). Corre después de
+extraer las clases; gasta algo de cuota del modelo:
 
 ```powershell
-docker compose --profile grafo up -d
-docker compose run --rm cli grafo           # lo construye desde la base
+docker compose run --rm cli puentes
 ```
 
-Abre <http://localhost:7474> (usuario `neo4j`, clave `NEO4J_PASSWORD`). En el
-[README](README.md#grafo-de-conocimiento-neo4j) hay consultas de ejemplo.
+Con eso el agente responde "¿con qué se conecta el tema X?" y "¿qué entra en el
+parcial?". Detalles en el [README](README.md#mapa-de-temas-y-puentes-entre-materias).
+
+### Grafo de prerrequisitos
+
+Guarda "para entender X necesitas Y" entre los temas de tus materias. Con él, el
+agente te dice por dónde empezar un tema, cuáles son los temas clave y en qué orden
+preparar un parcial; en el panel, cada curso tiene la pestaña **Prerrequisitos**.
+
+```powershell
+docker compose run --rm cli grafo cargar                    # crea los nodos y carga grafo/prerrequisitos.json
+docker compose run --rm cli grafo extraer --proveedor nube  # los temas que falten, con el modelo
+docker compose run --rm cli grafo estado                    # cuántas relaciones hay y de dónde salieron
+```
+
+La semilla `grafo/prerrequisitos.json` es la de 6to semestre (2026-30). Para otro
+semestre, después de extraer las clases corre `grafo extraer`: el modelo propone los
+prerrequisitos de cada tema y el sistema descarta los que formarían un ciclo. Puedes
+corregir a mano desde <http://localhost:8000/docs> (`POST`/`DELETE /grafo/relaciones`).
 
 ### Abrir el panel desde internet (solo para quien tú digas)
 
@@ -465,16 +489,20 @@ docker compose ps               # ver el estado
 ```powershell
 docker compose run --rm respaldo                                   # backups\agente_FECHA.dump (+ _archivos.tar.gz)
 docker compose run --rm restaurar /backups/agente_20270301_1500.dump
+docker compose run --rm cli grafo exportar                         # el grafo: grafo/respaldo_FECHA.json
 ```
 
 El respaldo guarda la base y, en un `.tar.gz` al lado, los archivos subidos desde
-el panel. `restaurar` devuelve los dos si encuentra ambos.
+el panel. `restaurar` devuelve los dos si encuentra ambos. Las relaciones del grafo
+viven en Neo4j (volumen `agente_grafo`), no en la base: respáldalas con
+`grafo exportar` y devuélvelas con `cli grafo cargar --archivo /grafo/respaldo_FECHA.json`.
 
 **Actualizar el proyecto** cuando haya cambios en GitHub:
 
 ```powershell
 git pull
 docker compose up -d --build
+docker compose --profile herramientas build cli   # el cli no se reconstruye con lo anterior
 docker compose run --rm migrar     # aplica los cambios de la base sin perder datos
 ```
 
@@ -484,7 +512,112 @@ docker compose run --rm migrar     # aplica los cambios de la base sin perder da
 
 ---
 
-## 12. Problemas comunes
+## 12. Cambiar el `.env` después
+
+Casi todo el `.env` se lee **cada vez que arranca un contenedor**: lo cambias,
+reinicias el servicio y listo (tabla de abajo). La excepción son **las contraseñas
+de la base de datos** (`POSTGRES_PASSWORD`, `APP_DB_PASSWORD` y
+`LECTOR_DB_PASSWORD`): la base las lee solo la primera vez, al
+crearse, y después las guarda dentro de su volumen. Si las cambias solo en el
+`.env`, la API ya no puede conectarse.
+
+### Variables que se aplican al reiniciar
+
+| Cambias | Luego corres |
+|---|---|
+| `PANEL_PASSWORD`, `PANEL_SESION_DIAS`, `PANEL_PUERTO` | `docker compose up -d web` |
+| `LLM_*`, `REDACCION_DIRECTA`, `LLM_CARRERA_SEG` | `docker compose up -d agente` |
+| `MAX_SUBIDA_MB`, `SEMESTRES_DIR` | `docker compose up -d api` |
+| `HF_CACHE_DIR`, `HF_HUB_OFFLINE` | `docker compose up -d embeddings` |
+| Puertos, `ENLACE` | `docker compose up -d` |
+| `TUNEL_CORREOS` | `docker compose --profile internet up -d tunel` |
+| `OLLAMA_*`, `LLM_LOCAL_*` | `docker compose --profile local up -d` |
+
+Si dudas, `docker compose up -d` reinicia solo los servicios cuya configuración
+cambió. El `cli` lee el `.env` en cada `docker compose run`: no hay que hacer nada.
+
+### Cambiar las contraseñas de PostgreSQL
+
+1. **Respaldo** (solo funciona mientras las claves todavía coinciden):
+
+   ```powershell
+   docker compose run --rm respaldo
+   ```
+
+2. **Escribe las claves nuevas en el `.env`** (`notepad .env`). Solo letras y
+   números; para generarlas, el comando de la [sección 4](#4-crear-tu-archivo-env).
+
+3. **Recrea el contenedor de la base** para que tome los valores nuevos. Los datos
+   no se tocan: viven en el volumen.
+
+   ```powershell
+   docker compose up -d --wait db
+   ```
+
+4. **Aplica las claves de `agente_app` y `agente_lector`** dentro de la base (corre
+   el script de roles del proyecto):
+
+   ```powershell
+   docker compose exec -T db bash /docker-entrypoint-initdb.d/07_roles.sh
+   ```
+
+5. **Aplica la del administrador**, solo si cambiaste `POSTGRES_PASSWORD`. Cópialo
+   exacto:
+
+   ```powershell
+   docker --% compose exec -T db sh -c "psql -U $POSTGRES_USER -d $POSTGRES_DB -c \"ALTER ROLE $POSTGRES_USER PASSWORD '$POSTGRES_PASSWORD'\""
+   ```
+
+   El `--%` hace que PowerShell lo pase sin tocarlo; los `$...` se rellenan
+   **dentro** del contenedor con los valores del `.env`, así que no escribes las
+   claves en la terminal.
+
+6. **Reinicia el resto** para que use las claves nuevas:
+
+   ```powershell
+   docker compose up -d
+   ```
+
+7. **Comprueba:**
+   - `docker compose ps`: `api` debe decir `healthy` (su chequeo consulta la base
+     con `agente_app`; con una clave mala nunca llega a `healthy`).
+   - Adminer (http://localhost:8080): entra con `agente_lector` y su clave.
+   - `docker compose run --rm respaldo`: si genera el archivo, la clave del
+     administrador está bien.
+
+**No hace falta saber la clave anterior.** Dentro del contenedor, PostgreSQL confía
+en las conexiones locales; por eso los pasos 4 y 5 funcionan aunque la hayas
+perdido. Por lo mismo, probar un login desde dentro del contenedor **no demuestra
+nada** (entra con cualquier clave): comprueba siempre con la API o con Adminer.
+
+**Si pierdes el `.env`:** `copy .env.example .env`, rellénalo con claves nuevas y
+haz los pasos 3 a 7 (el respaldo del paso 1 ya no funcionará).
+
+No cambies `POSTGRES_USER` ni `POSTGRES_DB` en una base que ya existe: son los
+nombres del usuario y de la base, no solo claves.
+
+### Cambiar la contraseña del grafo (Neo4j)
+
+Como PostgreSQL, Neo4j lee `NEO4J_PASSWORD` solo la primera vez. Para cambiarla,
+con la anterior a mano:
+
+```powershell
+docker compose exec grafo cypher-shell -u neo4j -p ANTERIOR -d system "ALTER CURRENT USER SET PASSWORD FROM 'ANTERIOR' TO 'NUEVA'"
+```
+
+Luego pon la nueva en `NEO4J_PASSWORD` y corre `docker compose up -d`. Si la perdiste,
+el grafo se puede rehacer, pero **sus relaciones solo viven ahí**: exporta antes si
+puedes (`cli grafo exportar`), y después `docker compose stop grafo`,
+`docker compose rm -f grafo`, `docker volume rm agente_grafo`, `docker compose up -d`
+y `cli grafo cargar` (más `--archivo` con tu respaldo).
+
+> **Nunca uses `docker compose down -v` para "arreglar" una contraseña.** Los
+> volúmenes del proyecto tienen nombre fijo: borraría la base, el grafo, los
+> archivos subidos y el modelo de embeddings.
+
+---
+
+## 13. Problemas comunes
 
 **`docker: command not found` o "failed to connect to the docker API"**
 Docker Desktop no está abierto. Ábrelo y espera a que diga *Engine running*.
@@ -496,12 +629,10 @@ No creaste el `.env` o le falta esa línea. Repite el paso 4.
 `PANEL_PASSWORD` debe tener al menos 12 caracteres. Después de cambiarla:
 `docker compose up -d web`.
 
-**Cambié `POSTGRES_PASSWORD` en el `.env` y ahora `db` no deja conectar**
-La base guarda la contraseña con la que se creó. Vuelve a poner la anterior. Si
-estás empezando y no tienes datos que conservar, puedes recrearla desde cero:
-`docker compose down -v` y `docker compose up -d --build` (**borra todo**). Las
-contraseñas de `APP_DB_PASSWORD` y `LECTOR_DB_PASSWORD` sí se pueden cambiar
-después: `docker compose run --rm migrar` y `docker compose up -d`.
+**Cambié una contraseña de la base en el `.env` (o perdí el `.env`) y ahora la API no conecta**
+La base guarda las contraseñas con las que se creó. Aplica las nuevas dentro de la
+base con los pasos de la [sección 12](#12-cambiar-el-env-después); no hace falta
+saber las anteriores ni borrar nada.
 
 **"No hay un semestre activo" al crear una materia**
 Crea el semestre primero (pantalla Semestre), o activa uno de *Otros semestres*.
@@ -543,6 +674,11 @@ o `.vtt` y que el nombre empiece exactamente por `CODIGO_AAAA-MM-DD`
 Se acabó la cuota gratuita del día o la clave es incorrecta. Mira `/estado` en el
 chat o `docker compose run --rm cli uso`. Los comandos con `/` siguen funcionando, y
 con el modelo local (sección 10) el agente sigue respondiendo.
+
+**El agente dice que el grafo no responde, o la pestaña Prerrequisitos sale vacía**
+Mira `docker compose ps grafo`. Si dice *unhealthy* y `docker compose logs grafo`
+habla de "authentication", la clave del `.env` no es la del volumen: sección 12. Si
+el grafo está vacío, corre `docker compose run --rm cli grafo cargar`.
 
 **Las horas salen corridas**
 El proyecto usa la zona horaria de Colombia (`America/Bogota`, UTC−5) en la base y en

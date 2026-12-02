@@ -58,8 +58,7 @@ Verificados en la base real dentro de transacciones revertidas, salvo donde dice
 - **Cadena de modelos** (`servicios/comun/llm.py`), comandos sin LLM (`/hoy`, `/pendientes`...),
   bitácora de consumo (`uso_llm`, `v_uso_llm`, `cli uso`) y `evaluar.py` para medir modelos.
 - **Las 68 clases quedaron extraídas** (antes 16): 233 temas enlazados a sus clases (`sesion_temas`).
-- **Grafo de conocimiento en Neo4j** (perfil `grafo`): 733 nodos, 1.159 relaciones, 11 puentes
-  entre materias validados por el LLM.
+- **Puentes entre materias**: 11 pares de temas validados por el LLM (`tema_puentes`).
 - Tablas nuevas: `sesion_temas`, `tema_puentes`, `preferencias`, `uso_llm`. **Tu diagrama
   MER/MR debe incluirlas.**
 - Suite `scripts/pruebas.sql` ampliada de 13 a 23 bloques y `prueba_llm.py` (12 casos de conmutación).
@@ -78,10 +77,10 @@ Todo esto se corrió al final, con el código tal como queda:
 | `evaluar.py` | Flash-Lite 18/18 · `qwen3.5:4b` 16/18 · `qwen3.5:9b` 16/18 |
 | Extracción por ventanas con el modelo local | una clase de 7.505 palabras en 2 ventanas, 34 s |
 | `scripts/demo_persistencia.ps1` | completa: el dato sobrevive a `docker compose down` |
-| Chat: crear, mover, completar, cancelar, plan, grafo, preferencias | una llamada al modelo por acción, 1–4 s |
+| Chat: crear, mover, completar, cancelar, plan, mapa de temas, preferencias | una llamada al modelo por acción, 1–4 s |
 
 En la demo, `docker compose down` imprime `Network agente_default Resource is still in use`
-si Neo4j u Ollama están arriba (son perfiles aparte). No es un error.
+si Ollama está arriba (es un perfil aparte). No es un error.
 
 ## 5. Pendiente (no hecho o no verificado)
 

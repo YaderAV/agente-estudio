@@ -1,0 +1,285 @@
+[0.00s -> 10.00s]  o el que está o el que diga masificado PCP y P, por eso nosotros nos encargamos de estudiar más este protocolo, porque es el protocolo, digamos, de actualidad.
+[10.00s -> 19.00s]  Con esto, pues hacemos la introducción de lo que va a ser nuestra capa de red, no sin antes llamarte la atención para que
+[19.00s -> 24.00s]  desempolves esos conocimientos del direccionamiento y P y empecemos nuevamente a trabajar.
+[24.00s -> 34.00s]  Si bien esta semana que pasó y hiciste un laboratorio, la idea es que empieces a refrescar esos conocimientos en la arquitectura PCP.
+[34.00s -> 42.00s]  Para ello que te propongo, arranquemos nuestro Packet Tracer para hacer una prueba sencilla y de una vez motivarte a ir.
+[54.00s -> 77.00s]  Que vamos a hacer, arranquen la aplicación, mire, vamos a hacerlo siguiendo, vamos a tomar esta red, vamos a utilizar un switch 2950.24,
+[77.00s -> 90.00s]  vas a poner a PS0, PS1, PS2, a PS0 le vas a poner la .1, a PS1 le vas a poner la .2 y a PS2 le vas a poner la .13.
+[90.00s -> 96.00s]  No voy a hacer mas nada de eso que te estoy pidiendo, porque no te tiras el chiste, te tiras la prueba.
+[96.00s -> 105.00s]  Entonces listo, vamos a la obra, arranquemos a configurar, yo tambien lo voy a ir haciendo, para que podamos realizar esa prueba.
+[105.00s -> 120.00s]  Un 2950, le voy a cambiar aqui el nombre, switch, voy a poner 3 pcs, 1, 2 y 3, no importa en que puerto lo conectes.
+[135.00s -> 145.00s]  Y poner direccionamiento IP a cada uno de los nodos, de acuerdo a la configuracion que te propongo en el tablero.
+[145.00s -> 166.00s]  Bien, ojo, acuérdate, esta direccion IP es una direccion de red, publico o privado.
+[167.00s -> 178.00s]  Privado, que por naturaleza propia esta direccion privada corresponderia a una clase, sin embargo te estoy pidiendo que la trate como una clase.
+[178.00s -> 193.00s]  Gracias.
+[208.00s -> 222.00s]  Ya te poniamos.
+[222.00s -> 227.00s]  No hagas mas nada, porque te tiras el chiste.
+[227.00s -> 247.00s]  Y esta direccion de la subnet, solo te pido que al PS0 le pones la .1, al PS1 la .2 y al PS3 le pones la .3.
+[247.00s -> 264.00s]  Y te quedas ahi, que debes tener en cuenta que Packet Tracer direcciona con clase, va a funcionar lo que vamos a hacer, pero puede estar mal.
+[264.00s -> 272.00s]  Es decir, asegurate de poner la mascara de forma correcta, porque para que trate por defecto te lo pones como una clase.
+[273.00s -> 286.00s]  Bien, mira esto, te acuerdas del comando PIN, te acuerdas de esa prueba que hicimos, que hace el comando PIN?
+[286.00s -> 295.00s]  Comunicar los dispositivos, hacer una verificacion de conectividad, pero esa verificacion PIN es una aplicacion.
+[295.00s -> 306.00s]  Ella, la que tiene la PIN como aplicacion, hace uso de un protocolo, ese protocolo recien nombre es protocolo de intercambio de mensajes, ICMP.
+[306.00s -> 314.00s]  Esta aplicacion hace uso de este protocolo, mandando paquetes ICMP.
+[314.00s -> 333.00s]  Por defecto, la aplicacion PIN, escrita en los sistemas operativos Windows, Linux, manda 4 paquetes ICMP, se van hasta un destino y se regresan, coleccionando cierta informacion del tiempo que le tomo ir desde ese destino.
+[333.00s -> 351.00s]  Entonces cuando yo digo, vamos a mandar un PIN desde 10.1.1.1 a 10.1.1.3, que estamos haciendo, le vamos a mandar paquetes ICMP, desde este origen hasta este destino, no lo vayas a hacer.
+[351.00s -> 359.00s]  Ya lo hiciste? Si lo hiciste, pues te tiras el chiste de lo que va a haber.
+[359.00s -> 364.00s]  Ya todo esta ahi? Bien, mira esto ahora.
+[364.00s -> 370.00s]  Hay una forma de poder simular el comando PIN en el entorno grafico, ya te lo voy a mostrar.
+[370.00s -> 377.00s]  Sin embargo, para poder entender, vamos a visibilizarlo en tiempo de simulacion, no en tiempo real.
+[377.00s -> 383.00s]  Es decir, que te pido, haz click al modo de simulacion, click aca.
+[383.00s -> 390.00s]  Click aca abajo, mira. Bordes inferior derecho.
+[390.00s -> 395.00s]  A ti te va a aparecer, real time, te digo que haga click en simulation.
+[395.00s -> 397.00s]  Listo.
+[397.00s -> 412.00s]  Bien, cuando uno entra en el modo simulacion de Packet Tracer, el por defecto me pone todos los paquetes que yo quiero simular, o que yo quiero filtrar en la simulacion.
+[412.00s -> 417.00s]  En este caso, pues vamos a borrar todos esos paquetes porque aun todavia no hemos avanzado en el por estudio.
+[417.00s -> 422.00s]  Simplemente lo que vamos a hacer es que hacemos click en Show Fall Non-Kilopor.
+[423.00s -> 426.00s]  Show Fall Non-Kilopor.
+[426.00s -> 429.00s]  Ahora, que vamos a hacer? Vamos a editar los filtros.
+[429.00s -> 432.00s]  Me aparece ahora un nuevo recuado.
+[432.00s -> 435.00s]  Que filtros vamos a escoger? Escoge ARP.
+[435.00s -> 438.00s]  Ya te explico que vamos a hacer con ARP.
+[438.00s -> 441.00s]  Y escoges ICMP.
+[441.00s -> 442.00s]  Solo esos dos.
+[442.00s -> 443.00s]  Click aqui.
+[443.00s -> 444.00s]  Y te pones por fuera.
+[444.00s -> 446.00s]  Vale, haz click por fuera.
+[446.00s -> 449.00s]  En los filtros debe aparecer ARP y ICMP.
+[449.00s -> 453.00s]  Si no lo tienes asi, pues vas a ver mas cosas de lo que vamos a mostrar.
+[453.00s -> 455.00s]  Listo?
+[455.00s -> 456.00s]  Bien.
+[456.00s -> 459.00s]  Antes de la simulacion, vamos a hacer lo siguiente.
+[459.00s -> 461.00s]  Vamos a PC0.
+[461.00s -> 462.00s]  Click a PC0.
+[462.00s -> 465.00s]  Vamos a Command Prompt.
+[465.00s -> 467.00s]  Voy a maximizar.
+[467.00s -> 471.00s]  Te acuerdas del comando ARP-A?
+[471.00s -> 475.00s]  Te acuerdas de ese comando?
+[476.00s -> 478.00s]  ARP-A.
+[478.00s -> 480.00s]  Quien se acuerda de eso?
+[480.00s -> 482.00s]  Quien lo que hace?
+[484.00s -> 486.00s]  Exacto.
+[486.00s -> 495.00s]  Pero que muestra una tabla de equivalencias entre una direcion fisica con una direcion logica.
+[495.00s -> 498.00s]  De momento el PC0 no interactua con nadie.
+[498.00s -> 501.00s]  Por eso la tabla aparece sin entradas.
+[501.00s -> 503.00s]  Esta limpia la tabla.
+[504.00s -> 509.00s]  Sin embargo esta tabla va a empezar a crecer en la memoria del PC0.
+[509.00s -> 512.00s]  En la medida en que él como un nodo interactue con otros nodos.
+[512.00s -> 514.00s]  Eso lo acabamos de hacer ahora.
+[514.00s -> 518.00s]  Entonces cerremos aquí el desktop del PC0.
+[518.00s -> 519.00s]  Cerramos aquí.
+[519.00s -> 520.00s]  Cerramos acá.
+[520.00s -> 522.00s]  Y nos quedamos acá.
+[522.00s -> 523.00s]  De acuerdo?
+[523.00s -> 524.00s]  Bien.
+[524.00s -> 526.00s]  Entonces mira esto.
+[526.00s -> 531.00s]  Como la idea es simular el envío de un paquete ICMP.
+[531.00s -> 532.00s]  Que vamos a hacer?
+[532.00s -> 534.00s]  Vamos a escoger este librito cerrado que aparece aquí.
+[534.00s -> 536.00s]  Enviar una simple PDU.
+[536.00s -> 540.00s]  Es decir, haz clic allí y vete para el entorno del trabajo.
+[540.00s -> 543.00s]  Si? Aparece un sobre sitio.
+[543.00s -> 545.00s]  De acuerdo?
+[545.00s -> 546.00s]  Que vamos a hacer ahora?
+[546.00s -> 551.00s]  Vas a hacer clic en PC0 y clic en PC2.
+[551.00s -> 552.00s]  Y te quedas allí.
+[552.00s -> 554.00s]  Prácticamente lo que voy a hacer yo es esto.
+[554.00s -> 560.00s]  Mira, voy a mandar un solo ICMP desde PC0 a PC2.
+[560.00s -> 562.00s]  ¿Ya lo hiciste?
+[562.00s -> 566.00s]  Si lo hiciste mira en la simulación te deben aparecer dos paquetes.
+[566.00s -> 567.00s]  Cierto?
+[567.00s -> 571.00s]  Un paquete llamado ICMP y otro paquete llamado ARP.
+[571.00s -> 574.00s]  En tu caso se van a ver unos colores diferentes.
+[574.00s -> 576.00s]  En mi caso aparece un...
+[576.00s -> 578.00s]  ¿Cómo es que se llama este azul?
+[578.00s -> 580.00s]  Un azul celeste y otro es ojo amarillo.
+[580.00s -> 581.00s]  Y este es un verde.
+[581.00s -> 584.00s]  En tu caso de pronto tengan otros colores diferentes.
+[584.00s -> 585.00s]  De acuerdo?
+[585.00s -> 590.00s]  Ahora, si lo que yo estoy intentando mandar es un paquete ICMP.
+[590.00s -> 593.00s]  La pregunta es ¿Por qué aparece ARP?
+[605.00s -> 608.00s]  Acuérdate que lo que yo quiero mandar cuando escogí este librito.
+[608.00s -> 610.00s]  Quería mandar una simple PDU.
+[610.00s -> 614.00s]  Y marqué un origen y marqué un destino.
+[614.00s -> 618.00s]  Sin embargo, yo no pude mandar el paquete ICMP.
+[618.00s -> 620.00s]  Por eso apareció ARP.
+[620.00s -> 622.00s]  ¿Por qué no lo pude mandar?
+[622.00s -> 626.00s]  Si tengo su dirección origen y tengo la dirección de destino.
+[626.00s -> 627.00s]  Necesitaba la física.
+[627.00s -> 628.00s]  Exacto.
+[628.00s -> 631.00s]  Al momento de coger ese paquete y volverlo a una trama.
+[631.00s -> 638.00s]  Yo como PC0 no conozco la entrada o no tengo una entrada asociada a PS2.
+[638.00s -> 642.00s]  Por eso aparece ARP.
+[642.00s -> 645.00s]  Entonces mira lo siguiente.
+[645.00s -> 650.00s]  Como yo tengo la dirección física de PS2.
+[650.00s -> 652.00s]  Si tengo la lógica.
+[652.00s -> 653.00s]  No tengo la física.
+[653.00s -> 654.00s]  Mira lo que vamos a hacer.
+[654.00s -> 658.00s]  Dale Capture and Forward o captura y sigue.
+[658.00s -> 662.00s]  Se fue el paquete ARP hacia el switch.
+[662.00s -> 664.00s]  Mira lo que va a ser el switch.
+[664.00s -> 667.00s]  ¿Viste lo que hizo el switch?
+[667.00s -> 669.00s]  ¿Qué hizo el switch?
+[669.00s -> 670.00s]  Multicast.
+[670.00s -> 671.00s]  ¿Ah?
+[671.00s -> 672.00s]  Lo manda todo el PC.
+[672.00s -> 673.00s]  Multicast.
+[673.00s -> 674.00s]  Hizo un Multicast.
+[674.00s -> 675.00s]  Muy bien.
+[675.00s -> 676.00s]  Hizo un Multicast.
+[676.00s -> 677.00s]  ¿Por qué nada más colocamos dos?
+[677.00s -> 679.00s]  Pero si lo hicieramos colocado a los 20 y pico.
+[679.00s -> 681.00s]  A los 20 y pico le iba a llegar.
+[681.00s -> 684.00s]  Mandó un mensaje de Multicast.
+[684.00s -> 686.00s]  Y mira.
+[686.00s -> 688.00s]  Ahora ¿Cómo lo confirmamos?
+[688.00s -> 690.00s]  Te pido que hagas lo siguiente.
+[690.00s -> 691.00s]  Haz un clic aquí.
+[691.00s -> 694.00s]  Digamos en este paquete.
+[696.00s -> 699.00s]  Si ves la dirección física del destino.
+[702.00s -> 704.00s]  ¿Qué ves?
+[704.00s -> 705.00s]  La de Broadcast.
+[705.00s -> 706.00s]  Puras F's.
+[706.00s -> 710.00s]  Es una dirección de Broadcast a nivel físico.
+[710.00s -> 712.00s]  A nivel del paquete.
+[712.00s -> 714.00s]  Por eso estamos en la capa número 12.
+[714.00s -> 716.00s]  Entonces ¿Qué pasó aquí?
+[716.00s -> 718.00s]  Salimos de acá.
+[721.00s -> 725.00s]  El paquete por Broadcast fue enviado a todos los nodos de la red.
+[725.00s -> 727.00s]  Pero pe segundo digo.
+[727.00s -> 728.00s]  Ese cuento no es conmigo.
+[728.00s -> 730.00s]  Yo no tengo nada que ver con eso.
+[730.00s -> 732.00s]  Descarto ese paquete.
+[732.00s -> 735.00s]  Porque en la dirección lógica de ese mensaje de Bro.
+[735.00s -> 738.00s]  Que iba a una dirección lógica de alguien.
+[738.00s -> 739.00s]  ¿De quién?
+[739.00s -> 740.00s]  En este caso de PC2.
+[740.00s -> 741.00s]  PC2 se va a decir.
+[741.00s -> 743.00s]  Esto va a ser para mí.
+[743.00s -> 744.00s]  Entonces.
+[744.00s -> 746.00s]  Si yo le digo Capture and Forward.
+[746.00s -> 748.00s]  Mira Capture and Forward.
+[748.00s -> 750.00s]  Él responde.
+[750.00s -> 752.00s]  A ese mensaje.
+[752.00s -> 754.00s]  Capture and Forward.
+[754.00s -> 756.00s]  Le llegó a quien?
+[756.00s -> 757.00s]  A PC0.
+[757.00s -> 759.00s]  Es decir que ya PC0.
+[760.00s -> 762.00s]  La dirección física.
+[763.00s -> 765.00s]  De PC2.
+[765.00s -> 766.00s]  Perdón.
+[766.00s -> 767.00s]  Física de PC2.
+[767.00s -> 769.00s]  Por lo tanto ahora ¿Qué va a hacer él?
+[769.00s -> 771.00s]  Va a mandar el paquete realmente como está.
+[771.00s -> 773.00s]  El paquete GMP.
+[773.00s -> 774.00s]  Mira.
+[774.00s -> 776.00s]  Dale click ahí.
+[776.00s -> 777.00s]  Se fue el paquete.
+[777.00s -> 779.00s]  Llegó el switch.
+[779.00s -> 780.00s]  Llegó al destino.
+[780.00s -> 782.00s]  El destino lo respondió.
+[782.00s -> 784.00s]  El origen lo recibió.
+[784.00s -> 786.00s]  Suceso.
+[789.00s -> 791.00s]  Suceso.
+[799.00s -> 801.00s]  Así van a ser nuestros laboratorios.
+[801.00s -> 803.00s]  En este caso en entorno simulado.
+[803.00s -> 805.00s]  Pero aquí lo importante.
+[805.00s -> 807.00s]  Lo que quería dejarte.
+[807.00s -> 808.00s]  De claro.
+[808.00s -> 810.00s]  Presente es que algunos protocolos.
+[810.00s -> 812.00s]  No pueden actuar.
+[812.00s -> 814.00s]  Sin ayuda de ARP.
+[814.00s -> 816.00s]  Porque si yo como no.
+[816.00s -> 818.00s]  No tengo forma.
+[818.00s -> 820.00s]  De encapsular.
+[820.00s -> 822.00s]  Un paquete en una trama.
+[822.00s -> 824.00s]  Sin tener las direcciones.
+[824.00s -> 826.00s]  Físicas de esos destinos.
+[826.00s -> 828.00s]  Me toca pedirle ayuda a alguien.
+[828.00s -> 830.00s]  En este caso a ARP.
+[830.00s -> 832.00s]  Que fue lo que pasó ahí.
+[832.00s -> 834.00s]  PC0 de entrada.
+[834.00s -> 836.00s]  Cuando aquí lo escogimos.
+[838.00s -> 840.00s]  Cuando aquí lo escogimos.
+[840.00s -> 842.00s]  Él se dio cuenta.
+[842.00s -> 844.00s]  Yo no tengo la física de ese nodo.
+[844.00s -> 846.00s]  De este destino.
+[846.00s -> 848.00s]  Le dijo a ARP ayúdame.
+[848.00s -> 850.00s]  Y ARP primero hace su trabajo.
+[850.00s -> 852.00s]  Mientras tanto el paquete ICMP.
+[852.00s -> 854.00s]  Se quedó ahí.
+[854.00s -> 856.00s]  Si tú haces eso por línea de comando.
+[856.00s -> 858.00s]  Tú ni siquiera te das cuenta.
+[858.00s -> 860.00s]  Que ARP está actuando.
+[860.00s -> 862.00s]  Lo más probable es que el primer paquete.
+[862.00s -> 864.00s]  Se demora un poquito más.
+[864.00s -> 866.00s]  Porque no tengo la física.
+[866.00s -> 868.00s]  Entonces el paquete se demora.
+[868.00s -> 870.00s]  Cuando hagas el comando pin.
+[870.00s -> 872.00s]  Es muy alto probar que el primero.
+[872.00s -> 874.00s]  Se demore más que los demás.
+[874.00s -> 876.00s]  Preguntas.
+[876.00s -> 878.00s]  Preguntas.
+[878.00s -> 880.00s]  Preguntas.
+[880.00s -> 882.00s]  Preguntas.
+[882.00s -> 884.00s]  Si no hay preguntas.
+[884.00s -> 886.00s]  Con ustedes.
+[886.00s -> 888.00s]  Nos vamos a ver cuando.
+[888.00s -> 890.00s]  El lunes.
+[890.00s -> 892.00s]  Tenemos clases lunes.
+[892.00s -> 894.00s]  Sin embargo la del miércoles.
+[894.00s -> 896.00s]  La que está un poquito como medio enredada.
+[896.00s -> 898.00s]  Por carta de la Europa.
+[898.00s -> 900.00s]  Entonces ya la siguiente semana.
+[900.00s -> 902.00s]  Sería la semana 10.
+[902.00s -> 904.00s]  Que problema tengo con ustedes.
+[904.00s -> 906.00s]  A ver si se dan cuenta.
+[906.00s -> 908.00s]  Que en la semana.
+[908.00s -> 910.00s]  Después del receso 11.
+[910.00s -> 912.00s]  Venimos a hacer nuestro parcial.
+[912.00s -> 914.00s]  Y resulta que el lunes es lunes festivo.
+[918.00s -> 920.00s]  Entonces.
+[920.00s -> 922.00s]  Tendríamos nada más una hora.
+[922.00s -> 924.00s]  Para desarrollar.
+[924.00s -> 926.00s]  O el componente teórico.
+[926.00s -> 928.00s]  O el componente práctico.
+[928.00s -> 930.00s]  Pero tendríamos que ir pensando.
+[930.00s -> 932.00s]  Que en esa misma semana podamos hacer los dos.
+[932.00s -> 934.00s]  Entonces.
+[934.00s -> 936.00s]  Si los dos componentes.
+[936.00s -> 938.00s]  Entonces vayamos evaluando.
+[938.00s -> 940.00s]  Vayamos evaluando.
+[940.00s -> 942.00s]  Si estás pensando.
+[942.00s -> 944.00s]  En la semana de receso.
+[944.00s -> 946.00s]  Para Santa Marta te digo piénsalo.
+[946.00s -> 948.00s]  En Santa Marta las cosas no andan como que bien.
+[948.00s -> 950.00s]  A menos que te quiera ir para Cartagena.
+[950.00s -> 952.00s]  O.
+[952.00s -> 954.00s]  Para La Guadira.
+[954.00s -> 956.00s]  Para La Guadira también está un poco como complicado el tema.
+[956.00s -> 958.00s]  Entonces.
+[958.00s -> 960.00s]  En la próxima semana discutimos sobre eso.
+[960.00s -> 962.00s]  Pero lo tenemos que hacer el día lunes.
+[962.00s -> 964.00s]  Porque después el miércoles no lo vamos a ver.
+[964.00s -> 966.00s]  Entonces.
+[966.00s -> 968.00s]  Perdón.
+[970.00s -> 972.00s]  Depende como lo quieran mirar.
+[972.00s -> 974.00s]  Incluye la semana de receso.
+[974.00s -> 976.00s]  Pues si.
+[976.00s -> 978.00s]  Porque la semana de receso es de que.
+[978.00s -> 980.00s]  Del 5 al 10.
+[980.00s -> 982.00s]  Nosotros tendríamos que estar haciendo.
+[982.00s -> 984.00s]  Nuestros segundos para ser como.
+[984.00s -> 986.00s]  Como el 12.
+[986.00s -> 988.00s]  12 no.
+[988.00s -> 990.00s]  Como el 12.
+[990.00s -> 992.00s]  12 más 1.
+[992.00s -> 994.00s]  Que se yo.
+[994.00s -> 996.00s]  Bueno nos vemos entonces jóvenes.
+[996.00s -> 998.00s]  El próximo lunes.
+[998.00s -> 1000.00s]  Listo bro.
+[1000.00s -> 1002.00s]  Vale.
+[1002.00s -> 1004.00s]  25.
+[1004.00s -> 1006.00s]  25 que tienes todo tu.
+[1006.00s -> 1008.00s]  Del 20 al 24.
+[1008.00s -> 1010.00s]  Del 20 al 24.

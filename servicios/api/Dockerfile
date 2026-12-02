@@ -8,10 +8,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# transcripcion.py vive en servicios/comun y lo comparten la API y la cli.
+# transcripcion.py y grafo.py viven en servicios/comun y los comparten la API y la cli.
 # "comun" es un contexto adicional declarado en docker-compose.yml.
-COPY --from=comun transcripcion.py ./
-COPY main.py bd.py panel.py carga.py ./
+COPY --from=comun transcripcion.py grafo.py ./
+COPY main.py bd.py panel.py carga.py rutas_grafo.py ./
 
 RUN useradd --no-create-home --uid 10001 app \
  && mkdir -p /subidos && chown app /subidos

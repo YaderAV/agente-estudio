@@ -1,0 +1,637 @@
+[0.00s -> 9.00s]  El Group I te agrupa varias filas, y las dos no son lo que son, son los resultados, ¿ok?
+[9.00s -> 22.00s]  Un chival de ventanas puede agrupar filas, una sola fila, pero te puede dar resultados por grupo, ¿ok?
+[23.00s -> 32.00s]  Como así, por ejemplo, si yo quiero saber cuál es el precio de los productos, pero a su vez quiero saber, por gama,
+[32.00s -> 37.00s]  pero a su vez quiero saber cuál es el total de todos los precios de esa gama.
+[37.00s -> 46.00s]  La función del grupo I te muestra la fila, el producto, el precio del producto, pero a su vez te muestra, ¿qué?
+[46.00s -> 49.00s]  El total por gama, ¿ok?
+[49.00s -> 56.00s]  Es un agrupamiento que él hace por las filas, pero te lo muestra por cada qué, por cada fila.
+[56.00s -> 62.00s]  Esa es la función del grupo, y esa es la gran diferencia, que tú puedes agrupar por una fila o por varias filas.
+[62.00s -> 69.00s]  Y aquí en Group I puedes agrupar varias filas, pero el resultado solamente se muestra en una sola fila.
+[70.00s -> 76.00s]  Por ejemplo, vamos a hacer el siguiente ejercicio.
+[76.00s -> 84.00s]  Bueno, aquí está el grupo I, filtra por varias, y aquí te va mostrando por cada fila.
+[84.00s -> 86.00s]  ¿Cuál es la sintaxis?
+[86.00s -> 93.00s]  El nombre de la función, y lo que me indica que es una función de ventana es esto que dice aquí.
+[93.00s -> 95.00s]  Ahora, ¿ok?
+[95.00s -> 100.00s]  Esto es lo que me está indicando que es una función de ventana.
+[100.00s -> 107.00s]  Partition, tengas en cuenta como si fuera un Group I.
+[107.00s -> 110.00s]  Voy a agrupar por ese valor.
+[110.00s -> 113.00s]  Aquí, en vez de utilizar Group I, se utiliza ¿qué?
+[113.00s -> 114.00s]  Partition.
+[114.00s -> 119.00s]  Voy a agrupar por el valor o la columna que yo expliqué.
+[119.00s -> 120.00s]  ¿Ok?
+[120.00s -> 122.00s]  Es como un Group I dentro de esta ventana.
+[122.00s -> 126.00s]  Pero no se utiliza el Group I, sino la palabra ¿qué?
+[126.00s -> 127.00s]  Partition.
+[127.00s -> 134.00s]  Y dentro de ese Group I o ese partition, yo puedo ordenar la columna, por cualquier columna.
+[134.00s -> 146.00s]  Y estas son otras abstenciones para decirle que me sume la fila anterior, la fila después, o un conjunto de filas.
+[147.00s -> 150.00s]  Over define el conjunto de filas que voy a tomar.
+[150.00s -> 153.00s]  Partition divide el conjunto de resultados en grupos.
+[153.00s -> 156.00s]  Y Order Byte especifica el orden de las filas de cada grupo.
+[156.00s -> 158.00s]  Yo sé que el concepto es un poco...
+[158.00s -> 162.00s]  Pero cuando veamos los ejercicios van a entender un poquito mejor.
+[162.00s -> 167.00s]  Estas son todas las funciones que podemos utilizar como funciones de ventana.
+[167.00s -> 173.00s]  Miren que siempre es obligatorio que el Over.
+[173.00s -> 175.00s]  El Over siempre es obligatorio.
+[175.00s -> 177.00s]  El Partition puede ir.
+[177.00s -> 179.00s]  El Order puede ir.
+[179.00s -> 181.00s]  Y la cláusula del banco puede ir.
+[181.00s -> 186.00s]  Siempre, en todas, el Over es que es obligatorio.
+[186.00s -> 188.00s]  Cuando utilizo el Role Number, Run, Vencer.
+[188.00s -> 190.00s]  Y este, obligatorio es el Over.
+[190.00s -> 192.00s]  Y la obligatoria es que es el Over.
+[192.00s -> 195.00s]  Y así, sucesivamente.
+[195.00s -> 197.00s]  Entonces, ¿qué vamos a hacer?
+[197.00s -> 202.00s]  Para entenderlo, vamos a hacer este ejercicio.
+[202.00s -> 207.00s]  Ahora, maicicual o posgre, como ustedes quieran.
+[219.00s -> 222.00s]  ¿Para qué son útiles estas funciones de ventana?
+[222.00s -> 226.00s]  Para comparar, sacar estadísticas.
+[232.00s -> 233.00s]  Bien.
+[245.00s -> 249.00s]  Voy a consultar el nombre del producto.
+[257.00s -> 259.00s]  Dice nombre del producto.
+[259.00s -> 261.00s]  La gama.
+[263.00s -> 265.00s]  Y el precio de venta.
+[265.00s -> 266.00s]  ¿Listo?
+[291.00s -> 294.00s]  Simplemente tengo el nombre del producto.
+[294.00s -> 295.00s]  La gama.
+[295.00s -> 297.00s]  ¿Y el precio de qué?
+[297.00s -> 299.00s]  De venta al producto.
+[305.00s -> 309.00s]  Lo voy a ordenar por precio de venta.
+[310.00s -> 314.00s]  Ahí lo estoy ordenando por precio de venta de forma ascendente.
+[318.00s -> 320.00s]  Voy a ponerlo de forma descendente.
+[320.00s -> 322.00s]  Y ahí está.
+[322.00s -> 323.00s]  ¿Ok?
+[323.00s -> 325.00s]  Ordenado por forma descendente.
+[325.00s -> 327.00s]  ¿Está ahí o no hemos visto nada?
+[327.00s -> 329.00s]  Bien.
+[329.00s -> 331.00s]  Ahora, ¿qué vamos a hacer?
+[331.00s -> 334.00s]  Vamos a ordenar por precio de venta.
+[334.00s -> 336.00s]  Ordenado por forma descendente.
+[336.00s -> 338.00s]  ¿Está ahí o no hemos visto nada?
+[338.00s -> 339.00s]  Bien.
+[339.00s -> 346.00s]  Pero ahora sí yo les digo que me adicionen una columna aquí.
+[346.00s -> 354.00s]  Donde me muestre una secuencia del 1 hasta el final.
+[354.00s -> 358.00s]  En el orden, de acuerdo al orden del precio de venta.
+[358.00s -> 360.00s]  El mayor precio sería qué?
+[360.00s -> 365.00s]  El primero, el segundo, el segundo precio sería el segundo y así sucesivamente.
+[365.00s -> 367.00s]  ¿Cómo harían ustedes aquí?
+[367.00s -> 372.00s]  Con las funciones que hemos visto, eso no se puede utilizar.
+[372.00s -> 376.00s]  Entonces, hay unas funciones de grupo.
+[376.00s -> 379.00s]  Que son estas que vamos a ver aquí.
+[381.00s -> 384.00s]  Que dicen row number.
+[384.00s -> 386.00s]  ¿Row number qué es?
+[386.00s -> 391.00s]  Simplemente enumera el número de las filas.
+[391.00s -> 393.00s]  De acuerdo al orden que tú le das.
+[393.00s -> 398.00s]  Si tengo 100 filas, empieza la primera fila es la 1 y después la última viene siendo la qué?
+[398.00s -> 399.00s]  La 100.
+[399.00s -> 401.00s]  Es una numeración.
+[401.00s -> 402.00s]  ¿Ok?
+[404.00s -> 407.00s]  ¿Cómo utilizamos eso?
+[407.00s -> 409.00s]  Venimos acá a MySQL.
+[415.00s -> 420.00s]  Y aquí le digo row number.
+[423.00s -> 425.00s]  Le digo over.
+[425.00s -> 427.00s]  ¿Por qué utilizo over?
+[427.00s -> 430.00s]  Porque row number es una función de qué?
+[430.00s -> 432.00s]  De ventana.
+[432.00s -> 434.00s]  Simplemente le digo...
+[435.00s -> 437.00s]  A realizar eso...
+[437.00s -> 439.00s]  ¿Qué me está apareciendo?
+[439.00s -> 443.00s]  1, 2, 3, 4, 5, 6 y así sucesivamente.
+[443.00s -> 445.00s]  Ese es row number.
+[445.00s -> 446.00s]  ¿Ok?
+[454.00s -> 456.00s]  Le vamos a ponerlo aquí.
+[456.00s -> 458.00s]  Y le podemos poner un alias.
+[459.00s -> 461.00s]  Y ahí aparece el orden.
+[461.00s -> 463.00s]  Miren que la secuencia es...
+[467.00s -> 469.00s]  ¿Ok? Hay 276.
+[469.00s -> 471.00s]  ¿Preguntas hasta ahí?
+[471.00s -> 475.00s]  Row number simplemente es el número de las filas.
+[475.00s -> 476.00s]  ¿Ok?
+[476.00s -> 478.00s]  ¿Cómo utilizamos eso?
+[478.00s -> 481.00s]  Simplemente enumera el número de las filas.
+[481.00s -> 482.00s]  ¿Ok?
+[482.00s -> 484.00s]  Hay 276.
+[484.00s -> 486.00s]  ¿Preguntas hasta ahí?
+[486.00s -> 489.00s]  Row number simplemente me da...
+[489.00s -> 491.00s]  Consecutivo.
+[492.00s -> 493.00s]  Bien.
+[493.00s -> 498.00s]  Pero como yo tengo ya organizado mis filas.
+[502.00s -> 503.00s]  Ahora bien.
+[503.00s -> 505.00s]  Si yo les digo a ustedes...
+[508.00s -> 510.00s]  Yo necesito...
+[511.00s -> 514.00s]  Que me des el orden de los precios.
+[516.00s -> 518.00s]  Pero por cada categoría.
+[520.00s -> 522.00s]  Por cada categoría.
+[522.00s -> 524.00s]  ¿Qué sería?
+[524.00s -> 526.00s]  Ornamentales sería 1, 2, 3, 4.
+[526.00s -> 529.00s]  Y donde termine el último producto.
+[530.00s -> 532.00s]  Y empieza otra categoría.
+[532.00s -> 534.00s]  Empezaría con qué?
+[534.00s -> 536.00s]  Con una nueva numeración.
+[536.00s -> 537.00s]  ¿Sí?
+[537.00s -> 543.00s]  Entonces ahí es donde entra lo que se llama partition.
+[543.00s -> 545.00s]  ¿Partition qué es?
+[545.00s -> 549.00s]  Simplemente agrupar esto que yo tengo aquí.
+[549.00s -> 552.00s]  Por algo que yo le digo o por un campo.
+[552.00s -> 554.00s]  Entonces si yo le digo aquí...
+[554.00s -> 555.00s]  Over.
+[555.00s -> 557.00s]  Row number voy a utilizar.
+[557.00s -> 559.00s]  Y voy a decirle...
+[560.00s -> 562.00s]  Partition by...
+[562.00s -> 564.00s]  Por el campo Gamma.
+[568.00s -> 570.00s]  ¿Qué estoy indicándole ahí?
+[572.00s -> 575.00s]  Enuméreme de acuerdo al precio mayor.
+[576.00s -> 580.00s]  Pero esa numeración la va a volver a empezar.
+[582.00s -> 583.00s]  Dependiendo de qué.
+[583.00s -> 585.00s]  Si la Gamma qué, cambia.
+[585.00s -> 586.00s]  ¿Ok?
+[586.00s -> 588.00s]  ¿Sí está entendido?
+[588.00s -> 589.00s]  Entonces.
+[589.00s -> 591.00s]  Si yo ejecuto esto.
+[591.00s -> 592.00s]  Voy a ponerle aquí.
+[592.00s -> 593.00s]  Order by...
+[595.00s -> 597.00s]  Por el precio de venta.
+[599.00s -> 601.00s]  De formas descendentes.
+[602.00s -> 604.00s]  Vamos a ponerle aquí.
+[604.00s -> 606.00s]  Order by...
+[607.00s -> 609.00s]  Por el precio de venta.
+[612.00s -> 614.00s]  De formas descendentes.
+[624.00s -> 625.00s]  Ok.
+[627.00s -> 629.00s]  Entonces mire.
+[630.00s -> 631.00s]  Tengo.
+[631.00s -> 632.00s]  El producto.
+[632.00s -> 633.00s]  Ornamentales.
+[633.00s -> 634.00s]  Que es el mayor.
+[634.00s -> 636.00s]  Y tiene el orden qué.
+[636.00s -> 638.00s]  Y así sucesivamente.
+[638.00s -> 640.00s]  Cuando termina.
+[644.00s -> 645.00s]  Frutales.
+[645.00s -> 647.00s]  Bueno aquí porque está ordenado por este.
+[647.00s -> 650.00s]  Quitemos este orden de aquí del de abajo.
+[651.00s -> 653.00s]  Yo me hizo ordenar.
+[654.00s -> 656.00s]  Por los diferentes tipos de categorías.
+[656.00s -> 657.00s]  Compramos uno.
+[657.00s -> 658.00s]  De la categoría de este uno.
+[658.00s -> 659.00s]  De la categoría de este.
+[659.00s -> 660.00s]  Así como.
+[660.00s -> 661.00s]  Sí.
+[661.00s -> 662.00s]  Sí claro.
+[662.00s -> 663.00s]  Miren aromática.
+[663.00s -> 664.00s]  Está ordenado de uno.
+[664.00s -> 665.00s]  Ta ta ta ta.
+[665.00s -> 667.00s]  Y cuando cambian frutales.
+[667.00s -> 670.00s]  Son diez productos que hay en aromática.
+[670.00s -> 671.00s]  Y frutales.
+[671.00s -> 673.00s]  Empieza nuevamente la numeración.
+[673.00s -> 674.00s]  Uno, dos y tres.
+[674.00s -> 676.00s]  Esto qué lo hace.
+[676.00s -> 677.00s]  Ok.
+[677.00s -> 679.00s]  El particio.
+[679.00s -> 680.00s]  Ok.
+[680.00s -> 681.00s]  Me está numerando nuevamente.
+[681.00s -> 683.00s]  De acuerdo al precio.
+[684.00s -> 685.00s]  De acuerdo al precio.
+[686.00s -> 687.00s]  De venta.
+[687.00s -> 688.00s]  Nuevamente.
+[688.00s -> 690.00s]  Me hace la numeración.
+[690.00s -> 692.00s]  Porque si el precio era igual.
+[692.00s -> 693.00s]  Estaban en una categoría.
+[693.00s -> 694.00s]  Me tocarían varios.
+[694.00s -> 696.00s]  O sea no eran los mismos repetidos.
+[696.00s -> 698.00s]  Ahí viene una diferencia.
+[698.00s -> 700.00s]  Miren esto.
+[702.00s -> 704.00s]  Tengo el precio igual.
+[704.00s -> 705.00s]  Le da un nombre.
+[705.00s -> 707.00s]  Que es consecutivo.
+[708.00s -> 710.00s]  Dos, tres, cuatro y cinco.
+[710.00s -> 711.00s]  Ok.
+[711.00s -> 712.00s]  Pero.
+[713.00s -> 715.00s]  Hay algo que se llama actual.
+[716.00s -> 717.00s]  Rank.
+[718.00s -> 719.00s]  El rank.
+[719.00s -> 721.00s]  Es un ranking.
+[721.00s -> 723.00s]  Rank es un ranking.
+[723.00s -> 724.00s]  Si él encuentra.
+[725.00s -> 726.00s]  Dos precios.
+[726.00s -> 728.00s]  O en este caso tres precios iguales.
+[728.00s -> 729.00s]  A todos tres le coloca.
+[729.00s -> 731.00s]  Tres, tres y tres.
+[731.00s -> 733.00s]  Porque tienen el mismo precio.
+[733.00s -> 734.00s]  Ok.
+[736.00s -> 737.00s]  Y.
+[737.00s -> 738.00s]  Qué pasa con el otro.
+[740.00s -> 741.00s]  No hay cuatro.
+[741.00s -> 742.00s]  Ya no.
+[742.00s -> 743.00s]  Este.
+[743.00s -> 744.00s]  Tres, tres, tres.
+[744.00s -> 746.00s]  Y este vendría siendo cuál.
+[746.00s -> 747.00s]  Seis.
+[747.00s -> 748.00s]  Ok.
+[749.00s -> 751.00s]  Salta y hace huecos aquí.
+[751.00s -> 753.00s]  Pero hay otro que se llama.
+[753.00s -> 754.00s]  Dense rank.
+[755.00s -> 756.00s]  Que es lo mismo este.
+[756.00s -> 757.00s]  Que encuentra.
+[757.00s -> 758.00s]  Tres iguales piezas.
+[758.00s -> 760.00s]  Tres, tres, tres.
+[760.00s -> 761.00s]  Pero este ya sería qué.
+[761.00s -> 762.00s]  Iguales.
+[763.00s -> 764.00s]  Ok.
+[764.00s -> 766.00s]  La diferencia entre rank y dense rank.
+[766.00s -> 767.00s]  Es que.
+[767.00s -> 768.00s]  Rank.
+[768.00s -> 770.00s]  Cuando hay precios iguales.
+[770.00s -> 771.00s]  Hace salto.
+[771.00s -> 772.00s]  Pero el dense rank.
+[772.00s -> 773.00s]  Cuando hay precios iguales.
+[773.00s -> 774.00s]  Viene otro.
+[774.00s -> 775.00s]  No hace salto.
+[775.00s -> 776.00s]  Sigue con.
+[776.00s -> 777.00s]  La enumeración.
+[778.00s -> 779.00s]  Cómo hacemos eso.
+[779.00s -> 780.00s]  Dígame.
+[781.00s -> 782.00s]  Una pregunta rápida.
+[782.00s -> 783.00s]  Se puede hacer partición.
+[783.00s -> 785.00s]  En base a más de una columna.
+[786.00s -> 787.00s]  Si.
+[787.00s -> 788.00s]  Por ejemplo.
+[788.00s -> 789.00s]  Nombre y gama.
+[789.00s -> 790.00s]  Si colocó.
+[790.00s -> 791.00s]  Por ejemplo.
+[791.00s -> 792.00s]  Nombre y gama.
+[792.00s -> 793.00s]  Se puede eliminar.
+[793.00s -> 794.00s]  Si pero.
+[794.00s -> 795.00s]  Ojo.
+[795.00s -> 796.00s]  Para qué voy a hacer.
+[796.00s -> 797.00s]  Partición en.
+[797.00s -> 798.00s]  Nombre.
+[798.00s -> 799.00s]  Si el nombre es único.
+[799.00s -> 800.00s]  No pero.
+[800.00s -> 801.00s]  Por ejemplo.
+[801.00s -> 802.00s]  Si.
+[802.00s -> 803.00s]  Si le.
+[803.00s -> 804.00s]  Salto.
+[804.00s -> 805.00s]  Es diferente.
+[807.00s -> 808.00s]  Es que esto.
+[810.00s -> 811.00s]  Si mostramos los códigos.
+[811.00s -> 812.00s]  Son códigos diferentes.
+[814.00s -> 815.00s]  Pero puedes hacer partición aquí.
+[815.00s -> 816.00s]  Y se los te hace.
+[816.00s -> 817.00s]  Entonces.
+[817.00s -> 818.00s]  Qué te va a hacer.
+[818.00s -> 819.00s]  Si hago particiones por dos.
+[819.00s -> 820.00s]  Te va a hacer.
+[821.00s -> 822.00s]  La partición por ser eso.
+[822.00s -> 823.00s]  Y la partición por qué.
+[823.00s -> 824.00s]  Entonces tu valor.
+[824.00s -> 825.00s]  Va a enumerar.
+[825.00s -> 826.00s]  Uno.
+[826.00s -> 827.00s]  Uno y dos.
+[827.00s -> 828.00s]  Y se acaba con.
+[828.00s -> 829.00s]  El siguiente.
+[829.00s -> 830.00s]  Uno y dos.
+[830.00s -> 839.76s]  entonces voy a hacer un ranking
+[840.16s -> 846.56s]  esto que está aquí abajo y en vez de utilizar un nombre utilizo que
+[854.92s -> 858.64s]  y esto lo ponemos como ranking
+[860.20s -> 862.20s]  y ya
+[863.20s -> 865.20s]  esto lo pongo de aquí
+[875.20s -> 877.68s]  ok
+[882.96s -> 889.04s]  copien lo mismo y simplemente lo que van a cambiar es que en vez de rongnombres va a ser ranking
+[889.04s -> 899.04s]  Y nada más si te da un nombre, también se puede hacer una denominación por alfabeticamente.
+[901.04s -> 903.04s]  Es que no te hacen la numeración por...
+[904.04s -> 905.04s]  Ah, a veces.
+[906.04s -> 907.04s]  Yo hablaba de...
+[909.04s -> 911.04s]  La prioridad está según el precio.
+[912.04s -> 915.04s]  Pero yo podría hacer una prioridad, no sé, porque el nombre sea...
+[915.04s -> 917.04s]  Sí, por el nombre del producto.
+[917.04s -> 921.04s]  No, aquí siempre en la universidad, siempre han estado todos los clientes por orden de alfabeto.
+[921.04s -> 923.04s]  ¿Aquí siempre le dicen ordenar o portar?
+[923.04s -> 925.04s]  Por el nombre del producto.
+[925.04s -> 928.04s]  Ya no va a ser por precio, sino por nombre del producto.
+[929.04s -> 930.04s]  Miren, ¿qué pasó?
+[934.04s -> 935.04s]  ¿Que salen qué?
+[939.04s -> 941.04s]  Le quitaste el nombre del producto.
+[942.04s -> 943.04s]  El de producto.
+[946.04s -> 947.04s]  ¿Cuál te parece eso?
+[948.04s -> 949.04s]  Bajo...
+[967.04s -> 969.04s]  Aquí está, automática.
+[970.04s -> 971.04s]  Y aquí empieza a apuntar.
+[977.04s -> 978.04s]  Ya, eso lo voy a explicar ahora.
+[979.04s -> 980.04s]  ¿Está bien?
+[981.04s -> 982.04s]  Jóvenes, miren.
+[983.04s -> 984.04s]  Aquí le puse Frank.
+[985.04s -> 986.04s]  ¿Ok?
+[987.04s -> 991.04s]  Él cuando está en aromática, miren que a todos les colocó Ken.
+[994.04s -> 995.04s]  A todos les colocó uno.
+[995.04s -> 996.04s]  ¿Por qué?
+[996.04s -> 997.04s]  Porque a todos les colocó uno.
+[997.04s -> 998.04s]  ¿Por qué?
+[998.04s -> 999.04s]  Porque a todos les colocó uno.
+[999.04s -> 1000.04s]  ¿Por qué?
+[1000.04s -> 1001.04s]  Porque a todos les colocó uno.
+[1001.04s -> 1002.04s]  ¿Por qué?
+[1002.04s -> 1003.04s]  Porque a todos les colocó uno.
+[1003.04s -> 1004.04s]  ¿Por qué?
+[1005.04s -> 1006.04s]  A todos les colocó uno.
+[1006.04s -> 1008.04s]  ¿Por qué les coloca uno?
+[1009.04s -> 1010.04s]  Porque tienen el mismo precio.
+[1011.04s -> 1012.04s]  ¿Ok?
+[1012.04s -> 1013.04s]  Tienen el mismo precio.
+[1013.04s -> 1014.04s]  Aquí está, tienen el mismo precio.
+[1015.04s -> 1017.04s]  Cuando él salta a la otra...
+[1020.04s -> 1021.04s]  Aquí está.
+[1022.04s -> 1023.04s]  Aquí empieza la numeración.
+[1024.04s -> 1027.04s]  Uno, dos, y miren lo que estábamos viendo.
+[1030.04s -> 1031.04s]  ¿Ok?
+[1031.04s -> 1033.04s]  Estos tres tienen el mismo precio.
+[1034.04s -> 1037.04s]  Con el ron nombre le colocan tres, cuatro y cinco consecutivos.
+[1037.04s -> 1040.04s]  Con el rank, como es un ranking que estoy haciendo de precios,
+[1040.04s -> 1042.04s]  como tienen el mismo precio, ¿les coloca qué?
+[1043.04s -> 1044.04s]  Que todos están al mismo nivel.
+[1044.04s -> 1045.04s]  Tres, tres, tres.
+[1045.04s -> 1046.04s]  ¿Listo?
+[1048.04s -> 1049.04s]  Si yo me voy acá,
+[1050.04s -> 1052.04s]  el próximo va a ser cuál?
+[1053.04s -> 1054.04s]  El seis.
+[1054.04s -> 1055.04s]  El seis.
+[1055.04s -> 1056.04s]  Pero va saltando.
+[1056.04s -> 1057.04s]  ¿Por qué va saltando?
+[1058.04s -> 1059.04s]  ¿Cómo sí va a saltar?
+[1059.04s -> 1060.04s]  Porque no pasa el seis.
+[1060.04s -> 1061.04s]  Ah, porque el dos.
+[1061.04s -> 1062.04s]  El dos.
+[1062.04s -> 1064.04s]  Tres, cuatro, cinco y seis.
+[1065.04s -> 1066.04s]  Lo que les dije.
+[1066.04s -> 1067.04s]  El rank
+[1068.04s -> 1071.04s]  coloca consecutivos los que son iguales,
+[1071.04s -> 1073.04s]  le coloca el mismo número y hace el salto,
+[1073.04s -> 1076.04s]  pero no al próximo que sigue, tres o cuatro,
+[1076.04s -> 1078.04s]  sino dependiendo del orden que vaya.
+[1078.04s -> 1081.04s]  Uno, dos, tres, cuatro y cinco.
+[1081.04s -> 1082.04s]  ¿El cual sería este?
+[1082.04s -> 1083.04s]  El seis.
+[1083.04s -> 1084.04s]  Ese es el rank.
+[1084.04s -> 1086.04s]  Ahora, de ese rank,
+[1086.04s -> 1088.04s]  que es lo que vamos a ver, ¿qué hace?
+[1088.04s -> 1090.04s]  Tres, tres, tres y el próximo sería cuál?
+[1090.04s -> 1091.04s]  Cuatro.
+[1091.04s -> 1092.04s]  Esa es la diferencia.
+[1092.04s -> 1093.04s]  ¿Ok?
+[1093.04s -> 1096.04s]  El de ese rank, simplemente colocamos coma aquí,
+[1098.04s -> 1100.04s]  colocamos lo mismo
+[1105.04s -> 1106.04s]  y ponemos aquí
+[1108.04s -> 1109.04s]  el de ese rank.
+[1111.04s -> 1113.04s]  Y este vamos a ponerle aquí, den.
+[1115.04s -> 1116.04s]  Lo ejecuto,
+[1116.04s -> 1117.04s]  lo ejecuto,
+[1119.04s -> 1122.04s]  me voy otra vez aquí donde está frutales.
+[1130.04s -> 1131.04s]  ¿Sí lo ven?
+[1131.04s -> 1132.04s]  Tres, tres, seis.
+[1132.04s -> 1134.04s]  Tres, tres, tres, cuatro.
+[1147.04s -> 1149.04s]  Cambia, cambia de campo.
+[1151.04s -> 1152.04s]  ¿Ok?
+[1160.04s -> 1161.04s]  Pregúntale.
+[1164.04s -> 1165.04s]  Si yo quisiera,
+[1166.04s -> 1167.04s]  si yo quisiera,
+[1168.04s -> 1169.04s]  si yo quisiera,
+[1170.04s -> 1171.04s]  si yo quisiera,
+[1172.04s -> 1173.04s]  si yo quisiera,
+[1174.04s -> 1175.04s]  si yo quisiera,
+[1176.04s -> 1177.04s]  solamente ver
+[1179.04s -> 1180.04s]  los tres primeros
+[1181.04s -> 1182.04s]  artículos
+[1183.04s -> 1184.04s]  con mayor precio
+[1185.04s -> 1186.04s]  por gama,
+[1187.04s -> 1188.04s]  ¿cómo harían ustedes?
+[1191.04s -> 1192.04s]  Los tres primeros
+[1193.04s -> 1195.04s]  artículos con el precio mayor
+[1196.04s -> 1197.04s]  por cada gama,
+[1198.04s -> 1199.04s]  ¿qué harían?
+[1199.04s -> 1201.04s]  Sin utilizar funciones de grupos.
+[1201.04s -> 1203.04s]  Sin utilizar funciones de grupos.
+[1203.04s -> 1204.04s]  Funciones de ventana.
+[1207.04s -> 1208.04s]  Esto es función de ventana.
+[1209.04s -> 1210.04s]  ¿Cómo harían ustedes?
+[1219.04s -> 1221.04s]  Sí, pero limit ¿qué te hace?
+[1222.04s -> 1224.04s]  Sí, pero tú lo ordenas, ¿por qué?
+[1224.04s -> 1225.04s]  Por el precio.
+[1225.04s -> 1226.04s]  Ajá.
+[1226.04s -> 1227.04s]  Y si le dices limit tres,
+[1228.04s -> 1230.04s]  te muestran los tres primeros registros.
+[1231.04s -> 1233.04s]  Pero yo te quiero los tres primeros registros
+[1233.04s -> 1234.04s]  por cada gama.
+[1234.04s -> 1236.04s]  O sea, si la gama frutada me aparezca los tres primeros.
+[1237.04s -> 1239.04s]  La gama, la otra gama aparezca los tres así.
+[1242.04s -> 1243.04s]  No, sin utilizar ranking.
+[1244.04s -> 1245.04s]  Ah, pero no.
+[1253.04s -> 1254.04s]  ¿Cómo harían?
+[1258.04s -> 1259.04s]  ¿Qué harían?
+[1260.04s -> 1263.04s]  Por gama y te ordenaría por el precio de la gama.
+[1265.04s -> 1266.04s]  Ajá, pero ¿y cuánto limitas?
+[1267.04s -> 1268.04s]  Si yo solamente quiero ver tres.
+[1269.04s -> 1270.04s]  Si tú haces group by por gama.
+[1273.04s -> 1275.04s]  Si haces group by por gama, vas a sumar.
+[1279.04s -> 1281.04s]  Y yo quiero que me muestres el nombre del artículo,
+[1281.04s -> 1282.04s]  la gama y el precio.
+[1283.04s -> 1284.04s]  Pero los tres primeros de cada gama.
+[1284.04s -> 1289.04s]  Rafa, un order by entre el precio y la gama del producto.
+[1293.04s -> 1295.04s]  Rafa, un order by con...
+[1297.04s -> 1299.04s]  En una subconsulta o en un web,
+[1299.04s -> 1302.04s]  y en esa subconsulta tengo la función de arreglación com.
+[1303.04s -> 1306.04s]  Entonces lo que yo hago es sacar el producto
+[1306.04s -> 1308.04s]  y saco la gama donde el precio de venta
+[1308.04s -> 1311.04s]  sea mayor al precio de venta de mi consulta principal
+[1312.04s -> 1314.04s]  y que ese web sea menor a tres.
+[1314.04s -> 1317.04s]  Y los ordeno por gama y precio de venta.
+[1320.04s -> 1321.04s]  Sí, podría ser.
+[1322.04s -> 1324.04s]  Pero mira todo lo que él me dijo.
+[1326.04s -> 1328.04s]  De poderse hacer, se puede hacer.
+[1328.04s -> 1329.04s]  Pero mira todo lo que dijo.
+[1330.04s -> 1333.04s]  Entonces, hay funcionalidades que te la pueden prestar él.
+[1334.04s -> 1336.04s]  ¿Cómo podría yo hacer esto
+[1336.04s -> 1339.04s]  para que solamente me muestre los tres primeros registros
+[1340.04s -> 1344.04s]  según el precio por cada gama?
+[1346.04s -> 1347.04s]  Entonces aquí hay algo.
+[1349.04s -> 1351.04s]  Si ustedes tratan de hacer un web,
+[1353.04s -> 1355.04s]  un web, aquí dice orden,
+[1357.04s -> 1360.04s]  orden, menor o igual a tres.
+[1362.04s -> 1364.04s]  ¿Qué restricciones tiene esto?
+[1365.04s -> 1366.04s]  Que yo no puedo utilizar
+[1367.04s -> 1371.04s]  en un web directamente una función de qué?
+[1372.04s -> 1373.04s]  De ventana.
+[1375.04s -> 1376.04s]  No puedo utilizarlo.
+[1376.04s -> 1380.04s]  Si yo le digo ahí web, orden, menor a tres,
+[1380.04s -> 1381.04s]  ¿qué me va a salir?
+[1382.04s -> 1383.04s]  Me sale un error.
+[1386.04s -> 1390.04s]  Entonces, si yo quiero hacer un web con funciones de ventana,
+[1390.04s -> 1393.04s]  me toca hacer algo o utilizar algo que se llama qué?
+[1394.04s -> 1395.04s]  Se utiliza qué?
+[1397.04s -> 1398.04s]  ¿Se acuerdan?
+[1398.04s -> 1400.04s]  Entonces aquí simplemente le digo yo,
+[1403.04s -> 1404.04s]  width,
+[1408.04s -> 1410.04s]  vamos a llamarlo aquí,
+[1412.04s -> 1413.04s]  mayor,
+[1415.04s -> 1416.04s]  as,
+[1418.04s -> 1419.04s]  aquí le digo,
+[1420.04s -> 1422.04s]  le digo row number,
+[1423.04s -> 1425.04s]  voy a poner esto en comentario,
+[1433.04s -> 1434.04s]  de la tabla de productos.
+[1436.04s -> 1437.04s]  Esto que me está haciendo aquí,
+[1438.04s -> 1440.04s]  me está seleccionando
+[1441.04s -> 1444.04s]  los precios más altos de qué?
+[1445.04s -> 1448.04s]  Los tres primeros de cada artículo con row number.
+[1448.04s -> 1450.04s]  Entonces, esto está en un width
+[1450.04s -> 1452.04s]  y simplemente lo que le digo es,
+[1453.04s -> 1454.04s]  seleccióneme,
+[1455.04s -> 1456.04s]  nombre, gama,
+[1458.04s -> 1459.04s]  el alias que le di,
+[1460.04s -> 1461.04s]  orden,
+[1462.04s -> 1463.04s]  y aquí se le digo,
+[1463.04s -> 1464.04s]  row,
+[1465.04s -> 1466.04s]  ¿de la tabla qué?
+[1466.04s -> 1467.04s]  Mayor,
+[1467.04s -> 1468.04s]  y le digo,
+[1468.04s -> 1469.04s]  web,
+[1469.04s -> 1470.04s]  orden,
+[1472.04s -> 1474.04s]  menor o igual a qué?
+[1475.04s -> 1477.04s]  Menor o igual a qué?
+[1479.04s -> 1481.04s]  Si yo ejecuto esto,
+[1493.04s -> 1494.04s]  a mí me parece,
+[1496.04s -> 1497.04s]  aromáticas,
+[1498.04s -> 1501.04s]  me aparecen los tres primeros registros con el precio mayor,
+[1501.04s -> 1502.04s]  brutales,
+[1502.04s -> 1504.04s]  los tres primeros registros con qué?
+[1504.04s -> 1506.04s]  Con su precio mayor.
+[1507.04s -> 1508.04s]  Y así sucesivamente.
+[1513.04s -> 1514.04s]  ¿Ok?
+[1533.04s -> 1535.04s]  ¿Cómo harían ustedes el siguiente ejercicio?
+[1554.04s -> 1555.04s]  Quiero sacar
+[1557.04s -> 1558.04s]  los tres
+[1559.04s -> 1560.04s]  mejores clientes
+[1560.04s -> 1561.04s]  por su edad.
+[1562.04s -> 1563.04s]  ¿Mejores?
+[1563.04s -> 1566.04s]  Sí, mejores en el sentido que hayan pagado más.
+[1570.04s -> 1571.04s]  Ojo,
+[1571.04s -> 1573.04s]  los tres mejores clientes por su edad.
+[1574.04s -> 1575.04s]  ¿Mejor qué significa?
+[1575.04s -> 1577.04s]  Que esos clientes hayan pagado más,
+[1577.04s -> 1579.04s]  los que hayan pagado más.
+[1591.04s -> 1592.04s]  ¿Cómo funciona?
+[1592.04s -> 1593.04s]  Claro.
+[1620.04s -> 1621.04s]  El día de mañana
+[1623.04s -> 1624.04s]  les voy a colocar
+[1626.04s -> 1628.04s]  el enunciado del IMLS-D
+[1629.04s -> 1631.04s]  y les voy a colocar
+[1633.04s -> 1634.04s]  unos ejercicios
+[1637.04s -> 1638.04s]  de puro SQL
+[1638.04s -> 1639.04s]  incluyendo
+[1639.04s -> 1641.04s]  funciones de ventana,
+[1641.04s -> 1643.04s]  incluyendo subconsultas,
+[1643.04s -> 1644.04s]  incluyendo
+[1644.04s -> 1645.04s]  execs,
+[1645.04s -> 1646.04s]  execs,
+[1647.04s -> 1648.04s]  todo eso.
+[1651.04s -> 1653.04s]  Eso para el que lo quiera hacer.
+[1654.04s -> 1655.04s]  ¿Ok?
+[1655.04s -> 1656.04s]  Va como bono.
+[1657.04s -> 1658.04s]  ¿Listo?
+[1658.04s -> 1660.04s]  Lo voy a poner del viernes
+[1660.04s -> 1662.04s]  hasta el otro jueves.
+[1663.04s -> 1664.04s]  ¿Listo?
+[1665.04s -> 1667.04s]  Eso nos va a servir como bono
+[1667.04s -> 1668.04s]  y como qué?
+[1668.04s -> 1669.04s]  Estudio.
+[1669.04s -> 1670.04s]  Como estudio.
+[1670.04s -> 1671.04s]  ¿Quién lo hace?
+[1671.04s -> 1673.04s]  El que más pagaron por su edad.
+[1701.04s -> 1703.04s]  El tercer parcial lo pueden hacer en masivo,
+[1703.04s -> 1704.04s]  a enfoque,
+[1704.04s -> 1705.04s]  donde ustedes quieran.
+[1720.04s -> 1721.04s]  ¿Y lo hace?
+[1721.04s -> 1722.04s]  ¿Cómo?
+[1722.04s -> 1723.04s]  Al salón.
+[1731.04s -> 1732.04s]  El único que he visto yo
+[1732.04s -> 1734.04s]  que saca un uno parcial
+[1734.04s -> 1736.04s]  y lo lleva hasta la punta de bola.
+[1737.04s -> 1738.04s]  ¿Cómo va a hacer eso?
+[1761.04s -> 1762.04s]  ¿Va?
+[1763.04s -> 1764.04s]  ¿Va ahí?
+[1765.04s -> 1766.04s]  ¿Acá?
+[1790.04s -> 1792.04s]  Sí.
+[1820.04s -> 1821.04s]  Gracias.
+[1940.04s -> 1941.04s]  ¿Estás listo?
+[1941.04s -> 1942.04s]  ¿Estás listo?
+[1942.04s -> 1943.04s]  Sí.
+[1943.04s -> 1944.04s]  Traemos el portátil.
+[1956.04s -> 1958.04s]  ¿Qué harían ahí?
+[1960.04s -> 1963.04s]  Como saben, les voy a mostrar los primeros tres.
+[1964.04s -> 1966.04s]  No puedo utilizar un web.
+[1967.04s -> 1970.04s]  No puedo utilizar una función de ventana en un web.
+[1970.04s -> 1972.04s]  Me toca hacer un qué.
+[1972.04s -> 1977.04s]  Un wit o una subconsulta o un seller en un front.
+[1977.04s -> 1978.04s]  Como ustedes quieran.
+[1978.04s -> 1979.04s]  ¿Ok?
+[1979.04s -> 1982.04s]  Wit o el seller que yo hago en el wit lo hago en el front.
+[1984.04s -> 1987.04s]  Entonces, ¿qué va a estar en el wit?
+[1988.04s -> 1992.04s]  Si estoy necesitando los pagos de los clientes.
+[1992.04s -> 1994.04s]  Y los pagos de los clientes los tengo ahí.
+[1994.04s -> 2000.04s]  El nombre del cliente, la su idad en la tabla cliente y el pago están en qué tabla?
+[2000.04s -> 2001.04s]  En pago.
+[2001.04s -> 2003.04s]  Entonces tengo que hacer un join.
+[2003.04s -> 2004.04s]  Entre los dos.
+[2004.04s -> 2005.04s]  Entre cliente y qué?
+[2005.04s -> 2006.04s]  Y pago.
+[2008.04s -> 2014.04s]  Selecciono el código del cliente, el nombre del cliente, su idad, sumo el total pagado.
+[2014.04s -> 2017.04s]  Y aquí hago la función del web.
+[2017.04s -> 2018.04s]  RobNumber.
+[2018.04s -> 2019.04s]  RobNumber.
+[2023.04s -> 2025.04s]  Y particiono por qué.
+[2025.04s -> 2027.04s]  ¿Por qué particiono?
+[2027.04s -> 2028.04s]  Por su idad.
+[2028.04s -> 2030.04s]  ¿Por qué particiono por su idad?
+[2032.04s -> 2034.04s]  Porque te pedí los mejores clientes.
+[2034.04s -> 2035.04s]  ¿Por qué?
+[2035.04s -> 2036.04s]  Por su idad.
+[2047.04s -> 2048.04s]  ¿Por qué?
+[2077.04s -> 2078.04s]  ¿Por qué?
+[2107.04s -> 2108.04s]  Ahí está la llave.
+[2168.04s -> 2169.04s]  Claro.
+[2191.04s -> 2192.04s]  La ciudad de.
+[2195.04s -> 2196.04s]  Santa Cruz.
+[2197.04s -> 2212.58s]  En la ciudad, o en la brada, hay dos clientes, este con 7,863 y este con 4,003, ¿por qué
+[2212.58s -> 2213.58s]  aparecen dos?
+[2213.58s -> 2214.58s]  Porque solamente hay dos clientas.
+[2214.58s -> 2215.58s]  ¿Ok?
+[2215.58s -> 2222.58s]  Aquí en Madrid, viene que aparecen los tres clientes, en Miami, aparecen tres clientes.
+[2222.58s -> 2223.58s]  ¿Ok?
+[2223.58s -> 2224.58s]  Pregunta.
+[2224.58s -> 2236.06s]  ¿Qué le modificaría yo a Secweli, a esa consulta, para que en otra columna aquí me
+[2236.06s -> 2245.46s]  aparezca el valor total pagado por los clientes, pero de la ciudad?
+[2245.46s -> 2257.46s]  Por decir antes, aquí, este, este y este, me voy a aparecer aquí en una sola columna.
+[2257.46s -> 2259.46s]  ¿Qué haría?
+[2259.46s -> 2263.46s]  ¿El total por ciudades?
+[2263.46s -> 2272.46s]  El total por ciudades, o sea, el total pagado por los clientes, pero por ciudad.
+[2272.46s -> 2274.46s]  ¿Qué haría?
+[2275.46s -> 2279.46s]  ¿Por todos los clientes?
+[2279.46s -> 2283.46s]  Por todos los clientes, pero de esa ciudad.
+[2455.46s -> 2464.46s]  Bien, en la presentación, tenemos aquí un ejemplo de Zoom, un ejemplo de Code, tenemos
+[2464.46s -> 2472.46s]  lo que vimos, RAM, ROM, Dense RAM, hay otro ejemplo de LAM, IDEA, y este ejemplo que acabamos
+[2472.46s -> 2474.46s]  de hacer con Google.
+[2474.46s -> 2482.46s]  Este tiene WIT, tiene CASE, y tiene funciones de ventana.
+[2484.46s -> 2494.46s]  Esto es lo que les decía, filtrar ventana en web.
+[2494.46s -> 2501.46s]  Cuando queremos hacer un web con una función de ventana, tenemos que utilizar una qué?
+[2501.46s -> 2503.46s]  Una subconsulta.
+[2503.46s -> 2518.46s]  Bueno, jóvenes, queda pendiente, eso es lo que les dije ahora.
+[2519.46s -> 2528.46s]  Mañana les coloco el imágenes y los ejercicios.
+[2528.46s -> 2538.46s]  ¿Tú también vas a ser parcial?
+[2538.46s -> 2548.46s]  ¿Tú también vas a ser parcial?
+[2548.46s -> 2560.46s]  Jóvenes, tercer parcial de 2015.
+[2560.46s -> 2562.46s]  Está bien, dos semanas.
+[2563.46s -> 2564.46s]  Dos semanas.
+[2564.46s -> 2571.46s]  ¿Y el imágenes de hoy en qué?
+[2571.46s -> 2574.46s]  ¿En qué día?
+[2574.46s -> 2577.46s]  Sería el 5 de noviembre.
+[2577.46s -> 2581.46s]  Bueno, una semana después del parcial.
+[2581.46s -> 2588.46s]  En la segunda semana de noviembre.
+[2588.46s -> 2594.46s]  5 de noviembre, parcial de bases de datos.
+[2594.46s -> 2602.46s]  Y 12 de noviembre, proyecto IMAD-D.
+[2602.46s -> 2606.46s]  El parcial de teorías de las fuentes de datos.

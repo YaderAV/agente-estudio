@@ -1,0 +1,578 @@
+[0.00s -> 11.00s]  Hay dos maneras de probar un código que es perfecto, vamos a mirar por definición y luego lo sacamos, ¿verdad?
+[11.00s -> 12.00s]  Sí, sí.
+[12.00s -> 15.00s]  Entonces, normalmente tenemos un código perfecto.
+[15.00s -> 19.00s]  Si usted hace un código, ¿qué dice él? ¿qué significa?
+[19.00s -> 23.00s]  El número de vínculo del agua.
+[23.00s -> 30.00s]  Ya, no necesita no ver el cabello chiquito o nada, si deseamos que sea el cabello chiquito o nada, estamos tomando un percumo, un primo.
+[30.00s -> 34.00s]  Queremos que el C está estrecho, se siente un cero porque está donde está.
+[36.00s -> 37.00s]  ¿Quién es el cero?
+[37.00s -> 38.00s]  No lo recuerdo.
+[38.00s -> 41.00s]  No lo recuerdo el cero, el 012.
+[41.00s -> 47.00s]  Se calma el espacio grande, que lo puede creer como la unión.
+[48.00s -> 52.00s]  O a lo saco de la nada.
+[52.00s -> 55.00s]  Sí, mira, mira, mira, mira.
+[59.00s -> 61.00s]  Quiero saco de la nada.
+[61.00s -> 64.00s]  Esta solo va a haber una larga de adentro.
+[77.00s -> 81.00s]  Aquí también hay una gran mejora de la vegetación, se ve mucho mejor.
+[81.00s -> 85.00s]  Sí, en un género de cinco años casi nada de generación de animales.
+[85.00s -> 86.00s]  ¿Y esa baña?
+[86.00s -> 89.00s]  No, todo vacío.
+[95.00s -> 98.00s]  Es que no hay nada para apretar.
+[98.00s -> 101.00s]  No hay nada para apretar.
+[101.00s -> 104.00s]  No hay nada para apretar.
+[104.00s -> 107.00s]  No hay nada para apretar.
+[108.00s -> 110.00s]  Tenemos este código.
+[110.00s -> 112.00s]  ¿Quién es el código? ¿Dónde está?
+[112.00s -> 114.00s]  ¿En qué espacio?
+[114.00s -> 116.00s]  En el rededor.
+[116.00s -> 117.00s]  ¿E?
+[117.00s -> 119.00s]  R.
+[119.00s -> 120.00s]  ¿E?
+[120.00s -> 121.00s]  R.
+[121.00s -> 122.00s]  ¿E?
+[122.00s -> 124.00s]  R.
+[124.00s -> 126.00s]  Mi papá está en el 3B.
+[126.00s -> 129.00s]  En el cuerpo binario que es un 2 a la 3.
+[129.00s -> 130.00s]  Bien.
+[130.00s -> 134.00s]  Cuando se parezca un cuerpo, parezca un código, sea perfecto.
+[134.00s -> 136.00s]  Debemos buscar un te.
+[136.00s -> 139.00s]  En este caso nos vamos a buscar un te.
+[139.00s -> 142.00s]  Que pregunte como un roceño, o como un maluco, etc.
+[142.00s -> 148.00s]  Tal que yo pueda tomar una cola.
+[148.00s -> 152.00s]  11 en cada palabra, que no es solo una palabra.
+[152.00s -> 154.00s]  Y las una.
+[154.00s -> 159.00s]  Y eso me debe, ¿qué me da la reunión?
+[159.00s -> 162.00s]  Todo el espacio grande.
+[162.00s -> 164.00s]  ¿Dónde está este código?
+[164.00s -> 166.00s]  En el rededor a la 3.
+[166.00s -> 169.00s]  Si yo uso esas dos palabras, tiene que abrir todo el espacio.
+[169.00s -> 174.00s]  Pero también debe ocurrir que estas palabras tienen que ser indultas.
+[174.00s -> 178.00s]  Es decir, no puede haber elementos en reproducción.
+[178.00s -> 181.00s]  Por lo tanto, esta sesión debe ser fácil.
+[182.00s -> 185.00s]  Debe ocurrir que esta dos palabras sean indultas.
+[185.00s -> 187.00s]  Entonces nosotros nos vamos a preguntar.
+[187.00s -> 189.00s]  ¿Qué existe un te natural?
+[189.00s -> 191.00s]  Debe ser rostado.
+[191.00s -> 196.00s]  Y no tal que esta podrá que esté dentro de esta palabra.
+[196.00s -> 198.00s]  Y la palabra que esté dentro de esta palabra.
+[198.00s -> 199.00s]  Y radio T.
+[199.00s -> 201.00s]  Este así va a ser igual para los dos.
+[201.00s -> 203.00s]  No se lo es.
+[203.00s -> 204.00s]  Debe ocurrir.
+[204.00s -> 206.00s]  Esto y esto.
+[206.00s -> 209.00s]  Entonces vamos a ir probando.
+[210.00s -> 211.00s]  Si se cumplió.
+[211.00s -> 213.00s]  ¿Será que si es un T,
+[213.00s -> 216.00s]  ¿será que el tomar esta bola me va a dar la unión?
+[216.00s -> 217.00s]  Todo el espacio.
+[217.00s -> 218.00s]  ¿Y si la intervención fue así?
+[218.00s -> 220.00s]  Pues el problema es un T.
+[220.00s -> 224.00s]  ¿Cuál es el tema para que el niño toque un T más?
+[224.00s -> 225.00s]  Cero.
+[225.00s -> 226.00s]  ¿Cierto?
+[226.00s -> 227.00s]  Cero.
+[227.00s -> 230.00s]  Las bolas que tienen radio cero.
+[230.00s -> 231.00s]  ¿Cierto?
+[231.00s -> 233.00s]  ¿Cuál es su único elemento?
+[233.00s -> 234.00s]  El T.
+[234.00s -> 235.00s]  El T.
+[235.00s -> 236.00s]  Cierto.
+[236.00s -> 240.00s]  Es decir, si yo coloco aquí la bola
+[240.00s -> 243.00s]  Concentro en cero, cero, cero.
+[243.00s -> 246.00s]  Mi radio cero ¿qué me da?
+[246.00s -> 248.00s]  Solo el centro.
+[248.00s -> 250.00s]  Entonces el T es para cualquier cosa.
+[250.00s -> 253.00s]  Y si yo toco esta también me va a dar la unión.
+[253.00s -> 256.00s]  ¿Me sirve el radio cero?
+[256.00s -> 257.00s]  No.
+[257.00s -> 258.00s]  No.
+[258.00s -> 259.00s]  Porque ¿qué me da la unión?
+[259.00s -> 260.00s]  Me da el código.
+[260.00s -> 261.00s]  Porque no necesito el código.
+[261.00s -> 263.00s]  Necesito todo el espacio.
+[264.00s -> 266.00s]  ¿Cuántos elementos tiene?
+[266.00s -> 267.00s]  8.
+[267.00s -> 268.00s]  8.
+[268.00s -> 274.00s]  Y también yo solo pregunto que las bolas con igual radio tienen la misma cantidad de elementos.
+[274.00s -> 275.00s]  ¿Cierto?
+[275.00s -> 280.00s]  Entonces si yo voy a formar dos bolas y esto me tiene cada 8 elementos ¿Cuánto tiene que tener cada bola?
+[280.00s -> 281.00s]  Cuatro.
+[281.00s -> 282.00s]  ¿Qué?
+[282.00s -> 285.00s]  Ya sabemos que T igual cero no nos sirve.
+[285.00s -> 287.00s]  T igual cero no nos sirve.
+[287.00s -> 288.00s]  Por eso que está ahí.
+[288.00s -> 290.00s]  ¿T igual cero no nos sirve?
+[290.00s -> 292.00s]  Vamos a mirar.
+[292.00s -> 296.00s]  Si armamos la bola con centro en cero cero cero, que es la radio búlgula.
+[296.00s -> 300.00s]  Y armamos la bola con centro en uno uno uno, que es la radio búlgula.
+[300.00s -> 302.00s]  ¿Qué elementos tiene?
+[302.00s -> 311.00s]  Quiere como buscar los elementos de entre dos a la tres, que les quiera el máximo, una en un pi de la palabra cero cero cero.
+[311.00s -> 312.00s]  ¿Ok?
+[312.00s -> 313.00s]  ¿Cuál sería su palabra?
+[313.00s -> 316.00s]  Siempre va a estar el centro.
+[316.00s -> 317.00s]  Listo.
+[317.00s -> 318.00s]  Luego viene el cuarto.
+[318.00s -> 319.00s]  Uno cero cero.
+[319.00s -> 320.00s]  Uno cero cero.
+[320.00s -> 321.00s]  ¿Cuál más?
+[321.00s -> 322.00s]  Cero cero uno.
+[322.00s -> 323.00s]  Cero cero uno.
+[323.00s -> 324.00s]  Cero cero uno.
+[324.00s -> 325.00s]  Cero cero uno.
+[325.00s -> 326.00s]  Cero cero uno.
+[326.00s -> 327.00s]  ¿Hay otra?
+[327.00s -> 328.00s]  No.
+[328.00s -> 329.00s]  Listo.
+[329.00s -> 330.00s]  Cierra hasta ahí.
+[330.00s -> 333.00s]  Ahora miramos la segunda palabra.
+[333.00s -> 342.00s]  La segunda palabra dice que vamos a buscar todas las palabras que estén en el espacio entre dos a la tres, cuya distancia de uno uno uno es máximo uno.
+[342.00s -> 348.00s]  Es decir, las palabras en el espacio que difieren el máximo, un pi de la palabra uno.
+[348.00s -> 350.00s]  Entonces vamos a cambiarlo aquí de aquí.
+[350.00s -> 352.00s]  Hay que no cambiar ninguno.
+[352.00s -> 353.00s]  ¿Cierto?
+[353.00s -> 356.00s]  Y el máximo uno que se elige a las otras se elige al candidato.
+[356.00s -> 363.00s]  Por ejemplo, la primera, la segunda y el tercero.
+[371.00s -> 372.00s]  Uno cero cero.
+[373.00s -> 377.00s]  Todas estas palabras difieren en esta, solamente en el.
+[377.00s -> 379.00s]  Por eso la distancia es menor o igual.
+[379.00s -> 382.00s]  ¿Qué ocurre con eso?
+[382.00s -> 384.00s]  ¿Qué ocurre con eso?
+[384.00s -> 386.00s]  Si nosotros la unimos, ¿qué nos da?
+[386.00s -> 388.00s]  F2.
+[388.00s -> 391.00s]  Si tomamos esta, todo de aquí.
+[391.00s -> 394.00s]  Y tomamos unión.
+[394.00s -> 397.00s]  Unión.
+[397.00s -> 400.00s]  F2.
+[400.00s -> 402.00s]  F2.
+[402.00s -> 404.00s]  A la tres, ¿cierto?
+[404.00s -> 406.00s]  Esto va a la tres y ahora vamos a ver si esto vale el peso.
+[406.00s -> 409.00s]  Y el nocho de los elementos son estos cuatro.
+[409.00s -> 412.00s]  Y segundo, la bola.
+[412.00s -> 416.00s]  ¿Son difiuntas o no?
+[416.00s -> 418.00s]  ¿Qué significa esto?
+[418.00s -> 420.00s]  ¿Aquí se va a fijar la mano?
+[420.00s -> 421.00s]  No.
+[421.00s -> 424.00s]  Entonces la excepción es base.
+[424.00s -> 428.00s]  Como cumplen las dos condiciones, tenemos allá un T.
+[428.00s -> 432.00s]  De tal manera que el unión no está como todo el espacio y la inversión es vacía.
+[432.00s -> 434.00s]  ¿Qué puedo decir que este código es?
+[434.00s -> 436.00s]  F2.
+[436.00s -> 438.00s]  F2.
+[438.00s -> 440.00s]  F2.
+[440.00s -> 442.00s]  F2.
+[442.00s -> 444.00s]  F2.
+[444.00s -> 446.00s]  F2.
+[446.00s -> 448.00s]  F2.
+[448.00s -> 450.00s]  F2.
+[450.00s -> 452.00s]  F2.
+[452.00s -> 454.00s]  F2.
+[454.00s -> 456.00s]  F2.
+[457.00s -> 460.00s]  F2.
+[460.00s -> 463.00s]  F2.
+[463.00s -> 466.00s]  F2.
+[466.00s -> 469.00s]  F1.
+[472.00s -> 474.00s]  F2.
+[474.00s -> 476.00s]  F1.
+[476.00s -> 478.00s]  F1.
+[478.00s -> 481.00s]  F2.
+[481.00s -> 483.00s]  F1.
+[483.00s -> 503.00s]  Este es una cola que tiene el mismo raíz de orte, pero cada uno de estos centros con palabras de comunión.
+[503.00s -> 511.00s]  La unión me debe dar todo lo que pueda, pero la intensación tiene que ser base.
+[511.00s -> 514.00s]  Es decir, cubren y pueden cubrir a todo el mundo.
+[514.00s -> 518.00s]  A ver, entonces todos los códigos son perfectos.
+[518.00s -> 542.00s]  Este código será perfecto.
+[549.00s -> 553.00s]  Si no, pero después me da otro elemento distinto.
+[553.00s -> 556.00s]  Esto puede ser un nuevo consejo.
+[556.00s -> 558.00s]  ¿Qué debo llamar para que fuera perfecto?
+[558.00s -> 561.00s]  Para 1-1-1 o ser perfecto.
+[561.00s -> 564.00s]  Por definición, todavía no he encontrado un T, ¿cierto?
+[564.00s -> 572.00s]  Vamos a buscar un T, tal de la bola, centro de 1-1-0.
+[572.00s -> 589.00s]  Y el radio T me debe dar todo el P3 a la 3.
+[589.00s -> 595.00s]  Porque este código está contenido en el P2 a la 3, ¿cierto?
+[595.00s -> 615.00s]  Entonces, ¿será que nosotros podemos encontrar este T1?
+[615.00s -> 618.00s]  Ahí no especifico la definición.
+[619.00s -> 622.00s]  Tal vez se hace un código lo mismo que en el caso de T,
+[622.00s -> 625.00s]  pero vamos a ver un poquito cada tiempo que sea el perfecto.
+[625.00s -> 630.00s]  Es decir, un T, tal que de P, la pregunta es si yo puedo encontrar este T,
+[630.00s -> 637.00s]  tal que eso me de P3 a la 3.
+[637.00s -> 642.00s]  ¿Claro que sí?
+[642.00s -> 645.00s]  Tal vez podría ser ¿cuánto?
+[645.00s -> 647.00s]  3.
+[647.00s -> 652.00s]  Si yo tomo la bola, ¿concentro en 1-1-0 y radio 3 en medio?
+[652.00s -> 657.00s]  Todo el P2 a la 3.
+[657.00s -> 661.00s]  ¿Y son distintas por qué?
+[661.00s -> 663.00s]  Porque es una sola.
+[664.00s -> 667.00s]  Entonces, ¿qué es un otro código perfecto?
+[679.00s -> 682.00s]  ¿Va a ir la fórmula o va a ir la fórmula?
+[682.00s -> 687.00s]  Sí, si va a ir la fórmula, pero primero.
+[687.00s -> 691.00s]  ¿Por qué hay que dar a la compañía que desea maderar todos y los perfectos?
+[691.00s -> 693.00s]  No, todos no serían perfectos.
+[693.00s -> 697.00s]  ¿Esta que está aquí, el código perfecto?
+[697.00s -> 699.00s]  ¿Conocer el código perfecto?
+[699.00s -> 701.00s]  No.
+[701.00s -> 703.00s]  ¿Esta es el código perfecto?
+[703.00s -> 706.00s]  ¿Codigo perfecto?
+[708.00s -> 712.00s]  Deberíamos encontrar, como son dos palabras,
+[712.00s -> 714.00s]  los que son dos bolas.
+[714.00s -> 716.00s]  El número de palabras no lo dice el número de...
+[716.00s -> 718.00s]  El número de bolas no lo dice el número de palabras.
+[718.00s -> 723.00s]  Como la concentro en 3, el número va a concentrar en 1-0 y radio.
+[723.00s -> 727.00s]  Lo que vamos a buscar es cuál sería este D para que estén dos bolitas
+[727.00s -> 729.00s]  que estén unidos, que estén malados.
+[729.00s -> 731.00s]  ¿Y qué alemán sea?
+[731.00s -> 733.00s]  De julio.
+[733.00s -> 735.00s]  Eso es lo que debemos encontrar.
+[735.00s -> 737.00s]  Y así tenemos el D.
+[737.00s -> 739.00s]  El D está feo, la verdad.
+[739.00s -> 742.00s]  ¿Cuál sería el más pequeño?
+[742.00s -> 744.00s]  El D.
+[744.00s -> 746.00s]  El D.
+[746.00s -> 751.00s]  Si la bolas concentra en un radio 0, no lo sigo,
+[751.00s -> 753.00s]  pero solamente tendría todo.
+[753.00s -> 759.00s]  Si colocamos bola con centro en 0, un radio 1.
+[759.00s -> 762.00s]  Y bola con centro en un radio 0.
+[762.00s -> 766.00s]  Y dentro de uno el radio 1.
+[766.00s -> 769.00s]  Aquí quedaría...
+[769.00s -> 772.00s]  0-1. ¿Cuál más?
+[772.00s -> 774.00s]  0-0.
+[774.00s -> 776.00s]  0-0. ¿Cuál más?
+[776.00s -> 778.00s]  1.
+[778.00s -> 781.00s]  Las que difieren en un D máximo.
+[781.00s -> 784.00s]  El que difiere en 0, el que difiere en 1 y el que difiere en 1.
+[784.00s -> 788.00s]  Ahora si tomamos la bola, concentra en el radio 1.
+[788.00s -> 790.00s]  0-0.
+[790.00s -> 793.00s]  Total 0-0 y...
+[793.00s -> 795.00s]  ¿Qué ocurre?
+[795.00s -> 797.00s]  1-1.
+[797.00s -> 799.00s]  Aquí hay 1-1.
+[799.00s -> 802.00s]  Y el 0-0, que estos están repetidos.
+[802.00s -> 806.00s]  O sea que la intercesión es diferente.
+[806.00s -> 809.00s]  Tomando.
+[809.00s -> 813.00s]  ¿Y la unión se nota todo desde 2 a la 2?
+[813.00s -> 815.00s]  Sí.
+[815.00s -> 818.00s]  Esto sí lo cumple, pero no cumple.
+[818.00s -> 823.00s]  Entonces si cumple 1 a la 2, pero lo agarran entonces no puede ser perfecto.
+[823.00s -> 826.00s]  Entonces este es un ejemplo de un código que no es perfecto.
+[826.00s -> 830.00s]  Si aumentamos el radio, cuelgamos al menos para hacer el dibujo.
+[830.00s -> 834.00s]  Entonces este que está aquí, no es perfecto.
+[834.00s -> 838.00s]  Otra pregunta, ¿y para qué saben bien si es un código perfecto o no es perfecto?
+[838.00s -> 841.00s]  Ya vamos a ver.
+[841.00s -> 846.00s]  Bueno, entonces, ya sabemos que pueden existir códigos perfectos.
+[846.00s -> 850.00s]  Códigos no perfectos.
+[850.00s -> 855.00s]  No se dicen que los códigos perfectos tienen una relación con la distancia mínima.
+[855.00s -> 859.00s]  Sabemos que la distancia mínima es la que dice cuantos valores pueden entrar y correr en un código.
+[859.00s -> 863.00s]  Necesitamos un código perfecto segundo el paveto K.
+[863.00s -> 866.00s]  Y que tiene ese código. ¿Cuánto es una palabra?
+[866.00s -> 869.00s]  No aplica para este caso.
+[869.00s -> 874.00s]  Y tengo como la definición anterior, o sea el T que se usa para el radio.
+[874.00s -> 879.00s]  Entonces la distancia del código de los códigos perfectos es exactamente 2t más 1.
+[879.00s -> 881.00s]  2t.
+[881.00s -> 885.00s]  Es decir, ¿los códigos perfectos tienen distancia mínima?
+[885.00s -> 887.00s]  Punto de exámen.
+[887.00s -> 891.00s]  ¿Un código perfecto con distancia mínima cuadro?
+[891.00s -> 895.00s]  No, ¿por qué?
+[895.00s -> 899.00s]  No, puede ser porque el cuadro.
+[899.00s -> 902.00s]  Esta palabra no es perfecto, puede ser paro.
+[902.00s -> 906.00s]  ¿Los códigos perfectos tienen distancia mínima y paro?
+[906.00s -> 910.00s]  Por ejemplo, si yo les digo acá, ¿cuál sería la distancia?
+[910.00s -> 914.00s]  Este que es perfecto, ¿cuál es su distancia mínima?
+[918.00s -> 922.00s]  Aquí, es este porque tiene que tener más de 1.
+[922.00s -> 924.00s]  Este.
+[924.00s -> 926.00s]  Aquí el T dio 1.
+[926.00s -> 930.00s]  Por este T igual 1 no podemos llegar a la distancia mínima.
+[930.00s -> 933.00s]  Entonces la distancia mínima es 2t más 1.
+[934.00s -> 936.00s]  ¿Cuál es la distancia más 1?
+[936.00s -> 938.00s]  3t.
+[938.00s -> 941.00s]  Y es efectivamente que hay distancia mínima, ¿de acuerdo?
+[941.00s -> 942.00s]  Sí.
+[942.00s -> 945.00s]  Ese se cumple solo en el perfecto.
+[964.00s -> 966.00s]  Bueno, entonces ¿qué responde ahorita?
+[966.00s -> 970.00s]  Los códigos perfectos, uno es con la adquirición como acabamos de hacer,
+[970.00s -> 974.00s]  y hay otras formas que es usando la distribuida.
+[994.00s -> 998.00s]  Bueno, entonces.
+[998.00s -> 1002.00s]  Vamos a hablar de la desigualdad, es la misma de empaquetamiento esférico.
+[1002.00s -> 1004.00s]  ¿Por qué se llama empaquetamiento esférico?
+[1004.00s -> 1006.00s]  Porque pasa eso que está ahí abajo.
+[1006.00s -> 1009.00s]  Supongamos que nosotros podemos ver el espacio como una esfera,
+[1009.00s -> 1012.00s]  y el código no empaqueto, o sea los fúmores,
+[1012.00s -> 1014.00s]  por eso se llama así.
+[1014.00s -> 1016.00s]  Y si volvamos a ver el empaquetamiento esférico.
+[1016.00s -> 1019.00s]  Entonces, esta se manda para que nos sirva.
+[1019.00s -> 1022.00s]  A ver si un pueblo de los militares, sobre un alfabeto,
+[1022.00s -> 1024.00s]  va a su orden de caigo al Cú,
+[1024.00s -> 1027.00s]  e implante mínimamente ver este empaquetamiento,
+[1027.00s -> 1030.00s]  porque más o menos lo sabemos que lo es.
+[1030.00s -> 1033.00s]  Los códigos, todo código que hay entonces.
+[1033.00s -> 1036.00s]  La desigualdad de Mannington dice que el orden de C,
+[1036.00s -> 1038.00s]  ¿qué esto significa?
+[1038.00s -> 1041.00s]  ¿Qué es el orden de C?
+[1041.00s -> 1043.00s]  La cantidad de palabras.
+[1043.00s -> 1044.00s]  La cantidad de palabras.
+[1044.00s -> 1047.00s]  Entonces, para ver esto qué es.
+[1048.00s -> 1052.00s]  Entonces, M siempre va a ser menor o igual que teco 100.
+[1052.00s -> 1054.00s]  En el número que tenemos, ¿cuál es M?
+[1054.00s -> 1057.00s]  ¿Cú qué es?
+[1057.00s -> 1060.00s]  Mannington trabajamos sobre el orden de Cú.
+[1060.00s -> 1063.00s]  Entonces, si es final, ¿cuál es 2?
+[1063.00s -> 1065.00s]  Si es final, ¿cuál es 4?
+[1065.00s -> 1068.00s]  Sobre las sumatorias múltiples de la cumulatoria,
+[1068.00s -> 1071.00s]  en el Juntas, ¿cuál es 1?
+[1071.00s -> 1074.00s]  Eso que está en el denominador, ¿dónde lo han visto?
+[1074.00s -> 1076.00s]  Volumen.
+[1076.00s -> 1081.00s]  El número de elementos que tienen ahora.
+[1081.00s -> 1084.00s]  Esto es la misma fórmula.
+[1086.00s -> 1089.00s]  Entonces, ¿qué ocurre?
+[1089.00s -> 1092.00s]  No dice que si el código es perfecto,
+[1092.00s -> 1094.00s]  si quiere más de una palabra,
+[1094.00s -> 1096.00s]  para demostrar que es perfecto,
+[1096.00s -> 1099.00s]  en esta desigualdad se cumple la igualdad.
+[1099.00s -> 1103.00s]  Es decir, M debe dar exactamente 100.
+[1106.00s -> 1110.00s]  Entonces, esta teorema es muy importante,
+[1110.00s -> 1115.00s]  porque no dice cuánto no existe un código.
+[1115.00s -> 1117.00s]  No sirve para probar cuánto existe un código,
+[1117.00s -> 1119.00s]  sino cuánto existe.
+[1119.00s -> 1121.00s]  Entonces, miren dónde dice,
+[1121.00s -> 1124.00s]  si C es un código,
+[1124.00s -> 1127.00s]  cuando yo le digo que C es un código,
+[1127.00s -> 1129.00s]  es que ya ustedes saben que existe,
+[1129.00s -> 1131.00s]  que ya lo tienen, que C vale tanto,
+[1131.00s -> 1133.00s]  que la longitud vale tanto,
+[1133.00s -> 1136.00s]  que la distancia no vale tanto,
+[1136.00s -> 1139.00s]  las palabras que ustedes le demanen,
+[1139.00s -> 1141.00s]  ya saben que existe.
+[1141.00s -> 1143.00s]  Entonces, si C es un código,
+[1143.00s -> 1146.00s]  entonces, C cumple.
+[1148.00s -> 1151.00s]  Pero, normalmente, C es menos que cubo,
+[1151.00s -> 1154.00s]  la entor, la sumatoria, el cubo artero.
+[1154.00s -> 1157.00s]  Bueno, ya que ustedes compren.
+[1157.00s -> 1159.00s]  C, 10.
+[1159.00s -> 1161.00s]  Esto es un entonces,
+[1161.00s -> 1163.00s]  vamos a ver un poquito de lógica.
+[1163.00s -> 1166.00s]  Cuando ustedes tienen P, entonces, Q.
+[1166.00s -> 1168.00s]  ¿Cierto?
+[1168.00s -> 1171.00s]  Cuando ustedes tienen P, ustedes hacen una tabla de verdad.
+[1171.00s -> 1174.00s]  Había esto que se llamaba el contrarreciproco.
+[1174.00s -> 1176.00s]  ¿Se acuerdan de esto?
+[1176.00s -> 1177.00s]  No.
+[1177.00s -> 1179.00s]  El contrarreciproco no se decía.
+[1179.00s -> 1181.00s]  Si ustedes tienen P, entonces, Q.
+[1181.00s -> 1184.00s]  El contrarreciproco es negación de Q,
+[1184.00s -> 1187.00s]  entonces negación de B.
+[1187.00s -> 1189.00s]  Por ejemplo,
+[1189.00s -> 1192.00s]  si un número es un número de dos,
+[1192.00s -> 1194.00s]  entonces es P.
+[1194.00s -> 1197.00s]  ¿Qué pasaría si no es P?
+[1197.00s -> 1199.00s]  Entonces, no es un número de dos.
+[1199.00s -> 1201.00s]  Si negamos esto,
+[1201.00s -> 1203.00s]  negamos acá también,
+[1203.00s -> 1205.00s]  y esto es una tabla de 10,
+[1205.00s -> 1207.00s]  es decir, esto siempre se cumple.
+[1207.00s -> 1209.00s]  Pero, entonces, Q y lo Q,
+[1209.00s -> 1211.00s]  entonces uno ve si es razón cierta.
+[1211.00s -> 1214.00s]  Entonces, si aplicamos el contrarreciproco acá,
+[1214.00s -> 1216.00s]  ¿cómo quedaría?
+[1216.00s -> 1218.00s]  La negación de Q,
+[1218.00s -> 1221.00s]  y la negación de B.
+[1221.00s -> 1223.00s]  Si no se cumple,
+[1223.00s -> 1225.00s]  ¿y qué pasa?
+[1225.00s -> 1227.00s]  Si no se cumple,
+[1227.00s -> 1229.00s]  y este es el fenómeno igual,
+[1229.00s -> 1231.00s]  si no se cumple, ¿cómo quedaría?
+[1231.00s -> 1233.00s]  Vario.
+[1233.00s -> 1236.00s]  Si el número es igual y mayor
+[1236.00s -> 1238.00s]  que lo que está ahí,
+[1238.00s -> 1241.00s]  entonces, ¿qué pasaría?
+[1241.00s -> 1243.00s]  Que el código no,
+[1243.00s -> 1245.00s]  no es F.
+[1252.00s -> 1253.00s]  Bien.
+[1253.00s -> 1255.00s]  Así, en ese sentido,
+[1255.00s -> 1257.00s]  se usa ese teorema
+[1257.00s -> 1259.00s]  basado en la desigualdad de Hale.
+[1259.00s -> 1262.00s]  Que no se cumple el recíproco.
+[1262.00s -> 1264.00s]  Miren que es un 11,
+[1264.00s -> 1266.00s]  si se cumplía el recíproco,
+[1266.00s -> 1268.00s]  no fuera un 11, sino un 6 o un 6,
+[1268.00s -> 1270.00s]  doble flecha.
+[1270.00s -> 1272.00s]  ¿Qué dice el recíproco?
+[1272.00s -> 1275.00s]  Si se cumple, entonces existe el código.
+[1275.00s -> 1277.00s]  Eso no lo podemos usar.
+[1277.00s -> 1279.00s]  Porque puede pasar que el código se cumple,
+[1279.00s -> 1281.00s]  pero el código no existe.
+[1281.00s -> 1283.00s]  Entonces, si la desigualdad se cumple,
+[1283.00s -> 1285.00s]  tenemos que mirar por otros medios
+[1285.00s -> 1288.00s]  si existe o no existe el código.
+[1288.00s -> 1290.00s]  Si la desigualdad no se cumple,
+[1290.00s -> 1292.00s]  y si puedo firmar enseguida,
+[1292.00s -> 1294.00s]  no existe ese código.
+[1294.00s -> 1296.00s]  Es decir, esto no sirve para probar
+[1296.00s -> 1298.00s]  que un código no existe,
+[1298.00s -> 1301.00s]  pero para probar que existe, no sirve.
+[1301.00s -> 1303.00s]  Vamos a hacer un enlace.
+[1303.00s -> 1307.00s]  Dice, prueba que no existe un 833
+[1307.00s -> 1309.00s]  código binario porque
+[1309.00s -> 1311.00s]  la desigualdad es igual.
+[1311.00s -> 1314.00s]  Entonces, vamos a hacer el enlace.
+[1314.00s -> 1316.00s]  La pregunta es,
+[1316.00s -> 1323.00s]  ¿existe un código binario
+[1323.00s -> 1326.00s]  con parámetros?
+[1327.00s -> 1331.00s]  833.
+[1331.00s -> 1333.00s]  Recordemos qué significa
+[1333.00s -> 1335.00s]  ese 833.
+[1335.00s -> 1337.00s]  ¿Quién es el 8?
+[1337.00s -> 1339.00s]  El número de bits.
+[1339.00s -> 1341.00s]  ¿Tienes 30?
+[1341.00s -> 1343.00s]  Número de palabras, ¿cierto?
+[1343.00s -> 1345.00s]  Y el 3, la distancia.
+[1345.00s -> 1347.00s]  Es decir, el mismo de bits
+[1347.00s -> 1349.00s]  que difiere un parámetro.
+[1349.00s -> 1351.00s]  Entonces, si usamos
+[1351.00s -> 1353.00s]  la desigualdad de rambo,
+[1353.00s -> 1355.00s]  por un lado tenemos
+[1355.00s -> 1357.00s]  el orden de C.
+[1357.00s -> 1359.00s]  Entonces, solución.
+[1359.00s -> 1361.00s]  ¿Orden de C cuánto sería?
+[1361.00s -> 1363.00s]  Este es lo mismo que M.
+[1363.00s -> 1365.00s]  Por un lado tenemos
+[1365.00s -> 1367.00s]  30, ¿verdad?
+[1367.00s -> 1369.00s]  Por un lado tenemos 30.
+[1369.00s -> 1371.00s]  Ese es el lado izquierdo.
+[1371.00s -> 1373.00s]  Ahora el lado derecho.
+[1373.00s -> 1375.00s]  ¿Alguien es el igual cubana
+[1375.00s -> 1377.00s]  y sobre la suma torre de
+[1377.00s -> 1379.00s]  1,2,3,4,5,6,7,8,9,10?
+[1379.00s -> 1381.00s]  Alguien es el igual.
+[1381.00s -> 1383.00s]  ¿Quién es Q?
+[1383.00s -> 1385.00s]  Como el final es el igual de Q,
+[1385.00s -> 1387.00s]  igual de 2.
+[1387.00s -> 1389.00s]  ¿Cuánto vale D?
+[1389.00s -> 1391.00s]  0.
+[1391.00s -> 1393.00s]  0.
+[1393.00s -> 1395.00s]  Suma torre de
+[1395.00s -> 1397.00s]  1,2,3,4,5,6,7,8,9,10.
+[1397.00s -> 1399.00s]  ¿Y de dónde sale T?
+[1399.00s -> 1401.00s]  Miren, agradecer T
+[1401.00s -> 1403.00s]  sale de aquí.
+[1403.00s -> 1405.00s]  ¿Esa es la fórmula de dónde?
+[1405.00s -> 1407.00s]  T, lado 2,
+[1407.00s -> 1409.00s]  código T, ¿correcto?
+[1409.00s -> 1411.00s]  Entonces, la fórmula es
+[1411.00s -> 1413.00s]  3,
+[1413.00s -> 1415.00s]  0,
+[1415.00s -> 1417.00s]  1,2,3,4,5,6,7,8,9,10,
+[1417.00s -> 1419.00s]  ¿Y de dónde sale T?
+[1419.00s -> 1421.00s]  3,
+[1421.00s -> 1423.00s]  1,2,3,4,5,6,7,8,9,10.
+[1423.00s -> 1425.00s]  Ayer
+[1425.00s -> 1427.00s]  a muchos les viene el examen.
+[1427.00s -> 1429.00s]  La fórmula sí, pero no les pusieron
+[1429.00s -> 1431.00s]  la función sí.
+[1431.00s -> 1433.00s]  ¿Recuerdan que se aproximaba hacia abajo?
+[1433.00s -> 1435.00s]  Y algunos no lo colocaron así.
+[1435.00s -> 1437.00s]  Por favor,
+[1437.00s -> 1439.00s]  no me han dado.
+[1439.00s -> 1441.00s]  si no, la proxima esta en el que abajo
+[1443.80s -> 1445.80s]  entonces esto me dio 4
+[1449.80s -> 1451.80s]  el D vale
+[1451.80s -> 1453.80s]  8
+[1453.80s -> 1455.80s]  el J vale 10
+[1455.80s -> 1457.80s]  y todos tienen un 5 a la base
+[1461.80s -> 1463.80s]  entonces el D vale J0 y J1 nada mas
+[1463.80s -> 1465.80s]  si J vale 0 me quedan
+[1465.80s -> 1467.80s]  8 0
+[1469.80s -> 1471.80s]  porque este salio de aqui
+[1471.80s -> 1473.80s]  recuerden que de esta formula esperamos un 3
+[1477.80s -> 1479.80s]  la cantidad de ropa es el que corriste
+[1479.80s -> 1481.80s]  que si tiene instancia misma 3 corriste
+[1481.80s -> 1483.80s]  2 menos 1
+[1483.80s -> 1485.80s]  recuerden que esto va a dar
+[1485.80s -> 1487.80s]  70.000 pesos mas caro que
+[1487.80s -> 1489.80s]  unos 3 pesos
+[1489.80s -> 1491.80s]  no queda 8 pesos
+[1491.80s -> 1493.80s]  entonces que nos quedaria
+[1493.80s -> 1495.80s]  12 a la 8
+[1495.80s -> 1497.80s]  con todo esto
+[1498.60s -> 1500.60s]  es un código
+[1500.60s -> 1502.60s]  si si
+[1510.60s -> 1512.60s]  si si mejor
+[1514.60s -> 1516.60s]  80 pesos 30 pesos
+[1518.60s -> 1520.60s]  paqui mal
+[1522.60s -> 1524.60s]  es 33 millones
+[1525.40s -> 1527.40s]  es caro
+[1535.40s -> 1537.40s]  la version digital
+[1537.40s -> 1539.40s]  el pro
+[1539.40s -> 1541.40s]  el pro esta en 5
+[1545.40s -> 1547.40s]  el pro 4.8
+[1555.40s -> 1557.40s]  ahora comparemos esto
+[1557.40s -> 1559.40s]  con esto
+[1559.40s -> 1561.40s]  que deberia ocurrir
+[1561.40s -> 1563.40s]  que el orden de C
+[1563.40s -> 1565.40s]  que en este caso es 30
+[1565.40s -> 1567.40s]  tendria que ser
+[1567.40s -> 1569.40s]  menor o igual
+[1569.40s -> 1571.40s]  que
+[1571.40s -> 1573.40s]  21
+[1573.40s -> 1575.40s]  y esto se cumple
+[1575.40s -> 1577.40s]  30 es menor que 21
+[1581.40s -> 1583.40s]  entonces como la de 50 no se cumple
+[1583.40s -> 1585.40s]  yo concluyo que este código
+[1585.40s -> 1587.40s]  no existe
+[1597.40s -> 1599.40s]  el código
+[1599.40s -> 1601.40s]  no existe
+[1601.40s -> 1603.40s]  ni nadie
+[1603.40s -> 1605.40s]  no existe
+[1607.40s -> 1609.40s]  entonces en el examen yo les coloco
+[1609.40s -> 1611.40s]  probar si existe
+[1611.40s -> 1613.40s]  este código se utiliza
+[1613.40s -> 1615.40s]  en la desigualdad de Rami
+[1615.40s -> 1617.40s]  que miren que no se cumple
+[1617.40s -> 1619.40s]  por un lado osea el lado izquierdo
+[1619.40s -> 1621.40s]  tiene que quedar mayor que el lado derecho
+[1621.40s -> 1623.40s]  que parto si da este lado
+[1623.40s -> 1625.40s]  menor que este
+[1625.40s -> 1627.40s]  no es necesario
+[1627.40s -> 1629.40s]  listo no se puede concluir
+[1629.40s -> 1631.40s]  como cuando tuve que encargar
+[1631.40s -> 1633.40s]  que el criterio no decide
+[1633.40s -> 1635.40s]  cuando la desigualdad se cumple
+[1635.40s -> 1637.40s]  el criterio no decide
+[1637.40s -> 1639.40s]  y ahora
+[1639.40s -> 1641.40s]  además cuando el código es perfecto
+[1641.40s -> 1643.40s]  que lo acabamos de ver
+[1643.40s -> 1645.40s]  un código es perfecto si se cumple
+[1645.40s -> 1647.40s]  la igualdad en la
+[1647.40s -> 1649.40s]  desigualdad de Rami
+[1649.40s -> 1651.40s]  vamos a probar
+[1653.40s -> 1655.40s]  van a probar que este
+[1655.40s -> 1657.40s]  código es perfecto
+[1657.40s -> 1659.40s]  usando ya aquí lo hicimos con la teoría
+[1659.40s -> 1661.40s]  la definición
+[1661.40s -> 1663.40s]  ahora vamos a probarlo usando el
+[1663.40s -> 1665.40s]  que tiene que hacer por un lado
+[1665.40s -> 1667.40s]  un fragmento y por otro lado
+[1667.40s -> 1669.40s]  un fragmento y le tiene que quedar
+[1669.40s -> 1671.40s]  el mismo número
+[1671.40s -> 1673.40s]  tiene que quedar
+[1673.40s -> 1675.40s]  exactamente 2
+[1675.40s -> 1677.40s]  aquí hay 2 paradas
+[1679.40s -> 1681.40s]  bueno
+[1681.40s -> 1683.40s]  resuelvo listo
+[1683.40s -> 1685.40s]  probar la definición
+[1685.40s -> 1687.40s]  probar el código que tengo al lado izquierdo
+[1687.40s -> 1689.40s]  que es perfecto
+[1689.40s -> 1691.40s]  usando la desigualdad
+[1691.40s -> 1693.40s]  de Rami
+[1693.40s -> 1695.40s]  vamos a probar
+[1695.40s -> 1697.40s]  si el código
+[1697.40s -> 1699.40s]  es perfecto
+[1699.40s -> 1701.40s]  vamos a probar
+[1701.40s -> 1703.40s]  el número de paradas
+[1703.40s -> 1705.40s]  que tiene que ver con este número
+[1705.40s -> 1707.40s]  como es el número
+[1707.40s -> 1709.40s]  y luego
+[1709.40s -> 1711.40s]  el número de paradas
+[1711.40s -> 1713.40s]  en el número de paradas
+[1713.40s -> 1715.40s]  sé que no lo es
+[1715.40s -> 1717.40s]  ¿?]
+[1717.40s -> 1719.40s]  vamos a probar
+[1719.40s -> 1721.40s]  vamos a probar
+[1721.40s -> 1730.40s]  Trabajos, [nombre], [nombre] para los monijos, cuello, tambor.

@@ -11,14 +11,14 @@
 #
 # Perfiles opcionales (se suman al nucleo):
 #   docker compose --profile local up -d      modelo de lenguaje local (Ollama + GPU)
-#   docker compose --profile grafo up -d      grafo de conocimiento (Neo4j)
 #   docker compose --profile internet up -d   abre el panel a internet (solo para TUNEL_CORREOS)
 #
 # Herramientas (perfil "herramientas", se corren a demanda):
 #   docker compose run --rm cli configurar /config/mi-semestre.yaml
 #   docker compose run --rm cli ingestar
 #   docker compose run --rm cli extraer
-#   docker compose run --rm cli grafo
+#   docker compose run --rm cli puentes
+#   docker compose run --rm cli grafo cargar
 #   docker compose run --rm respaldo
 #   docker compose run --rm migrar
 # =============================================================
@@ -77,10 +77,11 @@ x-llm: &llm
   LLM_RUTA_SINTETIZAR: ${LLM_RUTA_SINTETIZAR:-}
   LLM_RUTA_CREAR: ${LLM_RUTA_CREAR:-}
 
+# Conexion al grafo de prerrequisitos (Neo4j, servicio "grafo").
 x-grafo: &grafo
-  NEO4J_URL: ${NEO4J_URL:-http://neo4j:7474}
+  NEO4J_URL: http://grafo:7474
   NEO4J_USER: neo4j
-  NEO4J_PASSWORD: ${NEO4J_PASSWORD:-cambia-esto-grafo}
+  NEO4J_PASSWORD: ${NEO4J_PASSWORD:?Falta NEO4J_PASSWORD en .env}
 
 services:
 
@@ -167,6 +168,58 @@ services:
       start_period: 120s
 
   # -----------------------------------------------------------
+  # Grafo de prerrequisitos: Neo4j + Graph Data Science
+  # Neo4j Browser en http://localhost:7474 (usuario neo4j)
+  # -----------------------------------------------------------
+  # PostgreSQL es el dueno de los temas. El grafo es el dueno de lo
+  # que no esta en ninguna tabla: "para entender X necesitas Y"
+  # (REQUIERE), dentro de una materia y entre materias, y de los
+  # algoritmos que se corren sobre eso: ruta de aprendizaje (camino de
+  # profundidad variable), temas clave (PageRank) y bloques de estudio
+  # (Louvain). Los nodos Tema se sincronizan desde PostgreSQL por id
+  # (tabla grafo_cola, 12_grafo.sql); las relaciones solo viven aqui.
+  grafo:
+    image: neo4j:5.26-community
+    container_name: agente-grafo
+    restart: unless-stopped
+    depends_on:
+      grafo-gds:
+        condition: service_completed_successfully
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?Falta NEO4J_PASSWORD en .env}
+      # Graph Data Science (PageRank, Louvain...): el jar que deja
+      # grafo-gds en /plugins. Neo4j lo carga de ahi, sin internet.
+      NEO4J_dbms_security_procedures_unrestricted: gds.*
+      NEO4J_dbms_security_procedures_allowlist: gds.*
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1g
+      NEO4J_server_memory_pagecache_size: 256m
+      TZ: America/Bogota
+    volumes:
+      # PERSISTENCIA del grafo: las relaciones REQUIERE solo viven aqui.
+      - grafo:/data
+      - grafo_plugins:/plugins
+    ports:
+      - "${ENLACE:-127.0.0.1}:${GRAFO_PUERTO:-7474}:7474"       # Neo4j Browser
+      - "${ENLACE:-127.0.0.1}:${GRAFO_BOLT_PUERTO:-7687}:7687"  # lo usa el Browser
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'return 1' >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+  # Descarga Graph Data Science la primera vez y termina. Si el jar ya
+  # esta en el volumen, sale al instante: el grafo arranca sin internet.
+  # La version va con la de Neo4j (5.26 -> GDS 2.13).
+  grafo-gds:
+    image: neo4j:5.26-community
+    entrypoint: ["sh", "-c", "test -s /plugins/graph-data-science.jar || wget -q --tries 3 -O /plugins/graph-data-science.jar https://graphdatascience.ninja/neo4j-graph-data-science-2.13.14.jar && echo 'GDS listo.'"]
+    volumes:
+      - grafo_plugins:/plugins
+    restart: "no"
+
+  # -----------------------------------------------------------
   # API REST: expone las funciones, vistas y procedimientos
   # Documentacion interactiva en http://localhost:8000/docs
   # -----------------------------------------------------------
@@ -174,13 +227,17 @@ services:
     build:
       context: ./servicios/api
       additional_contexts:
-        comun: ./servicios/comun        # transcripcion.py, compartido con la cli
+        comun: ./servicios/comun        # transcripcion.py y grafo.py, compartidos con la cli
     container_name: agente-api
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
       embeddings:
+        condition: service_started
+      # Sin "healthy": si el grafo no esta, la API arranca igual y solo
+      # sus endpoints /grafo responden 503.
+      grafo:
         condition: service_started
     environment:
       <<: [*conexion-app, *grafo]
@@ -403,41 +460,10 @@ services:
     restart: "no"
 
   # ===========================================================
-  # PERFIL "grafo": grafo de conocimiento en Neo4j
-  # ===========================================================
-  #   docker compose --profile grafo up -d
-  #   docker compose run --rm cli grafo        (lo construye / actualiza)
-  #   http://localhost:7474                    (Neo4j Browser, usuario neo4j)
-  #
-  # PostgreSQL es la fuente de verdad; el grafo es una proyeccion de
-  # lectura que se puede reconstruir entera en cualquier momento.
-  neo4j:
-    image: neo4j:5.26-community
-    profiles: ["grafo"]
-    container_name: agente-neo4j
-    restart: unless-stopped
-    environment:
-      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-cambia-esto-grafo}
-      NEO4J_server_memory_heap_initial__size: 256m
-      NEO4J_server_memory_heap_max__size: 512m
-      NEO4J_server_memory_pagecache_size: 128m
-    volumes:
-      - neo4jdata:/data
-    ports:
-      - "${ENLACE:-127.0.0.1}:${NEO4J_PUERTO:-7474}:7474"
-      - "${ENLACE:-127.0.0.1}:${NEO4J_BOLT_PUERTO:-7687}:7687"
-    healthcheck:
-      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'return 1' >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 10s
-      retries: 20
-      start_period: 30s
-
-  # ===========================================================
   # HERRAMIENTAS (no arrancan con "up"; se corren con "run")
   # ===========================================================
 
-  # Configuracion de semestres, ingesta, extraccion y grafo.
+  # Configuracion de semestres, ingesta, extraccion y puentes entre materias.
   cli:
     build:
       context: ./servicios/cli
@@ -456,6 +482,8 @@ services:
       # Solo lectura: la ingesta nunca modifica tus archivos.
       - ${SEMESTRES_DIR:-./datos}:/datos:ro
       - ./semestres:/config:ro
+      # Semilla del grafo (prerrequisitos.json) y sus respaldos.
+      - ./grafo:/grafo
     stdin_open: true
     tty: true
 
@@ -559,7 +587,9 @@ volumes:
     name: agente_modelos
   ollama:
     name: agente_ollama
-  neo4jdata:
-    name: agente_neo4jdata
+  grafo:
+    name: agente_grafo
+  grafo_plugins:
+    name: agente_grafo_plugins
   subidos:
     name: agente_subidos

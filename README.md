@@ -27,16 +27,16 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
   │   agente     │ ───────► │     api      │ ───────► │  embeddings  │
   │ LLM + tools  │          │   FastAPI    │          │ e5-small CPU │
   │   :8002      │          │    :8000     │          │    :8001     │
-  └──────┬───────┘          └───┬──────┬───┘          └──────▲───────┘
-         │ cadena de modelos    │ SQL  │ Cypher (solo lectura)│
-         ▼                      ▼      ▼                      │
-  ┌──────────────┐   ┌──────────────┐ ┌──────────────┐  ┌─────┴────────┐
-  │ nube: Gemini │   │      db      │ │    neo4j     │  │     cli      │
-  │ Flash-Lite   │   │ Postgres 16  │ │   grafo de   │◄─┤ configurar,  │
-  ├──────────────┤   │  + pgvector  │ │ conocimiento │  │ ingestar,    │
-  │ local: Ollama│   └──────┬───────┘ └──────────────┘  │ extraer,     │
-  │ (tu GPU)     │          │  fuente     proyección    │ grafo ...    │
-  └──────────────┘   volumen agente_pgdata  reconstruible└──────────────┘
+  └──────┬───────┘          └─┬──────────┬─┘          └──────▲───────┘
+         │ cadena de modelos  │ SQL      │ Cypher            │
+         ▼                    ▼          ▼                   │
+  ┌──────────────┐    ┌──────────────┐ ┌──────────────┐ ┌────┴─────────┐
+  │ nube: Gemini │    │      db      │ │    grafo     │ │     cli      │
+  │ Flash-Lite   │    │ Postgres 16  │ │ Neo4j + GDS  │ │ configurar,  │
+  ├──────────────┤    │  + pgvector  │ │prerrequisitos│ │ ingestar,    │
+  │ local: Ollama│    └──────┬───────┘ └──────┬───────┘ │ extraer,     │
+  │ (tu GPU)     │           │                │         │ grafo ...    │
+  └──────────────┘    agente_pgdata    agente_grafo     └──────────────┘
 ```
 
 | Servicio | Qué hace | Imagen |
@@ -46,25 +46,26 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | `api` | REST sobre funciones, vistas y procedimientos. Swagger en `/docs` | propia |
 | `agente` | El asistente: cadena de modelos + herramientas. Chat en el panel y en `:8002` | propia |
 | `web` | **Panel**: carga del semestre, calendario, cursos, palacios mentales, repaso y chat. Pide clave | propia |
+| `grafo` | Neo4j + Graph Data Science: dueño de los prerrequisitos entre temas y de sus algoritmos (ruta de aprendizaje, PageRank, Louvain). Lo prepara `grafo-gds`, que baja la librería la primera vez | `neo4j:5.26-community` |
 | `adminer` | Ver la base desde el navegador | `adminer:4.8.1` |
 | `tunel` *(perfil `internet`)* | Abre el panel a internet sin abrir puertos | `cloudflare/cloudflared` |
 | `ollama` *(perfil `local`)* | Modelo de lenguaje en tu GPU: respaldo sin cuota y sin internet | `ollama/ollama` |
-| `neo4j` *(perfil `grafo`)* | Grafo de conocimiento: temas, clases, evaluaciones, puentes entre materias | `neo4j:5.26-community` |
-| `cli` | Configurar semestres, ingerir, extraer, construir el grafo (a demanda) | propia |
+| `cli` | Configurar semestres, ingerir, extraer, validar puentes entre materias, cargar y ampliar el grafo (a demanda) | propia |
 | `migrar`, `respaldo`, `restaurar` | Mantenimiento de la base (a demanda) | `pgvector/pgvector:pg16` |
 
 ## Requisitos del proyecto y dónde se cumplen
 
 | Requisito | Dónde |
 |---|---|
-| **Docker** | `docker-compose.yml`: 6 servicios permanentes, 4 perfiles opcionales y 4 herramientas |
-| **Persistencia (volumen)** | Volumen `agente_pgdata` en `/var/lib/postgresql/data`. Demo: `scripts/demo_persistencia.ps1` |
-| **Funciones** | `db/init/03_funciones.sql` (agenda, huecos libres, planificador, búsqueda híbrida, resolvers por texto), `04_ingesta.sql`, `08_estudio.sql` (palacios, FSRS-4.5 en PL/pgSQL: `retencion`, `repasar_tarjeta`, `tarjetas_para_repasar`) `09_panel.sql` (`tablero`, `calendario`, sesiones del panel, `uso_llm_por_proposito`) y `10_carga_manual.sql` (`guardar_semestre`, `guardar_materia`, `guardar_bloque`, `guardar_clase`... para cargar todo desde el panel) |
+| **Docker** | `docker-compose.yml`: 7 servicios permanentes, 3 perfiles opcionales y 4 herramientas |
+| **Persistencia (volumen)** | Volumen `agente_pgdata` en `/var/lib/postgresql/data` y `agente_grafo` en `/data` de Neo4j. Demo: `scripts/demo_persistencia.ps1` |
+| **Funciones** | `db/init/03_funciones.sql` (agenda, huecos libres, planificador, búsqueda híbrida, resolvers por texto), `04_ingesta.sql`, `08_estudio.sql` (palacios, FSRS-4.5 en PL/pgSQL: `retencion`, `repasar_tarjeta`, `tarjetas_para_repasar`), `09_panel.sql` (`tablero`, `calendario`, sesiones del panel, `uso_llm_por_proposito`), `10_carga_manual.sql` (`guardar_semestre`, `guardar_materia`, `guardar_bloque`, `guardar_clase`... para cargar todo desde el panel) y `11_mapa_temas.sql` (`mapa_de_tema`, `que_repasar_para`) |
 | **Procedimientos** | `db/init/05_procedimientos.sql`: `sp_configurar_semestre`, `sp_activar_semestre`, `sp_registrar_materia`, `sp_reemplazar_horario`, `sp_cerrar_semestre`, `sp_mantenimiento` (con `COMMIT` entre pasos) |
-| **Triggers** | `db/init/06_triggers.sql`: auditoría con `OLD`/`NEW`, coherencia de estado, cierre y cancelación en cascada de proyectos, sesión completada → tema y esfuerzo, protección de semestres cerrados, normalización; en `08_estudio.sql`: renumerar estaciones, repaso → último contacto con el tema, auditoría de palacios y recorridos |
+| **Triggers** | `db/init/06_triggers.sql`: auditoría con `OLD`/`NEW`, coherencia de estado, cierre y cancelación en cascada de proyectos, sesión completada → tema y esfuerzo, protección de semestres cerrados, normalización; en `08_estudio.sql`: renumerar estaciones, repaso → último contacto con el tema, auditoría de palacios y recorridos; en `12_grafo.sql`: cada cambio de un tema avisa al grafo (`grafo_cola`) |
 | **Vistas** | `db/init/02_vistas.sql`: 12 vistas + 1 vista materializada (`mv_carga_semanal`); `08_estudio.sql` (`v_cursos`, `v_palacios`, `v_tarjetas`, `v_dominio_temas`, `v_actividad_estudio`) y `09_panel.sql` (`v_panel_sesiones`, `v_panel_accesos`) |
 | **Microservicios / API** | `servicios/`: api, embeddings, agente, web, cli (+ `comun/llm.py` y `comun/transcripcion.py` compartidos) |
-| **NoSQL / grafos** | Neo4j como proyección de lectura (`servicios/cli/grafo.py`), pgvector para búsqueda semántica, `jsonb` en auditoría y propuestas |
+| **NoSQL: grafo** | Neo4j (`grafo`): las relaciones "para entender A necesitas B" solo existen ahí, y se consultan con algoritmos de grafos. Ver *Grafo de prerrequisitos* |
+| Tipos avanzados | pgvector para la búsqueda semántica (`vector(384)` con índice HNSW) y `jsonb` en auditoría y propuestas |
 | Roles y permisos (DCL) | `db/init/07_roles.sh`: `agente_app` (sin DDL, no puede tocar la auditoría) y `agente_lector` (solo lectura) |
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
@@ -92,6 +93,7 @@ Abrir:
 - Chat simple con el agente: http://localhost:8002
 - API y documentación interactiva: http://localhost:8000/docs
 - Adminer: http://localhost:8080 (servidor `db`, usuario `agente_lector`)
+- Neo4j Browser: http://localhost:7474 (usuario `neo4j`, clave `NEO4J_PASSWORD`)
 
 Los puertos se publican solo en `127.0.0.1`. La API no pide contraseña, así que
 abrirlos a la red (`ENLACE=0.0.0.0`) solo tiene sentido en una red de confianza.
@@ -284,6 +286,21 @@ pip install faster-whisper
 python transcribir.py "C:\Users\TU_USUARIO\Desktop\Mi semestre"
 ```
 
+### Semilla: datos reales sin datos personales
+
+[`semilla/`](semilla/LEEME.md) trae las 87 clases transcritas de 6to semestre y su
+configuración, anonimizadas (nombres, llamados a lista, profesores, salones), para
+llenar una base vacía sin tener la carpeta original:
+
+```powershell
+$env:SEMESTRES_DIR = "./semilla"
+docker compose run --rm cli configurar /datos/semestre.yaml
+docker compose run --rm cli ingestar --sin-extraccion
+```
+
+La genera `scripts/generar_semilla.py`; los nombres a tachar van en un YAML privado
+fuera de git. Detalles en [semilla/LEEME.md](semilla/LEEME.md).
+
 ## Panel web
 
 **http://localhost:8010**, con la clave `PANEL_PASSWORD` de `.env` (cámbiala por la
@@ -373,45 +390,90 @@ curl -X POST http://localhost:8002/chat -H "content-type: application/json" `
      -d '{\"texto\": \"qué tengo esta semana?\"}'
 ```
 
-## Grafo de conocimiento (Neo4j)
+## Mapa de temas y puentes entre materias
 
-```powershell
-docker compose --profile grafo up -d
-docker compose run --rm cli grafo        # lo construye o actualiza desde PostgreSQL
-```
-
-Abrir http://localhost:7474 (usuario `neo4j`, clave `NEO4J_PASSWORD` del `.env`).
-
-```
-(Semestre)-[:OFRECE]->(Materia)-[:TIENE_TEMA]->(Tema)<-[:CUBRE]-(Clase)-[:SIGUIENTE]->(Clase)
-(Tarea)-[:EVALUA]->(Tema)      (Tarea)-[:SUBTAREA_DE]->(Tarea)      (Material)-[:DE]->(Materia)
-(Tema)-[:PUENTE {explicacion}]->(Tema)        el mismo concepto en dos materias distintas
-```
-
-PostgreSQL sigue siendo la fuente de verdad; el grafo es una proyección de lectura
-que se reconstruye entera en segundos. No hay doble escritura ni forma de que quede
-desincronizado, y perder el contenedor de Neo4j no pierde ningún dato.
-
-Los **puentes** entre materias salen en dos pasos: pgvector y el diccionario de
-texto completo proponen pares de temas que comparten términos técnicos poco
-comunes, y el LLM decide cuáles son reales y explica por qué (tabla
-`tema_puentes`). Ejemplo real de este semestre: *CRC* en Redes ↔ *Códigos
+Los **puentes** son temas de materias distintas que tratan el mismo concepto. Salen
+en dos pasos: pgvector y el diccionario de texto completo proponen pares de temas
+que comparten términos técnicos poco comunes, y el LLM decide cuáles son reales y
+explica por qué (tabla `tema_puentes`; los descartados también se guardan para no
+volver a preguntar). Ejemplo real de este semestre: *CRC* en Redes ↔ *Códigos
 detectores y correctores de errores* en Teoría de Códigos.
 
-El agente lo usa con dos herramientas: `mapa_de_tema` (¿con qué se conecta X?) y
-`que_repasar_para` (¿qué entra en el parcial?). Consultas para mostrar en el
-navegador de Neo4j:
+```powershell
+docker compose run --rm cli puentes                  # vectoriza temas nuevos y valida candidatos
+docker compose run --rm cli puentes --solo-vectores  # sin gastar cuota del modelo
+```
+
+El agente los usa con dos herramientas, que son funciones de
+`db/init/11_mapa_temas.sql`:
+
+```sql
+-- ¿Con qué se conecta un tema? Clases donde se vio, temas de esas mismas
+-- clases y puentes a otras materias.
+select jsonb_pretty(mapa_de_tema('CRC'));
+
+-- ¿Qué entra en el parcial? Temas de su materia vistos en las 5 semanas
+-- anteriores a la entrega, con sus clases, y los materiales de la materia.
+select jsonb_pretty(que_repasar_para('Parcial Teoria de Codigos'));
+```
+
+## Grafo de prerrequisitos (Neo4j)
+
+"Para entender Reed-Solomon necesitas el anillo de polinomios, que necesita anillos
+y cuerpos finitos, que necesitan las estructuras de Zn..." Esa cadena no está en
+ninguna tabla: es lo que guarda el grafo.
+
+```
+(:Tema {id, nombre, materia})-[:REQUIERE {por_que, fuente, modelo}]->(:Tema)
+```
+
+**Reparto entre los dos motores.** PostgreSQL es el dueño de los temas; el grafo,
+de las relaciones `REQUIERE`. Cada tema tiene un nodo con el mismo id. Cuando un tema
+se crea, se renombra o se borra, un trigger deja una fila en `grafo_cola`
+(`12_grafo.sql`) y la API la aplica al grafo antes de cada consulta, dentro de una
+transacción: si Neo4j no responde, la cola espera y no se pierde ningún cambio. Al
+borrar un tema se borran su nodo y sus relaciones.
+
+**Por qué un grafo.** Las preguntas son recorridos de profundidad variable y
+algoritmos de grafos, que SQL no trae:
+
+| Pregunta | Cómo la responde | Lo usan |
+|---|---|---|
+| ¿Qué necesito entender antes de X, y en qué orden? | camino `REQUIERE*` de cualquier largo, ordenado por profundidad | agente (`ruta_de_aprendizaje`), panel |
+| ¿Qué temas sostienen a más temas? | PageRank (Graph Data Science) | agente (`temas_clave`), panel |
+| ¿Qué temas conviene estudiar juntos? | Louvain dentro de cada materia | panel (colores y *Bloques de estudio*) |
+| ¿En qué orden preparo el parcial? | temas que entran (SQL) + sus prerrequisitos (grafo) | agente (`orden_de_estudio`) |
+
+Cada respuesta cruza los dos motores: el orden sale del grafo y "hace cuántos días no
+tocas este tema" sale de PostgreSQL (`temas.ultimo_contacto`). En el panel, cada curso
+tiene la pestaña **Prerrequisitos** con el grafo dibujado; al tocar un tema se
+resalta todo lo que hay que entender antes.
+
+**De dónde salen las relaciones.** La semilla `grafo/prerrequisitos.json` trae 312,
+revisadas tema por tema, 4 de ellas entre materias (el CRC de Redes requiere el anillo
+de polinomios de Teoría de Códigos; el protocolo PS2 requiere los códigos de paridad).
+Los temas nuevos, o los que quedan sin revisar, se los pregunta un modelo: recibe el
+tema y la lista de temas del curso y elige los prerrequisitos. Lo que propone se
+valida antes de guardarse: el tema debe existir y la relación no puede cerrar un
+ciclo. Cada relación guarda quién la propuso (`semilla`, `nube`, `local`, `manual`).
+
+```powershell
+docker compose run --rm cli grafo cargar                       # nodos desde PostgreSQL + semilla
+docker compose run --rm cli grafo extraer --proveedor nube     # pendientes con Gemini (o local)
+docker compose run --rm cli grafo estado                       # cuántas relaciones y de dónde
+docker compose run --rm cli grafo exportar                     # respaldo en grafo/respaldo_FECHA.json
+```
+
+API: `GET /grafo/ruta`, `/grafo/clave`, `/grafo/bloques`, `/grafo/orden`, `/grafo/mapa`,
+`/grafo/resumen`, y `POST`/`DELETE /grafo/relaciones` para corregir a mano (rechaza
+ciclos). Para mostrar en Neo4j Browser:
 
 ```cypher
-// Puentes entre materias
-MATCH p = (:Materia)-[:TIENE_TEMA]->(:Tema)-[:PUENTE]-(:Tema)<-[:TIENE_TEMA]-(:Materia) RETURN p
+// Todo lo que hay que saber antes de Reed-Solomon
+MATCH p = (:Tema {nombre: 'Codigos de Reed-Solomon'})-[:REQUIERE*]->(:Tema) RETURN p
 
-// Qué entra en una evaluación y en qué clases se vio
-MATCH (ta:Tarea)-[:EVALUA]->(t:Tema)<-[:CUBRE]-(c:Clase)
-WHERE ta.titulo CONTAINS 'Procedimientos' RETURN ta, t, c
-
-// Línea de tiempo de una materia con sus temas
-MATCH (m:Materia {codigo: 'IST7111'})<-[:DE]-(c:Clase)-[:CUBRE]->(t:Tema) RETURN c, t
+// Las relaciones entre materias
+MATCH (a:Tema)-[q:REQUIERE]->(b:Tema) WHERE a.materia <> b.materia RETURN a, q, b
 ```
 
 ## Demo de persistencia (sustentación)
@@ -444,6 +506,8 @@ docker compose exec agente python evaluar.py --proveedor nube
 ```powershell
 docker compose run --rm respaldo                                   # crea backups\agente_FECHA.dump
 docker compose run --rm restaurar /backups/agente_20261107_1500.dump
+docker compose run --rm cli grafo exportar                         # el grafo: grafo/respaldo_FECHA.json
+docker compose run --rm cli grafo cargar --archivo /grafo/respaldo_FECHA.json
 ```
 
 Si hay archivos subidos desde el panel, `respaldo` deja al lado
@@ -468,16 +532,20 @@ agente/
 │   ├── 07_roles.sh          → roles y permisos
 │   ├── 08_estudio.sql       → recorridos, palacios mentales y repaso FSRS
 │   ├── 09_panel.sql         → tablero, calendario, sesiones del panel
-│   └── 10_carga_manual.sql  → semestre, materias, horario, clases y materiales a mano
+│   ├── 10_carga_manual.sql  → semestre, materias, horario, clases y materiales a mano
+│   ├── 11_mapa_temas.sql    → mapa de un tema y qué entra en una evaluación
+│   └── 12_grafo.sql         → cola de cambios de temas hacia el grafo
 ├── servicios/
-│   ├── api/                 → FastAPI (carga.py: la carga manual del panel)
+│   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo)
 │   ├── agente/              → cadena de modelos + herramientas + evaluar.py
-│   ├── comun/               → llm.py (cliente con conmutación) y transcripcion.py (parseo y troceado)
+│   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py y grafo.py (Neo4j)
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
 │   ├── embeddings/          → sentence-transformers (CPU)
-│   └── cli/                 → configurar / ingestar / extraer / revisar / grafo
+│   └── cli/                 → configurar / ingestar / extraer / revisar / puentes / grafo
+├── grafo/                   → prerrequisitos.json: la semilla del grafo
 ├── semestres/               → un YAML por semestre (en git solo ejemplo-semestre.yaml)
-├── scripts/                 → demo_persistencia.ps1 y pruebas.sql
+├── semilla/                 → 6to semestre anonimizado para llenar una base vacía
+├── scripts/                 → demo_persistencia.ps1, pruebas.sql y generar_semilla.py
 └── transcribir.py           → audio → texto con la GPU (fuera de Docker)
 ```
 
@@ -537,10 +605,17 @@ prompt.** `confirmar_plan` y `resolver_propuestas` se rechazan en código si el
 modelo distinto, los vectores no serían comparables y la búsqueda fallaría sin
 dar ningún error.
 
-**Relacional para la verdad, grafo para las preguntas de camino.** Lo
-transaccional y las reglas están en PostgreSQL. Neo4j recibe una proyección de
-solo lectura para las consultas que son recorridos (evaluación → temas → clases,
-puentes entre materias) y para verlas dibujadas.
+**Recorridos fijos en SQL, recorridos variables en el grafo.** ¿En qué clases se
+vio un tema? ¿Qué entra en el parcial? Son dos o tres saltos por llaves foráneas:
+funciones SQL (`mapa_de_tema`, `que_repasar_para`). ¿Qué hay que entender antes de
+un tema? Es una cadena de largo desconocido, y sobre ella se corren PageRank y
+Louvain: eso va en Neo4j.
+
+**Dos motores, cada uno dueño de lo suyo.** PostgreSQL guarda los temas y todas las
+reglas; Neo4j guarda solo las relaciones de prerrequisito, que no existen en ninguna
+tabla. No hay doble escritura de un mismo dato: los nodos llevan id, nombre y
+materia, y los mantiene al día la cola `grafo_cola`. Si el grafo se cae, el resto
+del sistema sigue y solo las preguntas de prerrequisitos responden 503.
 
 **Un semestre es una fila, no una base nueva.** Archivar es apagar un flag. El
 historial de todos los semestres queda consultable en el mismo lugar.

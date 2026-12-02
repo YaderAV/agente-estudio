@@ -24,12 +24,10 @@ from pydantic import BaseModel, Field
 
 import carga
 import panel
+import rutas_grafo
 from bd import filas, fn_escalar, fn_tabla, pool, procedimiento, resolver_materia, una
 
 EMBEDDINGS_URL = os.environ.get("EMBEDDINGS_URL", "http://embeddings:8001")
-NEO4J_URL = os.environ.get("NEO4J_URL", "")
-NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
-NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "")
 
 
 @asynccontextmanager
@@ -71,6 +69,8 @@ async def error_bd(request: Request, exc: psycopg.Error):
 app.include_router(panel.router)
 # Cargar a mano semestre, materias, horario, clases y materiales: carga.py
 app.include_router(carga.router)
+# Grafo de prerrequisitos (Neo4j): rutas_grafo.py
+app.include_router(rutas_grafo.router)
 
 
 # =============================================================
@@ -576,98 +576,21 @@ def puentes():
 
 
 # =============================================================
-# Grafo de conocimiento (Neo4j, perfil "grafo")
+# Mapa de temas y que repasar (consultas de camino, en SQL)
 # =============================================================
-# PostgreSQL sigue siendo la fuente de verdad. El grafo es una
-# proyeccion de lectura que la cli reconstruye con "cli grafo": si se
-# pierde, se vuelve a generar. Aqui solo se consulta.
+# Recorridos de dos o tres saltos por llaves foraneas, resueltos con
+# JOIN en funciones de la base (db/init/11_mapa_temas.sql).
 
-def cypher(consulta: str, **params) -> list[dict]:
-    if not NEO4J_URL:
-        raise HTTPException(503, "El grafo no esta configurado. Levantalo con: "
-                                 "docker compose --profile grafo up -d  y luego  "
-                                 "docker compose run --rm cli grafo")
-    try:
-        r = httpx.post(f"{NEO4J_URL}/db/neo4j/query/v2", auth=(NEO4J_USER, NEO4J_PASSWORD),
-                       json={"statement": consulta, "parameters": params}, timeout=20)
-    except httpx.HTTPError:
-        raise HTTPException(503, "El grafo no responde. Levantalo con: "
-                                 "docker compose --profile grafo up -d")
-    if r.status_code >= 400:
-        raise HTTPException(502, f"Neo4j rechazo la consulta: {r.text[:300]}")
-    d = r.json().get("data", {})
-    return [dict(zip(d.get("fields", []), fila)) for fila in d.get("values", [])]
+@app.get("/temas/mapa", tags=["estudio"])
+def mapa_de_tema(q: str):
+    """Clases donde se vio un tema, temas que se ven con el y puentes a otras materias."""
+    return fn_escalar("mapa_de_tema", {"ref": "text"}, ref=q)
 
 
-@app.get("/grafo/tema", tags=["grafo"])
-def grafo_tema(q: str):
-    """Vecindario de un tema: clases donde se vio, temas de la misma clase y puentes a otras materias."""
-    t = fn_escalar("resolver_tema", {"ref": "text"}, ref=q)
-    if not t.get("ok"):
-        return t
-    filas_ = cypher("""
-        match (t:Tema {id: $id})<-[:TIENE_TEMA]-(m:Materia)
-        optional match (c:Clase)-[:CUBRE]->(t)
-        with t, m, collect(distinct toString(c.fecha)) as clases
-        optional match (t)<-[:CUBRE]-(:Clase)-[:CUBRE]->(v:Tema) where v <> t
-        with t, m, clases, v, count(*) as veces order by veces desc
-        with t, m, clases, collect(distinct v.nombre)[..8] as vistos_junto
-        optional match (t)-[p:PUENTE]-(o:Tema)<-[:TIENE_TEMA]-(mo:Materia)
-        with t, m, clases, vistos_junto, o, mo, p order by p.score desc
-        return t.nombre as tema, m.codigo as materia, clases, vistos_junto,
-               collect(distinct {tema: o.nombre, materia: mo.codigo,
-                                 por_que: p.explicacion})[..6] as puentes
-        """, id=str(t["id"]))
-    if not filas_:
-        return {"ok": False, "error": "Ese tema todavia no esta en el grafo. "
-                                      "Actualizalo con: docker compose run --rm cli grafo"}
-    f = filas_[0]
-    f["puentes"] = [p for p in f["puentes"] if p.get("tema")]
-    return {"ok": True, **f}
-
-
-@app.get("/grafo/repaso", tags=["grafo"])
-def grafo_repaso(tarea: str):
-    """Que repasar para una evaluacion: temas vistos en su materia antes de la fecha, con clases y materiales."""
-    t = fn_escalar("resolver_tarea", {"ref": "text", "incluir_cerradas": "boolean"},
-                   ref=tarea, incluir_cerradas=True)
-    if not t.get("ok"):
-        return t
-    filas_ = cypher("""
-        match (ta:Tarea {id: $id})-[:DE]->(m:Materia)
-        optional match (ta)-[:EVALUA]->(t:Tema)<-[:CUBRE]-(c:Clase)
-        with ta, m, t, collect(distinct toString(c.fecha)) as clases
-        order by size(clases) desc
-        with ta, m, collect({tema: t.nombre, clases: clases})[..15] as temas
-        optional match (mat:Material)-[:DE]->(m)
-          where mat.tipo in ['evaluacion','taller','diapositivas']
-        return ta.titulo as tarea, m.codigo as materia, toString(ta.fecha_limite) as fecha,
-               temas, collect(distinct mat.titulo)[..10] as materiales
-        """, id=str(t["id"]))
-    if not filas_:
-        return {"ok": False, "error": "Esa tarea no esta en el grafo (debe tener materia). "
-                                      "Actualizalo con: docker compose run --rm cli grafo"}
-    f = filas_[0]
-    f["temas"] = [x for x in f["temas"] if x.get("tema")]
-    return {"ok": True, **f}
-
-
-@app.get("/grafo/puentes", tags=["grafo"])
-def grafo_puentes(limite: int = Query(15, ge=1, le=100)):
-    """Temas de materias distintas que tratan el mismo concepto (arista PUENTE)."""
-    return cypher("""
-        match (a:Tema)-[p:PUENTE]->(b:Tema), (ma:Materia)-[:TIENE_TEMA]->(a),
-              (mb:Materia)-[:TIENE_TEMA]->(b)
-        return a.nombre as tema_a, ma.codigo as materia_a, b.nombre as tema_b,
-               mb.codigo as materia_b, p.explicacion as por_que
-        order by p.score desc limit $limite""", limite=limite)
-
-
-@app.get("/grafo/resumen", tags=["grafo"])
-def grafo_resumen():
-    nodos = cypher("match (n) return labels(n)[0] as tipo, count(*) as n order by n desc")
-    aristas = cypher("match ()-[r]->() return type(r) as tipo, count(*) as n order by n desc")
-    return {"nodos": nodos, "relaciones": aristas}
+@app.get("/repaso", tags=["estudio"])
+def que_repasar_para(tarea: str):
+    """Que repasar para una evaluacion: temas de su materia vistos en las 5 semanas previas, con sus clases y materiales."""
+    return fn_escalar("que_repasar_para", {"ref": "text"}, ref=tarea)
 
 
 # =============================================================

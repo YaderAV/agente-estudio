@@ -30,3 +30,6 @@ venv/
 # Herramientas locales
 CLAUDE.md
 .claude/
+
+# Respaldos del grafo de prerrequisitos (cli grafo exportar)
+grafo/respaldo_*.json

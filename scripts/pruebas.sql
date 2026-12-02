@@ -203,20 +203,27 @@ select fijar_preferencia('max_min_dia', '120') ->> 'mensaje' as preferencia;
 select fijar_preferencia('estudio_hasta', '25:00') ->> 'error' as preferencia_invalida;
 select planificar(current_date, current_date + 6) as plan \gset
 select (:'plan'::jsonb ->> 'sesiones_propuestas')::int as propuestas, :'plan'::jsonb ->> 'nota' as nota;
+-- Solo la ventana planificada: planificar() reemplaza las propuestas de
+-- su rango y no toca las viejas que tenga la base real fuera de el.
 select (inicio_programado at time zone tz_local())::date as dia, count(*) as bloques,
        sum(extract(epoch from fin_programado - inicio_programado) / 60)::int as minutos
-  from sesiones_estudio where estado = 'propuesta' group by 1 order by 1;
+  from sesiones_estudio where estado = 'propuesta'
+   and (inicio_programado at time zone tz_local())::date between current_date and current_date + 6
+ group by 1 order by 1;
 do $$ begin
   assert (select count(*) from sesiones_estudio where estado = 'propuesta'
             and tarea_id in (select id from tareas where titulo like 'Taller de%')) >= 2,
     'el planificador deberia proponer sesiones para los talleres';
   assert not exists (
     select 1 from sesiones_estudio where estado = 'propuesta'
+      and (inicio_programado at time zone tz_local())::date between current_date and current_date + 6
     group by (inicio_programado at time zone tz_local())::date
     having sum(extract(epoch from fin_programado - inicio_programado) / 60) > 120),
     'ningun dia debe pasar del tope max_min_dia';
   assert not exists (select 1 from sesiones_estudio
-                     where estado = 'propuesta' and inicio_programado < now()),
+                     where estado = 'propuesta' and inicio_programado < now()
+                       and (inicio_programado at time zone tz_local())::date
+                           between current_date and current_date + 6),
     'no debe proponer sesiones en el pasado';
 end $$;
 select confirmar_plan(current_date, current_date + 6) ->> 'mensaje' as confirmado;
@@ -289,6 +296,51 @@ do $$ begin
   assert (select clases from v_temas where codigo = 'TST1001' and tema = 'Primera forma normal') = 2,
     'la primera forma normal se vio en dos clases';
 end $$;
+
+\echo
+\echo '== 21b. MAPA DE TEMAS Y QUE REPASAR (11_mapa_temas.sql)'
+select crear_tarea('Parcial de normalizacion', 'TST1001', 'parcial', '2030-02-15') ->> 'id' as parcial_norm \gset
+select mapa_de_tema('Primera forma normal') - 'puentes' as mapa;
+select que_repasar_para(:'parcial_norm') -> 'temas' as entra_en_el_parcial;
+do $$
+declare
+  v_mapa jsonb := mapa_de_tema('Primera forma normal');
+  v_rep  jsonb := que_repasar_para((select id::text from tareas
+                                    where titulo = 'Parcial de normalizacion'));
+begin
+  assert (v_mapa ->> 'ok')::boolean, 'mapa_de_tema deberia encontrar el tema';
+  assert jsonb_array_length(v_mapa -> 'clases') = 2, 'el tema se vio en dos clases';
+  assert v_mapa -> 'vistos_junto' ? 'Segunda forma normal',
+    'Primera y Segunda forma normal comparten la clase del 11 de febrero';
+  assert jsonb_array_length(v_rep -> 'temas') = 2,
+    'las dos formas normales se vieron en las 5 semanas antes del parcial';
+  assert v_rep -> 'temas' -> 0 ->> 'tema' = 'Primera forma normal',
+    'primero el tema que se vio en mas clases';
+  assert not (mapa_de_tema('tema que no existe xyz') ->> 'ok')::boolean,
+    'un tema inexistente devuelve ok=false, no un error';
+end $$;
+
+\echo
+\echo '== 21c. COLA DEL GRAFO (12_grafo.sql): cada cambio en temas avisa a Neo4j'
+do $$
+declare v_id uuid;
+begin
+  insert into temas (materia_id, nombre)
+  select id, 'Tema temporal del grafo' from materias where nrc = '9999'
+  returning id into v_id;
+  assert exists (select 1 from grafo_cola where tema_id = v_id and operacion = 'INSERT'),
+    'crear un tema deja una fila INSERT en la cola';
+  delete from grafo_cola where tema_id = v_id;
+  update temas set nombre = 'Tema temporal del grafo (renombrado)' where id = v_id;
+  update temas set descripcion = 'no cambia nada en el grafo' where id = v_id;
+  assert (select count(*) from grafo_cola where tema_id = v_id and operacion = 'UPDATE') = 1,
+    'renombrar un tema deja UNA fila en la cola; cambiar la descripcion no deja ninguna';
+  delete from temas where id = v_id;
+  assert exists (select 1 from grafo_cola where tema_id = v_id and operacion = 'DELETE'),
+    'borrar un tema deja una fila DELETE: el grafo borrara su nodo y sus relaciones';
+end $$;
+select operacion, count(*) from grafo_cola
+ where tema_id not in (select id from temas) group by 1;
 
 \echo
 \echo '== 22. RESUMEN DIARIO Y USO DEL LLM'

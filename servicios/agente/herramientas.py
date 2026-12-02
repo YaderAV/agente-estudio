@@ -187,14 +187,33 @@ TOOLS = [
      "parameters": {"type": "object", "properties": {"materia": _s()}, "required": []}},
 
     {"name": "mapa_de_tema",
-     "description": "Grafo de conocimiento: en que clases se vio un tema, con que otros temas "
-                    "va y con que temas de OTRAS materias se conecta.",
+     "description": "Mapa de un tema: en que clases se vio, con que otros temas va y con que "
+                    "temas de OTRAS materias se conecta.",
      "parameters": {"type": "object", "properties": {"tema": _s("Nombre del tema")},
                     "required": ["tema"]}},
 
     {"name": "que_repasar_para",
-     "description": "Grafo de conocimiento: temas, clases y materiales que entran en un "
-                    "parcial, quiz o entrega ya registrado.",
+     "description": "Temas, clases y materiales que entran en un parcial, quiz o entrega "
+                    "ya registrado.",
+     "parameters": {"type": "object", "properties": {
+         "tarea": _s("Titulo o id de la evaluacion")}, "required": ["tarea"]}},
+
+    # --- Grafo de prerrequisitos (Neo4j) ---
+    {"name": "ruta_de_aprendizaje",
+     "description": "Que hay que entender ANTES de un tema, a cualquier profundidad y en el "
+                    "orden en que conviene estudiarlo, con los dias que lleva cada uno sin "
+                    "repasarse. Para 'no entiendo X', 'que necesito para X', 'por donde empiezo'.",
+     "parameters": {"type": "object", "properties": {"tema": _s("Nombre del tema")},
+                    "required": ["tema"]}},
+
+    {"name": "temas_clave",
+     "description": "Temas que sostienen a mas temas (PageRank sobre los prerrequisitos): "
+                    "los que conviene dominar primero. Opcional: de una materia.",
+     "parameters": {"type": "object", "properties": {"materia": _s()}, "required": []}},
+
+    {"name": "orden_de_estudio",
+     "description": "Para un parcial o entrega ya registrado: los temas que entran y sus "
+                    "prerrequisitos, en el orden en que conviene estudiarlos.",
      "parameters": {"type": "object", "properties": {
          "tarea": _s("Titulo o id de la evaluacion")}, "required": ["tarea"]}},
 
@@ -524,6 +543,60 @@ def fmt_repaso(r: dict) -> str:
     return "\n".join(out)
 
 
+def _hace(dias: Any) -> str:
+    return "" if dias is None else f" (sin repasar hace {dias} d)"
+
+
+def fmt_ruta(r: dict) -> str:
+    e = _es_error(r)
+    if e:
+        return e
+    out = [f"Tema: {r['tema']} ({r['materia']})"]
+    if not r.get("ruta"):
+        out.append("No tiene prerrequisitos registrados: es un tema base"
+                   + ("." if r.get("revisado") else ", o aun no se le han buscado."))
+    else:
+        out.append(f"Para entenderlo, en este orden (primero lo mas basico; {len(r['ruta'])} temas):")
+        for p in r["ruta"]:
+            otra = "" if p["materia"] == r["materia"] else f" [{p['materia']}]"
+            directo = f"  <- directo: {p['por_que']}" if p["directo"] and p.get("por_que") else ""
+            out.append(f"  {p['nivel']:>2}. {p['tema']}{otra}{_hace(p.get('dias_sin_repasar'))}{directo}")
+    if r.get("desbloquea"):
+        out.append("Despues de este se puede ver: " +
+                   ", ".join(d["tema"] for d in r["desbloquea"]))
+    return "\n".join(out)
+
+
+def fmt_clave(r: dict) -> str:
+    e = _es_error(r)
+    if e:
+        return e
+    if not r.get("temas"):
+        return "El grafo de prerrequisitos esta vacio."
+    out = ["Temas clave (PageRank: los que sostienen a mas temas):"]
+    out += [f"  - {t['tema']} [{t['materia']}]: sostiene {t['sostiene']} temas, "
+            f"puntaje {t['puntaje']}{_hace(t.get('dias_sin_repasar'))}" for t in r["temas"]]
+    return "\n".join(out)
+
+
+def fmt_orden(r: dict) -> str:
+    e = _es_error(r)
+    if e:
+        return e
+    pasos = r.get("pasos") or []
+    if not pasos:
+        return f"Para {r['tarea']}: no hay temas enlazados a esa evaluacion."
+    entra = [p for p in pasos if p["en_la_evaluacion"]]
+    base = [p for p in pasos if not p["en_la_evaluacion"]]
+    out = [f"Para {r['tarea']} ({r['materia']}, {str(r.get('fecha') or 'sin fecha')[:10]}): "
+           f"{len(entra)} temas entran y se apoyan en {len(base)} anteriores. Orden sugerido:"]
+    for i, p in enumerate(pasos, 1):
+        marca = "ENTRA" if p["en_la_evaluacion"] else "base "
+        otra = "" if p["materia"] == r["materia"] else f" [{p['materia']}]"
+        out.append(f"  {i:>2}. [{marca}] {p['tema']}{otra}{_hace(p.get('dias_sin_repasar'))}")
+    return "\n".join(out)
+
+
 def fmt_resumen_diario(r: dict) -> str:
     """Parte del dia. Lo usan /hoy y el mensaje de la manana: sin LLM."""
     f = date.fromisoformat(r["fecha"])
@@ -675,9 +748,15 @@ def _despachar(nombre: str, a: dict) -> str:
         case "temas_a_repasar":
             return fmt_temas(_listar(_get("/temas/repasar", materia=a.get("materia"))))
         case "mapa_de_tema":
-            return fmt_mapa(_get("/grafo/tema", q=a["tema"]))
+            return fmt_mapa(_get("/temas/mapa", q=a["tema"]))
         case "que_repasar_para":
-            return fmt_repaso(_get("/grafo/repaso", tarea=a["tarea"]))
+            return fmt_repaso(_get("/repaso", tarea=a["tarea"]))
+        case "ruta_de_aprendizaje":
+            return fmt_ruta(_get("/grafo/ruta", tema=a["tema"]))
+        case "temas_clave":
+            return fmt_clave(_get("/grafo/clave", materia=a.get("materia")))
+        case "orden_de_estudio":
+            return fmt_orden(_get("/grafo/orden", tarea=a["tarea"]))
         case "consultar_horario":
             return fmt_horario(_listar(_get("/horario")))
         case "proxima_clase":

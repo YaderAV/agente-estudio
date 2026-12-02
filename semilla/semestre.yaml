@@ -1,0 +1,154 @@
+# =============================================================
+# SEMILLA: semestre de ejemplo con datos reales anonimizados
+# =============================================================
+# Generado por scripts/generar_semilla.py a partir de la configuracion
+# real del semestre. Profesores, NRC y salones son marcadores; codigos,
+# materias, horario y proyectos son los reales.
+#
+# Cargar (ver semilla/LEEME.md):
+#   docker compose run --rm cli configurar /datos/semestre.yaml
+# =============================================================
+
+semestre:
+  nombre: 6to semestre (2026-30)
+  numero: 6
+  periodo: 2026-30
+  carpeta: 6to semestre
+  fecha_inicio: 2026-07-27
+  fecha_fin: 2026-12-12
+  activo: true
+materias:
+- codigo: IST7111
+  nrc: '9001'
+  nombre: Bases de Datos
+  profesor: Docente de Bases de Datos
+  color: '#F5A46B'
+  carpeta: Bases de datos
+  horario:
+  - dia: martes
+    inicio: '12:00'
+    fin: '14:00'
+    salon: Aula 1
+  - dia: jueves
+    inicio: '12:00'
+    fin: '14:00'
+    salon: Aula 2
+- codigo: INV1030
+  nrc: '9002'
+  nombre: El Proceso de la Investigacion
+  profesor: Docente de El Proceso de la Investigacion
+  color: '#8FA9F0'
+  horario:
+  - dia: sabado
+    inicio: '09:00'
+    fin: '13:00'
+    modalidad: virtual
+- codigo: IST4012
+  nrc: '9003'
+  nombre: Estructura del Computador I
+  profesor: Docente de Estructura del Computador I
+  color: '#7FDCB4'
+  carpeta: PC1
+  horario:
+  - dia: miercoles
+    inicio: '14:00'
+    fin: '15:00'
+    salon: Aula 3
+  - dia: viernes
+    inicio: '14:00'
+    fin: '16:00'
+    salon: Aula 3
+- codigo: GPY1012
+  nrc: '9004'
+  nombre: Formulacion y Evaluacion de Proyectos
+  profesor: Docente de Formulacion y Evaluacion de Proyectos
+  color: '#C79BF0'
+  carpeta: FYEP
+  horario:
+  - dia: miercoles
+    inicio: '09:00'
+    fin: '10:00'
+    salon: Aula 4
+  - dia: viernes
+    inicio: '09:00'
+    fin: '11:00'
+    salon: Aula 5
+- codigo: PIN1101
+  nrc: '9005'
+  nombre: Global Peer
+  profesor: Docente de Global Peer
+  color: '#F5867B'
+- codigo: IST7191
+  nrc: '9006'
+  nombre: Redes de Computacion
+  profesor: Docente de Redes de Computacion
+  color: '#F5D26B'
+  carpeta: Redes de computación
+  horario:
+  - dia: lunes
+    inicio: '14:00'
+    fin: '16:00'
+    salon: Aula 6
+  - dia: miercoles
+    inicio: '16:00'
+    fin: '17:00'
+    salon: Aula 7
+- codigo: MAT4215
+  nrc: '9007'
+  nombre: Teoria de Codigos
+  profesor: Docente de Teoria de Codigos
+  color: '#4FD1D9'
+  carpeta: Teoría de Códigos
+  horario:
+  - dia: miercoles
+    inicio: '12:00'
+    fin: '14:00'
+    salon: Aula 8
+  - dia: jueves
+    inicio: '14:00'
+    fin: '15:00'
+    salon: Aula 9
+proyectos:
+- titulo: 'Proyecto final BD: agente secretario en Docker'
+  materia: IST7111
+  tipo: proyecto
+  fecha_limite: 2026-12-02
+  prioridad: 5
+  descripcion: 'Tema libre. Requisitos del profesor (clase 2026-11-03): Docker con
+    persistencia por volumen, procedimientos, funciones, triggers, vistas y microservicios/API.
+
+    '
+  subtareas:
+  - titulo: Migrar a Docker con volumen persistente
+    tipo: entrega
+    fecha_limite: 2026-11-14
+    esfuerzo_est_min: 240
+  - titulo: Procedimientos, triggers y vistas
+    tipo: entrega
+    fecha_limite: 2026-11-18
+    esfuerzo_est_min: 180
+  - titulo: 'Microservicios: API, embeddings y agente'
+    tipo: entrega
+    fecha_limite: 2026-11-21
+    esfuerzo_est_min: 240
+  - titulo: Ingerir las clases de 6to semestre
+    tipo: entrega
+    fecha_limite: 2026-11-23
+    esfuerzo_est_min: 120
+  - titulo: Diagrama MER/MR y normalizacion
+    tipo: entrega
+    fecha_limite: 2026-11-26
+    esfuerzo_est_min: 180
+  - titulo: Presentacion y ensayo de la demo de persistencia
+    tipo: exposicion
+    fecha_limite: 2026-12-01
+    esfuerzo_est_min: 180
+ideas: []
+eventos: []
+preferencias:
+  estudio_desde: '07:00'
+  estudio_hasta: '22:00'
+  max_min_dia: 300
+  descanso_min: 15
+  bloque_min: 45
+  bloque_max: 120

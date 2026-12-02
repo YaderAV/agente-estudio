@@ -12,7 +12,8 @@ Se corre dentro de Docker:
     docker compose run --rm cli extraer  [--materia IST7111] [--todas] [--limite N]
     docker compose run --rm cli revisar  [--descartar-vencidas]
     docker compose run --rm cli buscar "que es una forma normal" --materia IST7111
-    docker compose run --rm cli grafo
+    docker compose run --rm cli puentes  [--umbral 0.80] [--solo-vectores]
+    docker compose run --rm cli grafo cargar | extraer [--proveedor nube|local] | exportar | estado
     docker compose run --rm cli uso
     docker compose run --rm cli estado
 
@@ -132,7 +133,9 @@ def configurar(conn, ruta: Path):
             conn.execute("call sp_activar_semestre(%s)", (nombre,))
 
         for clave, valor in (cfg.get("preferencias") or {}).items():
-            r = una(conn, "select fijar_preferencia(%s, %s) as r", (clave, _hora(valor)))["r"]
+            # Solo las horas pasan por _hora: max_min_dia: 300 son minutos, no "05:00".
+            texto = _hora(valor) if clave in ("estudio_desde", "estudio_hasta") else str(valor)
+            r = una(conn, "select fijar_preferencia(%s, %s) as r", (clave, texto))["r"]
             print(f"  preferencia {clave} = {valor}: {'ok' if r['ok'] else r['error']}")
 
         for p in cfg.get("proyectos") or []:
@@ -167,6 +170,9 @@ def configurar(conn, ruta: Path):
 
 def _crear_tarea_cfg(conn, t: dict, parent_id, nivel=1):
     fecha = t.get("fecha_limite")
+    # Una fecha ya vencida en el YAML es historial (un semestre que se carga a
+    # mitad de camino): crear_tarea solo la acepta con origen 'importado'.
+    pasada = bool(fecha) and str(fecha)[:10] < date.today().isoformat()
     r = una(conn, """
         select crear_tarea(
           p_titulo => %(titulo)s, p_materia => %(materia)s,
@@ -174,14 +180,17 @@ def _crear_tarea_cfg(conn, t: dict, parent_id, nivel=1):
           p_fecha_limite => a_timestamp_local(%(fecha)s),
           p_esfuerzo_est_min => %(esfuerzo)s, p_prioridad => coalesce(%(prioridad)s, 3),
           p_peso_nota => %(peso)s, p_descripcion => %(desc)s,
-          p_origen => 'configuracion', p_parent_id => %(padre)s) as r""",
+          p_origen => %(origen)s, p_parent_id => %(padre)s) as r""",
         {"titulo": t["titulo"], "materia": t.get("materia"), "tipo": t.get("tipo"),
          "fecha": str(fecha) if fecha else None, "esfuerzo": t.get("esfuerzo_est_min"),
          "prioridad": t.get("prioridad"), "peso": t.get("peso_nota"),
-         "desc": t.get("descripcion"), "padre": parent_id})["r"]
+         "desc": t.get("descripcion"), "padre": parent_id,
+         "origen": "importado" if pasada else "configuracion"})["r"]
     estado = "ok" if r["ok"] else r["error"]
     if r.get("duplicado"):
         estado = "ya existia"
+    elif r["ok"] and pasada:
+        estado = "ok (fecha pasada: cargada como historial)"
     print(f"  {'  ' * (nivel - 1)}tarea    {t['titulo']}: {estado}")
     if r["ok"]:
         for sub in t.get("subtareas") or []:
@@ -447,10 +456,14 @@ Fusionalos. Responde SOLO con un objeto JSON:
 _cliente: ClienteLLM | None = None
 
 
-def cliente_llm(conn) -> ClienteLLM:
-    """La cadena para trabajo por lotes: LLM_CADENA_LOTE, o LLM_CADENA si no se define."""
+def cliente_llm(conn, proveedor: str | None = None) -> ClienteLLM:
+    """
+    La cadena para trabajo por lotes: LLM_CADENA_LOTE, o LLM_CADENA si no se
+    define. Con proveedor ("nube", "local"...) se usa SOLO ese modelo, sin
+    conmutar: sirve para comparar lo que saca cada uno.
+    """
     global _cliente
-    if _cliente is None:
+    if proveedor or _cliente is None:
         def anotar(d: dict):
             conn.execute("select registrar_uso_llm(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                          (d["servicio"], d["proposito"], d["proveedor"], d["modelo"], d["estado"],
@@ -461,10 +474,17 @@ def cliente_llm(conn) -> ClienteLLM:
                 d[f["proveedor"]] = d.get(f["proveedor"], 0) + int(f["usadas"])
             return d
 
+        cadena = cargar_cadena("LLM_CADENA_LOTE")
+        if proveedor:
+            cadena = [p for p in cargar_cadena("LLM_CADENA") if p.nombre == proveedor.lower()]
+            if not cadena:
+                sys.exit(f"El proveedor '{proveedor}' no esta en LLM_CADENA del .env.")
         # Los lotes dejan libres las ultimas peticiones del dia para el chat.
-        _cliente = ClienteLLM(cargar_cadena("LLM_CADENA_LOTE"), servicio="cli", registrar=anotar,
-                              uso_del_dia=usado,
-                              reserva=int(os.environ.get("LLM_RESERVA_CHAT", "100") or 0))
+        cliente = ClienteLLM(cadena, servicio="cli", registrar=anotar, uso_del_dia=usado,
+                             reserva=int(os.environ.get("LLM_RESERVA_CHAT", "100") or 0))
+        if proveedor:
+            return cliente
+        _cliente = cliente
     return _cliente
 
 
@@ -807,6 +827,159 @@ def validar_puentes(conn, minimo: float = 0.80, por_lote: int = 20) -> None:
 
 
 # =============================================================
+# 6b. GRAFO DE PRERREQUISITOS (Neo4j)
+# =============================================================
+# La semilla (grafo/prerrequisitos.json) trae los prerrequisitos de
+# casi todos los temas. Los que quedan sin revisar, o los de clases
+# nuevas, se los pregunta "grafo extraer" a un modelo: le da el tema y
+# la lista de temas del curso, y el modelo elige cuales hay que
+# entender antes. Lo que devuelve se valida (que el numero exista, que
+# no cierre un ciclo) antes de tocar el grafo.
+
+PROMPT_PRERREQUISITOS = """Eres profesor universitario de {materia}. Un estudiante va a estudiar este tema:
+
+  {tema}: {descripcion}
+
+Esta es la lista de temas del curso, en el orden en que se vieron (y algunos de
+otras materias que se conectan con este):
+
+{candidatos}
+
+Indica cuales de esos temas hay que entender ANTES para poder entender el tema.
+Solo prerrequisitos directos e indispensables, maximo 3. No incluyas temas que
+apenas se relacionan, ni temas que se apoyan en este (esos van despues). Si
+ninguno es indispensable, devuelve la lista vacia.
+
+Responde solo JSON: {{"requiere": [{{"n": <numero de la lista>, "por_que": "<frase corta>"}}]}}"""
+
+
+def _candidatos_prerrequisito(conn, tema_id: str) -> list[dict]:
+    propios = todas(conn, """
+        select te.id::text as id, te.nombre, m.codigo, min(sc.fecha) as fecha
+        from temas te
+        join materias m on m.id = te.materia_id
+        left join sesion_temas st on st.tema_id = te.id
+        left join sesiones_clase sc on sc.id = st.sesion_clase_id
+        where te.materia_id = (select materia_id from temas where id = %(id)s)
+          and te.id <> %(id)s
+        group by te.id, te.nombre, m.codigo
+        order by min(sc.fecha) nulls last, te.nombre""", {"id": tema_id})
+    puentes = todas(conn, """
+        select o.id::text as id, o.nombre, mo.codigo, null::date as fecha
+        from tema_puentes p
+        join temas    o  on o.id = case when p.tema_a = %(id)s then p.tema_b else p.tema_a end
+        join materias mo on mo.id = o.materia_id
+        where p.valido and %(id)s in (p.tema_a, p.tema_b)""", {"id": tema_id})
+    return propios + puentes
+
+
+def extraer_prerrequisitos(conn, G, a) -> None:
+    pendientes = G.cypher("""
+        MATCH (t:Tema) WHERE NOT coalesce(t.revisado, false)
+          AND ($m IS NULL OR t.materia = $m)
+        RETURN t.id AS id ORDER BY t.materia, t.nombre""", m=(a.materia or "").upper() or None)
+    if a.limite:
+        pendientes = pendientes[:a.limite]
+    if not pendientes:
+        print("  No hay temas pendientes: todos tienen sus prerrequisitos revisados.")
+        return
+    llm = cliente_llm(conn, a.proveedor)
+    if not llm.configurado():
+        sys.exit("No hay modelo configurado (LLM_CADENA en .env).")
+    print(f"  {len(pendientes)} temas por revisar con "
+          f"{a.proveedor or 'la cadena de lotes'}...", flush=True)
+    for p in pendientes:
+        t = una(conn, """
+            select te.nombre, coalesce(te.descripcion, '') as descripcion, m.codigo, m.nombre as materia
+            from temas te join materias m on m.id = te.materia_id where te.id = %s""", (p["id"],))
+        if not t:
+            continue
+        cands = _candidatos_prerrequisito(conn, p["id"])
+        lineas = "\n".join(
+            f"{i}. {c['nombre']}" + (f" (visto el {c['fecha']})" if c["fecha"] else "")
+            + ("" if c["codigo"] == t["codigo"] else f" [de otra materia: {c['codigo']}]")
+            for i, c in enumerate(cands, 1))
+        prompt = PROMPT_PRERREQUISITOS.format(materia=t["materia"], tema=t["nombre"],
+                                              descripcion=t["descripcion"], candidatos=lineas)
+        try:
+            data = llm.chat([{"role": "user", "content": prompt}], json_mode=True,
+                            temperatura=0, proposito="grafo", paciencia=120, max_tokens=800,
+                            tokens_aprox=int(len(prompt.split()) * TOKENS_POR_PALABRA) + 300)
+            pedidos = json_de_respuesta(data).get("requiere") or []
+        except LLMNoDisponible as e:
+            print(f"  Me quede sin modelos ({e}). Lo revisado queda guardado.")
+            break
+        except (ValueError, AttributeError):
+            print(f"  [{t['codigo']}] {t['nombre']}: el modelo no devolvio JSON valido; queda pendiente")
+            continue
+        prov = data.get("_proveedor", {})
+        rels, nombres = [], []
+        for v in pedidos[:3]:
+            n = v.get("n") if isinstance(v, dict) else None
+            if not str(n).isdigit() or not 1 <= int(n) <= len(cands):
+                continue
+            c = cands[int(n) - 1]
+            if G.crearia_ciclo(p["id"], c["id"]):
+                print(f"    descarto {c['nombre']}: cerraria un ciclo")
+                continue
+            rels.append({"a": p["id"], "b": c["id"], "por_que": _texto(v.get("por_que"), 200),
+                         "fuente": prov.get("nombre"), "modelo": prov.get("modelo")})
+            nombres.append(c["nombre"] + ("" if c["codigo"] == t["codigo"] else f" ({c['codigo']})"))
+        G.guardar_relaciones(rels)
+        G.marcar_revisados([p["id"]], prov.get("modelo") or "modelo")
+        print(f"  [{t['codigo']}] {t['nombre']}  <-  {', '.join(nombres) or '(ninguno)'}"
+              f"   [{prov.get('modelo')}, {prov.get('ms', 0) / 1000:.1f} s]", flush=True)
+
+
+def estado_grafo(G) -> None:
+    r = G.resumen()
+    print(f"\n  Grafo: {r['temas']} temas, {r['revisados']} revisados, {r['relaciones']} "
+          f"relaciones REQUIERE ({r['entre_materias']} entre materias)")
+    print("  Por fuente: " + ", ".join(f"{k} {v}" for k, v in r["por_fuente"].items()))
+    if r["pendientes"]:
+        print(f"  Pendientes ({len(r['pendientes'])}): " +
+              "; ".join(f"[{x['materia']}] {x['tema']}" for x in r["pendientes"][:12]))
+
+
+def cmd_grafo(conn, a) -> None:
+    import json
+    from datetime import datetime
+
+    import grafo as G
+    try:
+        match a.accion:
+            case "cargar":
+                s = G.sincronizar(conn, completo=True)
+                print(f"  Nodos: {s['temas']} temas sincronizados desde PostgreSQL, "
+                      f"{s['borrados']} nodos sin tema borrados")
+                ruta = Path(a.archivo)
+                if not ruta.exists():
+                    sys.exit(f"No encuentro {ruta}.")
+                try:
+                    r = G.cargar(conn, json.loads(ruta.read_text(encoding="utf-8")))
+                except ValueError as e:
+                    sys.exit(f"No cargue nada: {e}")
+                print(f"  {ruta.name}: {r['relaciones']} relaciones, {r['revisados']} temas revisados")
+                for f in r["faltan"]:
+                    print(f"    no encontre el tema: {f}")
+                estado_grafo(G)
+            case "extraer":
+                G.sincronizar(conn)
+                extraer_prerrequisitos(conn, G, a)
+                estado_grafo(G)
+            case "exportar":
+                destino = Path("/grafo") / f"respaldo_{datetime.now():%Y%m%d_%H%M%S}.json"
+                destino.write_text(json.dumps(G.exportar(), ensure_ascii=False, indent=1),
+                                   encoding="utf-8")
+                print(f"  Respaldo del grafo: grafo/{destino.name}")
+            case "estado":
+                G.sincronizar(conn)
+                estado_grafo(G)
+    except G.GrafoNoDisponible as e:
+        sys.exit(str(e))
+
+
+# =============================================================
 # 7. INGESTA DE CLASES
 # =============================================================
 
@@ -1092,11 +1265,22 @@ def main():
     b.add_argument("consulta")
     b.add_argument("--materia")
 
-    gr = sub.add_parser("grafo", help="Construye el grafo de conocimiento en Neo4j")
-    gr.add_argument("--umbral", type=float, default=0.80,
+    pu = sub.add_parser("puentes",
+                        help="Vectoriza los temas y valida con el LLM los puentes entre materias")
+    pu.add_argument("--umbral", type=float, default=0.80,
                     help="Similitud minima para considerar un par de temas como candidato a puente")
-    gr.add_argument("--sin-puentes", action="store_true",
-                    help="No validar puentes nuevos con el LLM")
+    pu.add_argument("--solo-vectores", action="store_true",
+                    help="Solo vectoriza los temas nuevos, sin llamar al LLM")
+
+    g = sub.add_parser("grafo", help="Grafo de prerrequisitos (Neo4j)")
+    g.add_argument("accion", choices=["cargar", "extraer", "exportar", "estado"],
+                   help="cargar: nodos + semilla | extraer: pendientes con el LLM | "
+                        "exportar: respaldo en grafo/ | estado: resumen")
+    g.add_argument("--archivo", default="/grafo/prerrequisitos.json",
+                   help="Para cargar: la semilla o un respaldo de 'grafo exportar'")
+    g.add_argument("--proveedor", help="Para extraer: usa SOLO ese modelo (nube, local...)")
+    g.add_argument("--limite", type=int, default=0, help="Para extraer: maximo de temas (0 = todos)")
+    g.add_argument("--materia", help="Para extraer: solo los temas de esa materia")
 
     u = sub.add_parser("uso", help="Consumo del LLM por dia y proveedor")
     u.add_argument("--dias", type=int, default=7)
@@ -1121,14 +1305,14 @@ def main():
                 revisar(conn, a.descartar_vencidas)
             case "buscar":
                 buscar(conn, a.consulta, a.materia)
-            case "grafo":
-                import grafo
+            case "puentes":
                 n = embeber_temas(conn)
                 if n:
                     print(f"{n} temas vectorizados.")
-                if not a.sin_puentes:
+                if not a.solo_vectores:
                     validar_puentes(conn, a.umbral)
-                grafo.construir(conn)
+            case "grafo":
+                cmd_grafo(conn, a)
             case "uso":
                 uso(conn, a.dias)
             case "estado":
