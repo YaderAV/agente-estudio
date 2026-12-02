@@ -1,25 +1,28 @@
 // =============================================================
 // Cursos: una pagina por materia con sus clases, temas, materiales,
-// evaluaciones y palacios; la pagina de una clase (audio, resumen,
+// pendientes, evaluaciones y palacios; la pagina de una clase (audio, resumen,
 // transcripcion) y la busqueda en todo lo que se dijo en clase.
 // =============================================================
 
 import {
   h, ico, api, enviar, boton, botonAccion, chipMateria, vacio, seccion, diaCorto, diaLargo,
-  cuando, duracion, reloj, tamano, miles, porciento, resaltar, archivoDe, avisar, estado,
+  cuando, duracion, reloj, tamano, miles, resaltar, archivoDe, avisar, estado,
 } from "./nucleo.js";
-import { botonPalacio, nuevaTarea, estudiarAhora } from "./acciones.js";
+import { botonPalacio, estudiarAhora } from "./acciones.js";
 import { formClase, formSubirMaterial, formEnlace, eliminarMaterial, formMateria, eliminarClase } from "./carga.js";
 
 const abrir = (p) => p.catch((e) => avisar(e.message, true));
-import { filaEntrega } from "./hoy.js";
+import { pestanaPendientes, pestanaEvaluaciones } from "./pendientes.js";
 import { pestanaPrerrequisitos } from "./grafo.js";
 
 const enlaceTarjeta = { color: "inherit", textDecoration: "none" };
 
+// El dominio llega de la base ya en porcentaje (0 a 100; v_dominio_temas, v_cursos).
+const pctDominio = (x) => (x == null ? "—" : Math.round(x) + "%");
+
 function barraDominio(x, ancho = "100%") {
-  return h("div", { class: "barra", style: { width: ancho }, title: x == null ? "Sin tarjetas todavía" : `Dominio estimado: ${porciento(x)}` },
-    h("i", { style: { width: (x || 0) * 100 + "%" } }));
+  return h("div", { class: "barra", style: { width: ancho }, title: x == null ? "Sin tarjetas todavía" : `Dominio estimado: ${pctDominio(x)}` },
+    h("i", { style: { width: Math.min(100, Number(x) || 0) + "%" } }));
 }
 
 // ---------- todos los cursos ----------
@@ -44,7 +47,7 @@ export async function lista(lienzo) {
         h("span", h("b", c.materiales), " materiales"), h("span", h("b", c.clases_con_palacio), " palacios")),
       h("div", h("div", { class: "fila entre pequeno suave", style: { marginBottom: "4px" } },
         h("span", c.tarjetas ? `Dominio · ${c.tarjetas_vistas} de ${c.tarjetas} tarjetas vistas` : "Dominio · sin tarjetas"),
-        h("span", porciento(c.dominio))), barraDominio(c.dominio)),
+        h("span", pctDominio(c.dominio))), barraDominio(c.dominio)),
       h("div", { class: "pequeno" }, c.proxima_entrega
         ? [h("span", { class: "suave" }, "Sigue: "), c.proxima_entrega, " · ", cuando(c.proxima_entrega_fecha, false)]
         : h("span", { class: "tenue" }, c.clases ? "Sin entregas pendientes" : "Aún sin clases registradas"))))));
@@ -52,8 +55,9 @@ export async function lista(lienzo) {
 
 // ---------- un curso ----------
 
-const PESTANAS = [["clases", "Clases"], ["temas", "Temas"], ["prerrequisitos", "Prerrequisitos"],
-  ["materiales", "Materiales"], ["evaluaciones", "Evaluaciones"], ["palacios", "Palacios"]];
+const PESTANAS = [["clases", "Clases"], ["pendientes", "Pendientes"], ["temas", "Temas"],
+  ["prerrequisitos", "Prerrequisitos"], ["materiales", "Materiales"], ["evaluaciones", "Evaluaciones"],
+  ["palacios", "Palacios"]];
 
 function porCorte(filas, pintar) {
   const grupos = new Map();
@@ -98,7 +102,7 @@ async function pestanaTemas(c) {
         h("td", { class: "num" }, t.clases),
         h("td", { class: "pequeno suave", style: { whiteSpace: "nowrap" } }, t.ultima_clase ? diaCorto(t.ultima_clase) : "—"),
         h("td", { class: "num" }, t.tarjetas ? `${t.vistas}/${t.tarjetas}` : "—"),
-        h("td", t.tarjetas ? [barraDominio(t.dominio), h("div", { class: "pequeno tenue" }, porciento(t.dominio))] : h("span", { class: "tenue pequeno" }, "sin tarjetas")),
+        h("td", t.tarjetas ? [barraDominio(t.dominio), h("div", { class: "pequeno tenue" }, pctDominio(t.dominio))] : h("span", { class: "tenue pequeno" }, "sin tarjetas")),
         h("td", botonAccion("Estudiar", () => estudiarAhora({ tema_id: t.tema_id }), "chico fantasma", "play"))))))),
     mios.length ? seccion("Puentes con otras materias", null,
       h("p", { class: "suave pequeno" }, "Temas de materias distintas que tratan la misma idea: estudiar uno refuerza el otro."),
@@ -168,21 +172,6 @@ async function pestanaMateriales(c) {
       oninput: (e) => { texto = e.target.value; pintar(); } }), chips, h("div", { class: "crece" }), acciones), cuerpo];
 }
 
-async function pestanaEvaluaciones(c) {
-  const tareas = await api(`/cursos/${c.codigo}/tareas`);
-  const fila = (t) => filaEntrega({ ...t, codigo: null,
-    dias_restantes: t.fecha_limite ? (new Date(t.fecha_limite) - Date.now()) / 864e5 : null });
-  const abiertas = tareas.filter((t) => t.estado !== "hecha"), hechas = tareas.filter((t) => t.estado === "hecha");
-  const peso = tareas.reduce((s, t) => s + Number(t.peso_nota || 0), 0);
-  return [
-    h("div", { class: "fila entre envuelve", style: { marginBottom: "8px" } },
-      h("span", { class: "suave" }, `${abiertas.length} pendientes · ${hechas.length} hechas` + (peso ? ` · ${peso}% de la nota registrado` : "")),
-      boton("Entrega", () => nuevaTarea({ materia: c.codigo }), "primario", "mas")),
-    tareas.length ? h("div", { class: "tarjeta" }, h("div", { class: "lista" }, [...abiertas, ...hechas].map(fila)))
-      : vacio("Sin evaluaciones", "Anota parciales, talleres y entregas de esta materia para que el planificador les reserve tiempo."),
-  ];
-}
-
 async function pestanaPalacios(c) {
   const [palacios, recorridos, clases] = await Promise.all([
     api("/palacios", { params: { materia: c.codigo } }), api("/recorridos"), api(`/cursos/${c.codigo}/clases`)]);
@@ -221,8 +210,9 @@ export async function curso(lienzo, r) {
   const codigo = r.partes[1];
   const pestana = PESTANAS.some(([k]) => k === r.partes[2]) ? r.partes[2] : "clases";
   const c = await api(`/cursos/${encodeURIComponent(codigo)}`);
-  const contenido = await { clases: pestanaClases, temas: pestanaTemas, materiales: pestanaMateriales,
-    evaluaciones: pestanaEvaluaciones, palacios: pestanaPalacios, prerrequisitos: pestanaPrerrequisitos }[pestana](c);
+  const contenido = await { clases: pestanaClases, pendientes: pestanaPendientes, temas: pestanaTemas,
+    materiales: pestanaMateriales, evaluaciones: pestanaEvaluaciones, palacios: pestanaPalacios,
+    prerrequisitos: pestanaPrerrequisitos }[pestana](c);
 
   lienzo.append(
     h("div", { class: "migas" }, h("a", { href: "#/cursos" }, "Cursos"), " / ", c.codigo),
@@ -242,11 +232,12 @@ export async function curso(lienzo, r) {
     h("div", { class: "rejilla fichas" },
       h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, c.clases), h("div", { class: "rotulo" }, "clases"),
         h("div", { class: "nota" }, c.ultima_clase ? `última: ${diaCorto(c.ultima_clase)}` : "")),
-      h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, c.tareas_abiertas), h("div", { class: "rotulo" }, "entregas pendientes"),
+      h("a", { class: "tarjeta ficha clic", href: `#/cursos/${c.codigo}/pendientes`, style: enlaceTarjeta },
+        h("div", { class: "numero" }, c.tareas_abiertas), h("div", { class: "rotulo" }, "pendientes"),
         h("div", { class: "nota" }, c.proxima_entrega ? `${c.proxima_entrega} · ${cuando(c.proxima_entrega_fecha, false)}` : "nada próximo")),
       h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, `${c.clases_con_palacio}/${c.clases}`), h("div", { class: "rotulo" }, "clases con palacio"),
         h("div", { class: "nota" }, `${c.tarjetas} tarjetas`)),
-      h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, porciento(c.dominio)), h("div", { class: "rotulo" }, "dominio"),
+      h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, pctDominio(c.dominio)), h("div", { class: "rotulo" }, "dominio"),
         h("div", { class: "nota" }, `${Number(c.horas_estudiadas || 0).toLocaleString("es-CO")} h estudiadas`))),
     h("div", { class: "pestanas" }, PESTANAS.map(([k, t]) =>
       h("a", { class: k === pestana ? "activo" : "", href: `#/cursos/${c.codigo}/${k}` }, t))),

@@ -98,6 +98,12 @@ select jsonb_pretty(mapa_de_tema('CRC'));                     -- clases, temas c
 select jsonb_pretty(que_repasar_para('Parcial Teoria de Codigos'));
 select round(retencion(10, 5)::numeric, 3) as recuerdo_a_5_dias;  -- FSRS: probabilidad de recordar
 
+-- Los pendientes de un curso como arbol (WITH RECURSIVE): cada proyecto
+-- seguido de sus partes, con su avance y su grupo. Es la pestana
+-- Pendientes del panel.
+select repeat('    ', nivel) || titulo as tarea, estado, partes, partes_hechas, grupo
+from tareas_del_curso('IST7111');
+
 
 -- -------------------------------------------------------------
 -- 5. FUNCIONES QUE ESCRIBEN (dentro de una transaccion que se deshace)
@@ -142,13 +148,24 @@ update tareas set estado = 'hecha' where titulo = 'Prueba jurado';
 select titulo, estado, completada_en from tareas where titulo = 'Prueba jurado';
 -- b) AFTER: la auditoria guardo el INSERT y el UPDATE, con usuario y cambios
 select operacion, usuario, cambios from v_auditoria where registro = 'Prueba jurado';
--- c) En cascada: al completar la ultima subtarea, el proyecto padre se cierra solo
+-- c) Proyecto y partes (AFTER, trg_tareas_completada): reabrir una parte
+--    reabre el proyecto, y completar la ultima lo cierra otra vez solo.
+update tareas set estado = 'pendiente'
+ where titulo = 'Presentacion y ensayo de la demo de persistencia';
+select titulo, estado, completada_en from tareas where titulo like 'Proyecto final BD%';   -- pendiente
 update tareas set estado = 'hecha'
- where parent_id = (select id from tareas where titulo like 'Proyecto final BD%');
-select titulo, estado, completada_en from tareas where titulo like 'Proyecto final BD%';
+ where titulo = 'Presentacion y ensayo de la demo de persistencia';
+select titulo, estado, completada_en from tareas where titulo like 'Proyecto final BD%';   -- hecha otra vez
+-- d) Una parte creada sin materia hereda la de su proyecto (BEFORE), y como
+--    nace abierta, el proyecto vuelve a pendientes (AFTER).
+insert into tareas (titulo, parent_id)
+select 'Parte sin materia', id from tareas where titulo like 'Proyecto final BD%';
+select t.titulo, m.codigo as materia_heredada
+  from tareas t join materias m on m.id = t.materia_id where t.titulo = 'Parte sin materia';
+select titulo, estado from tareas where titulo like 'Proyecto final BD%';                  -- pendiente
 rollback;
 
--- d) Una regla que no se puede romper: restriccion de exclusion (sin cruces).
+-- e) Una regla que no se puede romper: restriccion de exclusion (sin cruces).
 -- ERROR a proposito: Redes el martes 13:00-15:00 choca con Bases de Datos.
 begin;
 insert into bloques_horario (materia_id, semestre_id, dia_semana, hora_inicio, hora_fin)

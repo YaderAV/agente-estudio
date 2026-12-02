@@ -118,12 +118,14 @@ def materiales_del_curso(codigo: str):
 
 @router.get("/cursos/{codigo}/tareas", tags=["cursos"])
 def tareas_del_curso(codigo: str):
-    """Todas, tambien las hechas: el curso muestra su historial de evaluaciones."""
+    """
+    Las tareas del curso como arbol (funcion tareas_del_curso, WITH
+    RECURSIVE): cada proyecto seguido de sus partes, con su nivel, cuantas
+    partes tiene y cuantas estan hechas, y su grupo (vencida, semana,
+    despues, sin_fecha, hecha). Tambien las hechas: son el historial.
+    """
     m = _materia(codigo)
-    return filas("""select id, titulo, tipo, estado, prioridad, fecha_limite, peso_nota,
-                           esfuerzo_est_min, esfuerzo_real_min, parent_id, completada_en
-                    from tareas where materia_id = %s and estado <> 'cancelada'
-                    order by fecha_limite nulls last""", (m["id"],))
+    return fn_tabla("tareas_del_curso", {"materia": "text"}, materia=m["codigo"])
 
 
 class RecorridoDeCurso(BaseModel):

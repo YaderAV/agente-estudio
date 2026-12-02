@@ -333,6 +333,7 @@ as $$
       from (select v.id, v.titulo, v.tipo, v.estado, v.codigo, m.color, v.fecha_limite,
                    v.dias_restantes, v.peso_nota, v.prioridad, v.esfuerzo_est_min,
                    t.esfuerzo_real_min, v.parent_id,
+                   (select p.titulo from tareas p where p.id = v.parent_id) as proyecto,
                    (select count(*) from tareas h where h.parent_id = v.id
                       and h.estado in ('pendiente', 'en_progreso')) as subtareas_abiertas
             from v_pendientes v
@@ -366,6 +367,69 @@ as $$
     'cursos', (select coalesce(jsonb_agg(to_jsonb(c) order by c.codigo), '[]'::jsonb)
                from v_cursos c))
   from hoy;
+$$;
+
+
+-- =============================================================
+-- 4. PENDIENTES DE UN CURSO
+-- =============================================================
+-- Las tareas de un curso como arbol: cada proyecto seguido de sus
+-- partes (y las partes de sus partes), en orden de entrega. WITH
+-- RECURSIVE baja por parent_id desde las tareas raiz; la columna ruta
+-- (la fecha de cada ancestro) ordena en profundidad, y visitados corta
+-- un ciclo si alguien encadenara A -> B -> A desde fuera de la API.
+-- grupo dice en que seccion va cada tarea: vencida, semana (vence en
+-- 7 dias), despues, sin_fecha o hecha. Las canceladas no salen.
+create or replace function tareas_del_curso(p_materia text)
+returns table (id uuid, parent_id uuid, nivel int, titulo text, descripcion text, tipo text,
+               estado text, prioridad smallint, fecha_limite timestamptz, dias_restantes numeric,
+               peso_nota numeric, esfuerzo_est_min int, esfuerzo_real_min int,
+               completada_en timestamptz, origen text, partes int, partes_hechas int, grupo text)
+language sql stable
+set search_path = public
+as $$
+  with recursive m as (
+    select resolver_materia(p_materia) as id
+  ),
+  arbol as (
+    -- Raices: las tareas del curso sin proyecto padre en el curso.
+    select t.id, 0 as nivel, array[t.id] as visitados,
+           array[coalesce(to_char(t.fecha_limite at time zone 'UTC', 'YYYYMMDDHH24MI'), '999999999999')
+                 || to_char(t.creado_en at time zone 'UTC', 'YYYYMMDDHH24MISSUS') || t.titulo] as ruta
+    from tareas t, m
+    where t.materia_id = m.id and t.estado <> 'cancelada'
+      and not exists (select 1 from tareas p
+                      where p.id = t.parent_id and p.materia_id = t.materia_id
+                        and p.estado <> 'cancelada')
+    union all
+    -- Partes: las hijas de lo que ya esta en el arbol.
+    select t.id, a.nivel + 1, a.visitados || t.id,
+           a.ruta || (coalesce(to_char(t.fecha_limite at time zone 'UTC', 'YYYYMMDDHH24MI'), '999999999999')
+                      || to_char(t.creado_en at time zone 'UTC', 'YYYYMMDDHH24MISSUS') || t.titulo)
+    from tareas t
+    join arbol a on t.parent_id = a.id
+    where t.estado <> 'cancelada' and not t.id = any(a.visitados)
+  )
+  select t.id, t.parent_id, a.nivel, t.titulo, t.descripcion, t.tipo, t.estado, t.prioridad,
+         t.fecha_limite,
+         round(extract(epoch from (t.fecha_limite - now())) / 86400.0, 2),
+         t.peso_nota, t.esfuerzo_est_min, t.esfuerzo_real_min, t.completada_en, t.origen,
+         h.partes, h.partes_hechas,
+         case
+           when t.estado = 'hecha'                           then 'hecha'
+           when t.fecha_limite is null                       then 'sin_fecha'
+           when t.fecha_limite < now()                       then 'vencida'
+           when t.fecha_limite < now() + interval '7 days'   then 'semana'
+           else 'despues'
+         end
+  from arbol a
+  join tareas t on t.id = a.id
+  cross join lateral (
+    select count(*)::int as partes,
+           count(*) filter (where x.estado = 'hecha')::int as partes_hechas
+    from tareas x where x.parent_id = t.id and x.estado <> 'cancelada'
+  ) h
+  order by a.ruta;
 $$;
 
 

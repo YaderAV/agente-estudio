@@ -6,7 +6,7 @@
 // =============================================================
 
 import {
-  h, api, enviar, agente, formulario, dialogo, confirmar, avisar, cambio, estado, hoy, hora,
+  h, api, enviar, agente, formulario, dialogo, confirmar, avisar, cambio, estado, hoy, hora, vaciar,
   fechaISO, sumarDias, diaLargo, fechaHora, cuando, minTexto, chipMateria, ir, p2, ico,
 } from "./nucleo.js";
 
@@ -47,6 +47,119 @@ export function nuevaTarea({ materia = "", fecha = "" } = {}) {
 
 export const completarTarea = async (id) => hecho(await enviar(`/tareas/${id}/completar`), "Hecha.");
 
+const abiertaEs = (t) => t.estado === "pendiente" || t.estado === "en_progreso";
+
+// La casilla redonda de una tarea o una parte: marca como hecha o la
+// reabre. Lo que pasa con el proyecto (cerrarse con la ultima parte,
+// reabrirse si una parte vuelve a abrirse, cerrar sus partes si se
+// marca el) lo hace el trigger trg_tareas_completada; aqui solo se avisa.
+// t.partes / t.partes_hechas vienen de tareas_del_curso(); padre es el
+// proyecto de esta parte, si se conoce.
+export function casillaTarea(t, { padre = null, alCambiar = cambio } = {}) {
+  const hecha = t.estado === "hecha";
+  const b = h("button", { class: "casilla-tarea" + (hecha ? " hecha" : ""), type: "button",
+    title: hecha ? "Reabrir" : "Marcar como hecha", "aria-pressed": hecha ? "true" : "false",
+    "aria-label": `${hecha ? "Reabrir" : "Marcar como hecha"}: ${t.titulo}` }, ico("ok"));
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      if (hecha) {
+        await enviar(`/tareas/${t.id}`, { estado: "pendiente" }, "PATCH");
+        avisar(padre?.estado === "hecha" ? `Reabierta. "${padre.titulo}" vuelve a pendientes.` : `"${t.titulo}" vuelve a pendientes.`);
+      } else {
+        const abiertas = (t.partes || 0) - (t.partes_hechas || 0);
+        if (abiertas > 0 && !(await confirmar(`¿Marcar "${t.titulo}" como hecho?`,
+          abiertas === 1 ? "Le queda 1 parte abierta: también quedará hecha."
+            : `Le quedan ${abiertas} partes abiertas: también quedarán hechas.`, "Marcar todo"))) return;
+        const r = await enviar(`/tareas/${t.id}/completar`);
+        const ultima = padre && abiertaEs(padre) && (padre.partes || 0) - (padre.partes_hechas || 0) === 1;
+        avisar(ultima ? `Listo. Era la última parte: "${padre.titulo}" quedó hecho.` : r?.mensaje || "Hecha.");
+      }
+      await alCambiar();
+    } catch (e) {
+      avisar(e.message, true);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  return b;
+}
+
+// Agregar una parte a una tarea: crear_tarea con parent_id. La materia
+// la hereda del proyecto (trigger), y si el proyecto ya estaba hecho
+// el mismo trigger lo reabre.
+export function campoParte(t, { alAgregar = cambio, alCerrar = null } = {}) {
+  const entrada = h("input", { class: "campo", maxlength: 200, placeholder: "Nueva parte y Enter…",
+    "aria-label": `Nueva parte de ${t.titulo}` });
+  // Sin <form>: este campo tambien vive dentro del formulario de una tarea.
+  const agregar = async () => {
+    const titulo = entrada.value.trim();
+    if (!titulo || entrada.disabled) return;
+    entrada.disabled = true;
+    try {
+      const r = await enviar("/tareas", { titulo, parent_id: t.id, tipo: "pendiente", origen: "manual" });
+      avisar(r?.duplicado ? r.mensaje : t.estado === "hecha" ? `Parte agregada: "${t.titulo}" vuelve a pendientes.` : "Parte agregada.");
+      entrada.value = "";
+      await alAgregar();
+    } catch (x) {
+      avisar(x.message, true);
+    } finally {
+      entrada.disabled = false;
+      if (entrada.isConnected) entrada.focus();
+    }
+  };
+  entrada.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      agregar();
+    } else if (e.key === "Escape" && alCerrar) {
+      e.preventDefault();
+      alCerrar();
+    }
+  });
+  return h("div", { class: "agregar-parte" }, entrada,
+    h("button", { class: "boton chico", type: "button", onclick: agregar }, ico("mas"), "Agregar"),
+    alCerrar ? h("button", { class: "boton chico fantasma", type: "button", onclick: alCerrar }, "Listo") : null);
+}
+
+// Las partes de una tarea dentro de su dialogo: se marcan, se reabren y
+// se agregan ahi mismo, sin cerrar el dialogo.
+function bloquePartes(t) {
+  const caja = h("div", { class: "partes-dialogo" });
+  let partes = [];
+  let proyecto = t;
+  const leer = (x) => {
+    proyecto = x;
+    partes = (x.subtareas || []).filter((s) => s.estado !== "cancelada");
+    proyecto.partes = partes.length;
+    proyecto.partes_hechas = partes.filter((s) => s.estado === "hecha").length;
+  };
+  const recargar = async (seguirEscribiendo = false) => {
+    const antes = proyecto.estado;
+    leer(await api(`/tareas/${t.id}`));
+    t.subtareas = proyecto.subtareas;    // "Ya la hice" cuenta las partes al dia
+    pintar();
+    if (seguirEscribiendo) caja.querySelector(".agregar-parte input")?.focus();
+    cambio();
+    if (antes !== proyecto.estado && proyecto.estado === "hecha") avisar(`"${proyecto.titulo}" quedó hecho con su última parte.`);
+  };
+  const pintar = () => {
+    const { partes: n, partes_hechas: hechas } = proyecto;
+    vaciar(caja,
+      h("label", { class: "rotulo" }, n ? `Partes · ${hechas} de ${n} hechas` : "Partes"),
+      n ? h("div", { class: "barra", style: { margin: "2px 0 4px" } }, h("i", { style: { width: (100 * hechas) / n + "%" } })) : null,
+      n ? h("div", { class: "lista" }, partes.map((s) => h("div", { class: "item" + (s.estado === "hecha" ? " hecha" : "") },
+        casillaTarea(s, { padre: proyecto, alCambiar: () => recargar() }),
+        h("div", { class: "crece" }, h("div", { class: "titulo" }, s.titulo),
+          s.fecha_limite && s.estado !== "hecha" ? h("div", { class: "meta" }, cuando(s.fecha_limite)) : null))))
+        : h("div", { class: "pequeno tenue" }, "Divide lo grande en pasos y márcalos a medida que avances."),
+      abiertaEs(proyecto) || n ? campoParte(proyecto, { alAgregar: () => recargar(true) }) : null);
+  };
+  leer(t);
+  pintar();
+  return caja;
+}
+
 export async function estudiarAhora({ tarea_id = null, tema_id = null } = {}) {
   hecho(await enviar("/estudio/iniciar", { tarea_id, tema_id }), "Sesión iniciada.");
 }
@@ -55,7 +168,7 @@ export async function verTarea(id) {
   const t = await api(`/tareas/${id}`);
   const abierta = t.estado === "pendiente" || t.estado === "en_progreso";
   const codigo = estado.cursos.find((c) => c.materia_id === t.materia_id)?.codigo;
-  const sub = [codigo, t.tipo, abierta ? null : t.estado,
+  const sub = [codigo, t.tipo === "pendiente" ? null : t.tipo, abierta ? null : t.estado,
     t.esfuerzo_real_min ? `llevas ${minTexto(t.esfuerzo_real_min)}` : null].filter(Boolean).join(" · ");
   return formulario({
     titulo: t.titulo, sub,
@@ -69,11 +182,7 @@ export async function verTarea(id) {
         valor: t.esfuerzo_est_min },
       { n: "peso_nota", rotulo: "Peso en la nota (%)", tipo: "numero", min: 0, max: 100, paso: "any",
         valor: t.peso_nota }],
-      t.subtareas?.length ? { nodo: h("div",
-        h("label", { class: "rotulo" }, `Partes · ${t.subtareas.filter((s) => s.estado === "hecha").length} de ${t.subtareas.length} hechas`),
-        h("div", { class: "lista" }, t.subtareas.map((s) => h("div", { class: "item" + (s.estado === "hecha" ? " hecha" : "") },
-          h("div", { class: "crece" }, h("div", { class: "titulo" }, s.titulo),
-            h("div", { class: "meta" }, s.estado === "hecha" ? "hecha" : cuando(s.fecha_limite))))))) } : null,
+      abierta || t.subtareas?.length ? { nodo: bloquePartes(t) } : null,
     ],
     extra: abierta ? [
       { texto: "Cancelarla", clase: "fantasma peligro", al: async () => {
@@ -81,7 +190,13 @@ export async function verTarea(id) {
         hecho(await enviar(`/tareas/${id}`, { estado: "cancelada" }, "PATCH"), "Cancelada.");
       } },
       { texto: "Estudiar ahora", al: () => estudiarAhora({ tarea_id: id }) },
-      { texto: "Ya la hice", al: () => completarTarea(id) },
+      { texto: "Ya la hice", al: async () => {
+        const n = (t.subtareas || []).filter(abiertaEs).length;
+        if (n && !(await confirmar(`¿Marcar "${t.titulo}" como hecho?`,
+          n === 1 ? "Le queda 1 parte abierta: también quedará hecha." : `Le quedan ${n} partes abiertas: también quedarán hechas.`,
+          "Marcar todo"))) return false;
+        return completarTarea(id);
+      } },
     ] : [{ texto: "Reabrir", al: async () => hecho(await enviar(`/tareas/${id}`, { estado: "pendiente" }, "PATCH"), "Reabierta.") }],
     al: async (v) => hecho(await enviar(`/tareas/${id}`, {
       titulo: v.titulo !== t.titulo ? v.titulo : null,

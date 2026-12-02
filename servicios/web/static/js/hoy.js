@@ -9,7 +9,7 @@ import {
   minTexto, reloj, diaSemana, fechaHora, avisar,
 } from "./nucleo.js";
 import {
-  nuevaTarea, verTarea, completarTarea, planear, confirmarPlan, marcarSesion, iniciarSesion,
+  nuevaTarea, verTarea, casillaTarea, planear, confirmarPlan, marcarSesion, iniciarSesion,
   terminarSesion, abrirDelCalendario,
 } from "./acciones.js";
 
@@ -30,16 +30,16 @@ function chipFecha(e) {
   return h("span", { class: "chip" + clase }, d != null && d < 0 ? "vencida · " + cuando(e.fecha_limite, false) : cuando(e.fecha_limite));
 }
 
+// La misma casilla que en Pendientes: marca o reabre, y pregunta antes
+// de cerrar un proyecto que aun tiene partes abiertas.
 export function filaEntrega(e) {
   const hecha = e.estado === "hecha";
-  const marcar = botonAccion("", () => completarTarea(e.id), "chico", "ok");
-  marcar.title = "Marcar como hecha";
-  marcar.setAttribute("aria-label", "Marcar como hecha");
   return h("div", { class: "item" + (hecha ? " hecha" : "") },
-    hecha ? h("span", { class: "chip ok" }, "✓") : marcar,
+    casillaTarea({ ...e, partes: e.subtareas_abiertas || 0, partes_hechas: 0 }),
     h("div", { class: "crece", style: { cursor: "pointer" }, onclick: () => verTarea(e.id).catch((x) => avisar(x.message, true)) },
       h("div", { class: "titulo" }, e.titulo),
       h("div", { class: "meta fila envuelve", style: { gap: "6px" } }, chipMateria(e.codigo, e.color), e.tipo,
+        e.proyecto ? `· parte de "${e.proyecto}"` : null,
         e.peso_nota ? `· ${Number(e.peso_nota)}%` : null,
         e.esfuerzo_est_min ? `· ${minTexto(e.esfuerzo_est_min)}` : null,
         e.subtareas_abiertas ? `· ${e.subtareas_abiertas} partes abiertas` : null)),

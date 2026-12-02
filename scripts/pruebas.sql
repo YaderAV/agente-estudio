@@ -92,6 +92,12 @@ select titulo, estado from tareas where id = :'proyecto_id';
 \echo '== 6. TRIGGER: reabrir una tarea limpia completada_en (CHECK coherente)'
 update tareas set estado = 'en_progreso' where id = :'sub_b';
 select titulo, estado, completada_en from tareas where id = :'sub_b';
+do $$ begin
+  assert (select completada_en from tareas where titulo = 'Sub B') is null,
+    'al salir de hecha, completada_en deberia quedar vacia';
+  assert (select estado from tareas where titulo = 'Proyecto de prueba') = 'pendiente',
+    'reabrir una parte deberia reabrir su proyecto: no puede estar hecho con una parte abierta';
+end $$;
 
 \echo
 \echo '== 7. AUDITORIA (trigger AFTER con OLD y NEW)'
@@ -264,6 +270,63 @@ do $$ begin
 end $$;
 
 \echo
+\echo '== 19b. PARTES: heredan la materia; abrir o cerrar una parte mueve al proyecto'
+select crear_tarea('Informe por partes', 'TST1001', 'proyecto',
+                   a_timestamp_local((current_date + 20)::text)) ->> 'id' as inf \gset
+select crear_tarea('Parte A', p_parent_id => :'inf') ->> 'id' as pa \gset
+select crear_tarea('Parte B', p_parent_id => :'inf') ->> 'id' as pb \gset
+do $$ begin
+  assert (select count(*) from tareas t join materias m on m.id = t.materia_id
+          where t.titulo in ('Parte A', 'Parte B') and m.codigo = 'TST1001') = 2,
+    'una parte creada sin materia deberia heredar la de su proyecto';
+end $$;
+select completar_tarea(:'pa') ->> 'mensaje' as parte_a;
+select completar_tarea(:'pb') ->> 'mensaje' as parte_b;
+do $$ begin
+  assert (select estado from tareas where titulo = 'Informe por partes') = 'hecha',
+    'con todas sus partes hechas el proyecto se cierra solo';
+end $$;
+select crear_tarea('Parte C', p_parent_id => :'inf') ->> 'id' as pc2 \gset
+do $$ begin
+  assert (select estado from tareas where titulo = 'Informe por partes') = 'pendiente',
+    'una parte nueva deberia reabrir el proyecto que estaba hecho';
+end $$;
+select completar_tarea(:'pc2') ->> 'mensaje' as parte_c;
+select actualizar_tarea(:'pa', p_estado => 'pendiente') ->> 'mensaje' as parte_a_reabierta;
+do $$ begin
+  assert (select estado from tareas where titulo = 'Informe por partes') = 'pendiente',
+    'reabrir una parte deberia reabrir el proyecto';
+end $$;
+select completar_tarea(:'inf') ->> 'mensaje' as proyecto;
+do $$ begin
+  assert (select count(*) from tareas where titulo in ('Parte A', 'Parte B', 'Parte C')
+            and estado = 'hecha') = 3,
+    'marcar el proyecto como hecho deberia marcar las partes que le faltaban';
+end $$;
+
+-- El arbol del curso: cada proyecto seguido de sus partes (WITH RECURSIVE).
+select repeat('    ', nivel) || titulo as tarea, estado, partes, partes_hechas, grupo
+from tareas_del_curso('TST1001');
+do $$
+declare r record; i int := 0; v_proyecto int; v_parte int;
+begin
+  for r in select * from tareas_del_curso('TST1001') loop
+    i := i + 1;
+    if r.titulo = 'Informe por partes' then
+      v_proyecto := i;
+      assert r.nivel = 0 and r.partes = 3 and r.partes_hechas = 3,
+        'el proyecto deberia salir en el nivel 0 con 3 de 3 partes hechas';
+    elsif r.titulo = 'Parte A' then
+      v_parte := i;
+      assert r.nivel = 1 and r.grupo = 'hecha', 'la parte deberia salir un nivel abajo, como hecha';
+    end if;
+  end loop;
+  assert v_proyecto < v_parte, 'cada proyecto deberia salir antes que sus partes';
+  assert not exists (select 1 from tareas_del_curso('TST1001') where estado = 'cancelada'),
+    'las tareas canceladas no deberian salir';
+end $$;
+
+\echo
 \echo '== 20. EVENTOS: crear, mover (conserva la duracion) y eliminar con rastro en auditoria'
 select crear_evento('Cita de prueba', a_timestamp_local((current_date + 3)::text || 'T15:00'),
                     a_timestamp_local((current_date + 3)::text || 'T16:30'), 'salud') ->> 'id' as ev \gset
@@ -362,7 +425,7 @@ do $$ begin
     'cerrar el semestre no debe dejar como HECHO un proyecto que nunca se termino';
   assert (select completada_en from tareas where titulo = 'Proyecto sin terminar') is null,
     'un proyecto cancelado no lleva fecha de completado';
-  assert (select estado from tareas where titulo = 'Proyecto de prueba') = 'hecha',
+  assert (select estado from tareas where titulo = 'Informe por partes') = 'hecha',
     'lo que ya estaba hecho sigue hecho';
 end $$;
 

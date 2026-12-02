@@ -50,7 +50,7 @@ let rutaAnterior = null;
 // Con la API de View Transitions del navegador: la pantalla vieja y la
 // nueva se animan entre si (estilos en estilos.css, "transiciones").
 // Sin esa API, o si el sistema pide menos movimiento, se cambia directo.
-const ORDEN_PESTANAS = ["clases", "temas", "prerrequisitos", "materiales", "evaluaciones", "palacios"];
+const ORDEN_PESTANAS = ["clases", "pendientes", "temas", "prerrequisitos", "materiales", "evaluaciones", "palacios"];
 const quieto = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function tipoDeCambio(r, antes) {

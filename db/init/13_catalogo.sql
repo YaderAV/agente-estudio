@@ -85,8 +85,9 @@ comment on procedure sp_cerrar_semestre is 'Archiva un semestre: cancela lo que 
 comment on procedure sp_mantenimiento is 'Mantenimiento periodico. Hace COMMIT entre pasos: si el ultimo falla, los anteriores ya quedaron guardados. Por eso es PROCEDURE y no FUNCTION (una funcion no puede hacer COMMIT). Debe llamarse con CALL fuera de una transaccion explicita. Sin clausula SET: un procedimiento con SET no puede hacer COMMIT.';
 comment on function fn_set_actualizado_en is 'Trigger BEFORE UPDATE: pone actualizado_en = now() en la fila que cambia.';
 comment on function fn_normalizar_materia is 'Trigger BEFORE: deja el codigo en mayusculas y sin espacios, y el color en mayusculas, para que UNIQUE detecte duplicados.';
-comment on function fn_tareas_estado is 'Trigger BEFORE: si la tarea pasa a ''hecha'' pone completada_en; si sale de ''hecha'' la borra. Mantiene el CHECK de coherencia.';
-comment on function fn_tareas_completada is 'Trigger AFTER: al completar o cancelar una tarea descarta sus sesiones futuras, cancela subtareas si se cancelo, y cierra el proyecto padre si ya no le quedan subtareas abiertas.';
+comment on function fn_tareas_estado is 'Trigger BEFORE: si la tarea pasa a ''hecha'' pone completada_en; si sale de ''hecha'' la borra (mantiene el CHECK de coherencia). Una parte creada sin materia hereda la de su proyecto.';
+comment on function fn_tareas_completada is 'Trigger AFTER: al completar o cancelar una tarea descarta sus sesiones futuras y lleva a sus partes abiertas al mismo estado; cierra el proyecto padre si ya no le quedan partes abiertas. Si una parte se crea o se reabre, reabre el proyecto que estaba hecho.';
+comment on trigger trg_tareas_completada on tareas is 'Sin WHEN: en un trigger de INSERT no existe OLD, asi que la condicion "cambio el estado" se revisa dentro de la funcion.';
 comment on function fn_sesion_completada is 'Trigger AFTER: una sesion de estudio completada actualiza el ultimo contacto del tema y suma los minutos al esfuerzo real de la tarea.';
 comment on function fn_propuestas_resuelta is 'Trigger BEFORE: pone resuelta_en cuando una propuesta deja de estar pendiente.';
 comment on function fn_proteger_semestre_cerrado is 'Trigger BEFORE INSERT: impide crear tareas en un semestre inactivo cuya fecha de fin ya paso.';
@@ -125,6 +126,7 @@ comment on view v_panel_sesiones is 'Lo que el panel muestra en "Seguridad". Sin
 comment on view v_panel_accesos is 'Intentos de entrar al panel, los recientes primero.';
 comment on function calendario is 'Todo lo de un rango de fechas para el calendario del panel (clases, eventos, entregas y sesiones) en un solo viaje a la base.';
 comment on function tablero is 'Los datos de la pantalla Hoy del panel en un solo jsonb: agenda del dia, entregas, racha y pendientes.';
+comment on function tareas_del_curso is 'Las tareas de un curso como arbol: cada proyecto seguido de sus partes (y las partes de sus partes), en orden de entrega. WITH RECURSIVE baja por parent_id desde las tareas raiz; la columna ruta (la fecha de cada ancestro) ordena en profundidad, y visitados corta un ciclo si alguien encadenara A -> B -> A desde fuera de la API. grupo dice en que seccion va cada tarea: vencida, semana (vence en 7 dias), despues, sin_fecha o hecha. Las canceladas no salen.';
 comment on function uso_llm_por_proposito is 'Uso de los modelos por clase de trabajo Cada llamada a un modelo queda en uso_llm con su proposito (decidir, redactar, sintetizar, palacio, extraccion...). Esta funcion responde "que modelo hizo que, y cuanto tardo": con ella se ve en el panel si repartir el trabajo entre la nube y el modelo local esta sirviendo.';
 comment on function dia_desde_texto is 'Dia de la semana desde texto: "lunes".."domingo" (con o sin tilde) o "1".."7" (ISO). NULL si no lo entiende.';
 comment on function guardar_semestre is 'Crea o actualiza un semestre desde el panel; usa sp_configurar_semestre y sp_activar_semestre.';

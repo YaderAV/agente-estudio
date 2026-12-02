@@ -235,11 +235,25 @@ Los archivos subidos se guardan en el volumen `agente_subidos`, dentro de Docker
 tu PC, y entran en los respaldos (sección 11). Los cargados desde el panel tienen un
 botón para borrarlos.
 
-### Entregas y parciales
+### Entregas, pendientes y sus partes
 
-En **Calendario** o en el curso → **Evaluaciones** → *Entrega*. Con la fecha y el
-tiempo que calculas, el planificador les reserva sesiones de estudio. También se
-pueden pedir al agente: "anota el parcial 2 de bases de datos para el 15 de marzo".
+Cada curso tiene la pestaña **Pendientes**:
+
+- Escribe algo en *Anota algo pendiente…* y Enter: queda anotado sin fecha.
+  *Entrega con fecha* abre el formulario completo (tipo, fecha, tiempo, peso en la nota).
+- Lo grande se divide: **Partes** en una tarea, escribe cada paso y Enter. Se ve el
+  avance (*2 de 5 partes*) y cada parte se marca con su círculo.
+- Al marcar la **última parte**, el proyecto queda hecho solo; si reabres una parte o
+  le agregas otra, el proyecto vuelve a pendientes. Si marcas el proyecto con partes
+  abiertas, pregunta y las marca todas. Eso lo hace la base (un trigger), así que
+  pasa igual si lo hace el agente.
+- Se agrupa en *Vencidas*, *Esta semana*, *Más adelante* y *Sin fecha*; lo hecho
+  queda abajo, en *Hechas*.
+
+**Evaluaciones** muestra solo lo que cuenta para la nota (parciales, quices, talleres,
+entregas) y cuánto de la nota ya presentaste. Con la fecha y el tiempo que calculas,
+el planificador les reserva sesiones de estudio. También se pueden pedir al agente:
+"anota el parcial 2 de bases de datos para el 15 de marzo".
 
 ---
 
@@ -261,9 +275,9 @@ la red).
 - **Hoy**: agenda del día, entregas cercanas, sesiones de estudio y racha.
 - **Calendario**: semana, 3 días o mes. Clic en un hueco = evento nuevo; *Planear*
   arma un plan de estudio en tus huecos libres.
-- **Cursos**: por materia, las clases (con transcripción y resumen), temas,
-  prerrequisitos (el grafo: qué hay que entender antes de cada tema), materiales y
-  evaluaciones.
+- **Cursos**: por materia, las clases (con transcripción y resumen), los
+  pendientes con sus partes, temas, prerrequisitos (el grafo: qué hay que entender
+  antes de cada tema), materiales y evaluaciones.
 - **Estudio**: palacios mentales por clase y repaso espaciado (tarjetas).
 - **Bandeja**: lo detectado en clase esperando tu visto bueno.
 - **Semestre**: el semestre activo, sus materias y el horario.

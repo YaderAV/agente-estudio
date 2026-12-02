@@ -404,6 +404,52 @@ dialog h2 { margin-bottom: 4px; }
 .grafo-ruta .titulo { font-weight: 600; }
 .muestra { width: 12px; height: 12px; border-radius: 50%; flex: none; margin: 4px 10px 0 0; display: inline-block; }
 
+/* ---------- pendientes y evaluaciones de un curso (pendientes.js) ---------- */
+.agregar-rapido, .agregar-parte { display: flex; gap: 8px; align-items: center; }
+.agregar-rapido { margin-bottom: 6px; }
+.agregar-parte { margin-top: 6px; }
+.agregar-parte .campo { min-height: 34px; padding: 6px 10px; }
+.arbol { display: grid; }
+.arbol > .nodo { padding: 11px 2px; border-bottom: 1px solid var(--borde); }
+.arbol > .nodo:last-child { border-bottom: 0; }
+.fila-tarea { display: flex; align-items: center; gap: 11px; }
+.fila-tarea .titulo { font-weight: 600; }
+.fila-tarea .meta { font-size: 13px; color: var(--suave); gap: 3px 12px; margin-top: 1px; }
+.nodo.parte { padding: 5px 0; }
+.nodo.parte > .fila-tarea .titulo { font-weight: 500; }
+.nodo.hecha > .fila-tarea .titulo { text-decoration: line-through; color: var(--tenue); }
+.partes { margin: 8px 0 0 10px; padding-left: 22px; border-left: 2px solid var(--borde); display: grid; }
+.partes > .agregar { justify-self: start; margin-top: 2px; }
+.progreso { display: inline-flex; align-items: center; gap: 8px; }
+.progreso .barra { width: 90px; height: 5px; --c: var(--ok); }
+.casilla-tarea {
+  width: 22px; height: 22px; padding: 0; flex: none; border-radius: 50%; cursor: pointer;
+  border: 2px solid var(--tenue); background: none; color: transparent; display: grid; place-items: center;
+  transition: background .15s, border-color .15s, color .15s, transform .1s;
+}
+.casilla-tarea svg.ico { width: 14px; height: 14px; stroke-width: 3; }
+.casilla-tarea:hover { border-color: var(--ok); color: var(--ok); }
+.casilla-tarea:active { transform: scale(.88); }
+.casilla-tarea.hecha { background: var(--ok); border-color: var(--ok); color: #fff; }
+.casilla-tarea.hecha:hover { filter: brightness(1.12); color: #fff; }
+.casilla-tarea:disabled { opacity: .5; cursor: default; }
+details.hechas { margin-top: 22px; }
+details.hechas > summary {
+  cursor: pointer; font-size: 13px; color: var(--suave); font-weight: 650; text-transform: uppercase;
+  letter-spacing: .05em; margin-bottom: 8px;
+}
+.partes-dialogo .lista > .item { padding: 7px 2px; }
+.barra-nota { display: flex; height: 10px; border-radius: 6px; background: var(--hundido); overflow: hidden; margin: 10px 0 8px; }
+.barra-nota > i { display: block; height: 100%; }
+.barra-nota .presentado, .muestra.presentado { background: var(--ok); }
+.barra-nota .por-presentar, .muestra.por-presentar { background: var(--acento); }
+.muestra { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--hundido);
+           margin-right: 6px; vertical-align: -1px; }
+@media (max-width: 720px) {
+  .partes { margin-left: 4px; padding-left: 14px; }
+  .agregar-rapido .boton { padding: 7px 10px; }
+}
+
 /* ---------- transiciones entre pantallas, pestanas y recargas (app.js) ---------- */
 /* View Transitions: el navegador toma una foto de la pantalla vieja y anima
    el paso a la nueva. "seccion" = otra seccion del menu (sale y sube);

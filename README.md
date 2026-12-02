@@ -310,7 +310,7 @@ tuya y `docker compose up -d web`).
 |---|---|
 | **Hoy** | agenda del día, entregas, "¿estudiaste?" para las sesiones que pasaron, racha y mapa de calor |
 | **Calendario** | semana, 3 días o mes: clases, eventos, entregas y sesiones de estudio (propuestas y confirmadas). Clic en un hueco = evento nuevo; *Planear* arma el plan |
-| **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), temas y puentes entre materias, materiales, evaluaciones y palacios |
+| **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), pendientes con sus partes (árbol de `tareas_del_curso`, `WITH RECURSIVE`), temas y puentes entre materias, materiales, evaluaciones con su peso en la nota, y palacios |
 | **Estudio** | palacios mentales por clase (recorrido guiado, "ponerme a prueba", imprimir), recorridos propios y repaso espaciado FSRS |
 | **Bandeja** | lo que el agente oyó en clase (talleres, parciales) esperando tu visto bueno |
 | **Semestre** | crear y editar el semestre, sus materias y el horario; activar un semestre archivado |

@@ -60,14 +60,21 @@ create or replace trigger trg_materias_normalizar
 
 
 -- -------------------------------------------------------------
--- 3. Coherencia de estado en tareas (BEFORE INSERT OR UPDATE)
+-- 3. Coherencia de la tarea (BEFORE INSERT OR UPDATE)
 -- -------------------------------------------------------------
 -- La restriccion tarea_completada_coherente exige que estado='hecha'
 -- y completada_en vayan juntos. En vez de obligar a cada cliente a
 -- mandar las dos columnas, el trigger pone la fecha solo.
+-- Ademas, una parte que se crea sin materia hereda la de su proyecto:
+-- asi aparece en el curso aunque quien la cree (el agente, DBeaver)
+-- solo diga de que proyecto es.
 create or replace function fn_tareas_estado() returns trigger
 language plpgsql as $$
 begin
+  if tg_op = 'INSERT' and new.parent_id is not null and new.materia_id is null then
+    select materia_id into new.materia_id from tareas where id = new.parent_id;
+  end if;
+
   if new.estado = 'hecha' and new.completada_en is null then
     new.completada_en := now();
   elsif new.estado <> 'hecha' then
@@ -82,14 +89,20 @@ create or replace trigger trg_tareas_estado
 
 
 -- -------------------------------------------------------------
--- 4. Efectos de cerrar una tarea (AFTER UPDATE)
+-- 4. Proyectos y sus partes (AFTER INSERT OR UPDATE OF estado)
 -- -------------------------------------------------------------
+-- Al cerrar una tarea (hecha o cancelada):
 -- a) Las sesiones de estudio futuras de esa tarea ya no hacen falta.
--- b) Cancelar un proyecto cancela las subtareas que le quedaban.
--- c) Si a un proyecto ABIERTO ya no le quedan subtareas pendientes y
---    al menos una se hizo, el proyecto se marca como hecho. Eso
---    dispara este mismo trigger sobre el padre, asi que sube por el
---    arbol de proyectos hasta donde haga falta.
+-- b) Cancelar un proyecto cancela las partes que le quedaban, y
+--    marcarlo como hecho marca hechas las que faltaban: quien dice
+--    "ya lo entregue" no deja partes colgando en pendientes.
+-- c) Si a un proyecto ABIERTO ya no le quedan partes pendientes y al
+--    menos una se hizo, el proyecto se marca como hecho.
+-- Al abrir una parte (una nueva, o una hecha que se reabre):
+-- d) Si su proyecto estaba hecho, se reabre: no puede estar terminado
+--    con una parte por hacer.
+-- Cada cambio al padre dispara este mismo trigger sobre el, asi que
+-- (c) y (d) suben por el arbol de proyectos hasta donde haga falta.
 --
 -- Las dos condiciones de (c) importan. Sin ellas, sp_cerrar_semestre
 -- (que cancela todo de un golpe) dejaba los proyectos sin terminar
@@ -98,34 +111,46 @@ create or replace trigger trg_tareas_estado
 create or replace function fn_tareas_completada() returns trigger
 language plpgsql as $$
 begin
-  update sesiones_estudio
-  set estado = 'omitida'
-  where tarea_id = new.id
-    and estado in ('propuesta','agendada')
-    and inicio_programado > now();
-
-  if new.estado = 'cancelada' then
-    update tareas set estado = 'cancelada'
-    where parent_id = new.id and estado in ('pendiente','en_progreso');
+  if tg_op = 'UPDATE' and old.estado is not distinct from new.estado then
+    return null;
   end if;
 
-  if new.parent_id is not null
-     and not exists (select 1 from tareas
-                     where parent_id = new.parent_id
-                       and estado in ('pendiente','en_progreso'))
-     and exists (select 1 from tareas
-                 where parent_id = new.parent_id and estado = 'hecha') then
-    update tareas set estado = 'hecha'
-    where id = new.parent_id and estado in ('pendiente','en_progreso');
+  -- Cerrar solo cuenta como cambio: una tarea que se inserta ya hecha
+  -- (importada, de la demo) no arrastra a su proyecto.
+  if tg_op = 'UPDATE' and new.estado in ('hecha','cancelada') then
+    update sesiones_estudio
+    set estado = 'omitida'
+    where tarea_id = new.id
+      and estado in ('propuesta','agendada')
+      and inicio_programado > now();
+
+    update tareas set estado = new.estado
+    where parent_id = new.id and estado in ('pendiente','en_progreso');
+
+    if new.parent_id is not null
+       and not exists (select 1 from tareas
+                       where parent_id = new.parent_id
+                         and estado in ('pendiente','en_progreso'))
+       and exists (select 1 from tareas
+                   where parent_id = new.parent_id and estado = 'hecha') then
+      update tareas set estado = 'hecha'
+      where id = new.parent_id and estado in ('pendiente','en_progreso');
+    end if;
+
+  elsif new.estado in ('pendiente','en_progreso') and new.parent_id is not null then
+    -- La parte quedo abierta: nueva, o reabierta desde hecha/cancelada.
+    update tareas set estado = 'pendiente'
+    where id = new.parent_id and estado = 'hecha';
   end if;
 
   return null;   -- en AFTER el valor de retorno se ignora
 end $$;
 
+-- Sin WHEN: en un trigger de INSERT no existe OLD, asi que la
+-- condicion "cambio el estado" se revisa dentro de la funcion.
 create or replace trigger trg_tareas_completada
-  after update of estado on tareas
+  after insert or update of estado on tareas
   for each row
-  when (new.estado in ('hecha','cancelada') and old.estado is distinct from new.estado)
   execute function fn_tareas_completada();
 
 

@@ -254,7 +254,7 @@ def ver_tarea(tarea_id: UUID):
         raise HTTPException(404, "No existe esa tarea.")
     t["subtareas"] = filas(
         "select id, titulo, estado, fecha_limite from tareas where parent_id = %s "
-        "order by fecha_limite nulls last", (tarea_id,))
+        "order by fecha_limite nulls last, creado_en, titulo", (tarea_id,))
     return t
 
 
