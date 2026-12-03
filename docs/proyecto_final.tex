@@ -13,6 +13,7 @@
 \usepackage{enumitem}
 \usepackage[font=small,labelfont=bf,skip=4pt]{caption}
 \usepackage{xcolor}
+\usepackage{graphicx,pdflscape,afterpage}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,shapes.geometric}
 \usepackage[hidelinks]{hyperref}
@@ -22,6 +23,7 @@
 \setlist{nosep,leftmargin=1.2em}
 \renewcommand{\arraystretch}{1.12}
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{D}{@{}>{\ttfamily}p{3.15cm}p{5.6cm}L@{}}  % columnas del diccionario de datos
 \newcommand{\cod}[1]{\texttt{#1}}
 
 \newcommand{\autores}{Luis Alfonso Herrera · María Sánchez · Eliud Quiroz · Yader Vega ·
@@ -59,16 +61,21 @@ calendarios externos. \textbf{Datos actuales:} 7 materias, 68 clases, 2.572 frag
 % =============================================================
 \section{Modelo de datos}
 
-\begin{figure}[h]
+% El diagrama va en una pagina apaisada propia, justo despues de la pagina en curso.
+\afterpage{%
+\begin{landscape}
   \centering
-  \input{figuras/er.tikz}
-  \caption{Modelo entidad-relación (27 tablas). Cada línea es una llave foránea y el punto marca el
-  lado \emph{muchos}; la línea vertical junta las tablas que apuntan a \cod{materias}. Se omiten
-  algunas FK opcionales (\cod{materiales}, \cod{sesiones\_estudio} y \cod{tarjetas} también apuntan
-  a \cod{temas}).}
-\end{figure}
+  \includegraphics[width=\linewidth,height=0.87\textheight,keepaspectratio]{Diagrama_ER.png}
+  \captionof{figure}{Modelo entidad-relación (27 tablas), obtenido por ingeniería inversa del esquema
+  con MySQL Workbench. Notación pata de gallo: cada línea es una llave foránea; la línea continua
+  marca una relación identificadora (la FK es parte de la llave primaria, como en
+  \cod{sesion\_temas}) y la punteada una no identificadora. Workbench muestra los tipos con su
+  equivalente en MySQL (\cod{uuid} como \cod{CHAR(36)}, \cod{vector} y \cod{jsonb} como
+  \cod{JSON}); los tipos reales de PostgreSQL están en el diccionario.}\label{fig:er}
+\end{landscape}}
 
-Todo cuelga de \cod{materias}, que pertenece a un \cod{semestre}: un semestre nuevo es una fila, no
+El modelo completo, con columnas y llaves, está en la figura~\ref{fig:er}
+(página~\pageref{fig:er}). Todo cuelga de \cod{materias}, que pertenece a un \cod{semestre}: un semestre nuevo es una fila, no
 una base nueva, y archivarlo es apagar \cod{activo}. El modelo está en \textbf{tercera forma normal}:
 cada dato vive en un solo lugar (el profesor en \cod{materias}; el salón en \cod{bloques\_horario},
 porque cambia según el día) y las relaciones muchos a muchos usan tablas intermedias
@@ -93,8 +100,10 @@ defecto) está en el anexo \cod{docs/anexo\_diccionario.pdf}, generado del catá
 Todas las llaves primarias son \cod{uuid}, salvo las bitácoras (\cod{bigserial}, porque importa el
 orden) y las tablas intermedias (llave compuesta).
 
-{\footnotesize
-\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{3.15cm}p{5.6cm}L@{}}
+% Un tabularx por grupo, para que la pagina pueda cortarse entre grupos (con longtable,
+% \afterpage no pone el diagrama ER en la pagina siguiente).
+{\footnotesize\setlength{\parskip}{0pt}
+\begin{tabularx}{\linewidth}{D}
 \toprule
 \textrm{Tabla} & Qué guarda & Llaves foráneas y restricciones \\
 \midrule
@@ -102,6 +111,8 @@ orden) y las tablas intermedias (llave compuesta).
 semestres & Semestre: nombre, fechas, \cod{activo} & solo uno activo; fin $>$ inicio \\
 materias & Código, NRC, nombre, profesor, color & $\to$ semestres; únicos (semestre, código) y (semestre, NRC) \\
 bloques\_horario & Clase fija semanal: día, horas, salón & $\to$ materias (compuesta); exclusión sin cruces \\
+\end{tabularx}\par
+\begin{tabularx}{\linewidth}{D}
 \multicolumn{3}{@{}l}{\textit{Clases y temas}}\\
 sesiones\_clase & Clase dictada: fecha, tema, resumen & $\to$ materias, bloques; única (materia, fecha, hora) \\
 transcripciones & Texto completo de la clase & $\to$ sesiones\_clase (1:1, único) \\
@@ -111,18 +122,24 @@ sesion\_temas & N:M clase–tema & PK (clase, tema); $\to$ ambas \\
 tema\_puentes & Mismo concepto en dos materias & PK (tema\_a, tema\_b), \cod{tema\_a < tema\_b} \\
 materiales & Archivos y enlaces & $\to$ semestres, materias, temas; ruta o URL obligatoria \\
 propuestas & Lo detectado en clase, por aprobar (\cod{jsonb}) & $\to$ transcripcion\_chunks \\
+\end{tabularx}\par
+\begin{tabularx}{\linewidth}{D}
 \multicolumn{3}{@{}l}{\textit{Agenda}}\\
 tareas & Entregas, parciales, proyectos & $\to$ materias, temas, tareas (padre) \\
 eventos & Citas con inicio y fin & $\to$ materias; índice GiST de rango \\
 sesiones\_estudio & Bloques de estudio y su estado & $\to$ materias, tareas, temas \\
 ideas & Ideas que pueden volverse tareas & $\to$ semestres, materias, tareas \\
 preferencias & Ajustes clave/valor del planificador & PK clave \\
+\end{tabularx}\par
+\begin{tabularx}{\linewidth}{D}
 \multicolumn{3}{@{}l}{\textit{Estudio}}\\
 recorridos & Lugares en orden (método de loci) & $4 \le$ lugares $\le 80$ \\
 palacios & Palacio mental de una clase & $\to$ materias, sesiones\_clase, recorridos \\
 palacio\_estaciones & Lugar, concepto e imagen & $\to$ palacios, temas \\
 tarjetas & Repaso espaciado (FSRS) & $\to$ temas, materias, clases, chunks, estaciones \\
 repasos & Cada repaso y su calificación (1–4) & $\to$ tarjetas \\
+\end{tabularx}\par
+\begin{tabularx}{\linewidth}{D}
 \multicolumn{3}{@{}l}{\textit{Bitácoras y sistema (sin llaves foráneas)}}\\
 auditoria & OLD/NEW en \cod{jsonb} de cada cambio & solo lectura para la app \\
 uso\_llm & Cada llamada a un modelo & --- \\
@@ -131,7 +148,7 @@ panel\_sesiones & Sesiones del panel (hash SHA-256) & hash único \\
 panel\_accesos & Intentos de login & --- \\
 grafo\_cola & Cambios de temas pendientes para Neo4j & --- \\
 \bottomrule
-\end{tabularx}}
+\end{tabularx}\par}
 
 % =============================================================
 \section{Arquitectura}
