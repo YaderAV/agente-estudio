@@ -373,6 +373,8 @@ def main():
     ap.add_argument("--yaml", required=True, type=Path, help="YAML real del semestre")
     ap.add_argument("--privado", type=Path, help="YAML privado con nombres y tramos a omitir")
     ap.add_argument("--salida", type=Path, default=Path("semilla"))
+    ap.add_argument("--solo", nargs="+", metavar="CLASE",
+                    help="Solo estas transcripciones (nombre sin .txt). Es lo que se publica.")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(args.yaml.read_text(encoding="utf-8"))
@@ -399,6 +401,7 @@ def main():
         p for p in args.carpeta.rglob("*.txt")
         if any(x.lower() == "clases" for x in p.relative_to(args.carpeta).parts)
         and (m := RE_ARCHIVO.match(p.stem)) and m.group("codigo").upper() in codigos
+        and (not args.solo or p.stem in args.solo)
         and not any(x.startswith(".") or x in ("node_modules", ".venv", "venv")
                     for x in p.relative_to(args.carpeta).parts))
     usados = set()
