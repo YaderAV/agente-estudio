@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 import carga
 import panel
 import rutas_grafo
+import rutas_practica
 import rutas_transcripcion
 from bd import filas, fn_escalar, fn_tabla, pool, procedimiento, resolver_materia, una
 
@@ -74,6 +75,8 @@ app.include_router(carga.router)
 app.include_router(rutas_grafo.router)
 # Transcribir grabaciones desde el panel (cola para Whisper): rutas_transcripcion.py
 app.include_router(rutas_transcripcion.router)
+# Quices, simulacros y seguimiento por concepto: rutas_practica.py
+app.include_router(rutas_practica.router)
 
 
 # =============================================================
@@ -492,6 +495,17 @@ def buscar(q: str, materia: Optional[str] = None, desde: Optional[date] = None,
         for r in res:
             r["sesion_clase_id"] = clase.get(r["chunk_id"])
     return res
+
+
+@app.get("/buscar/materiales", tags=["clases"])
+def buscar_materiales(q: str, materia: Optional[str] = None, tipo: Optional[str] = None,
+                      limite: int = Query(6, ge=1, le=30)):
+    """Busca en lo que dicen las diapositivas, talleres, parciales y lecturas, con su pagina."""
+    return fn_tabla("buscar_en_materiales", {
+        "query": "text", "embedding": "vector", "materia_id": "uuid",
+        "tipo": "text", "limite": "int",
+    }, query=q, embedding=embeber_consulta(q), materia_id=resolver_materia(materia),
+        tipo=tipo, limite=limite)
 
 
 @app.get("/clases", tags=["clases"])

@@ -48,8 +48,8 @@ AGENTE_PERMITIDO = ("chat", "historial", "salud", "calentar", "generar")
 # La API entera queda detras del login, salvo el control de acceso
 # mismo (eso lo maneja este servicio y nadie mas) y las rutas del
 # transcriptor: entregar el texto de una clase es cosa suya, no del
-# navegador.
-API_PROHIBIDO = ("acceso", "transcriptor")
+# navegador. "interno" trae las soluciones de quices sin responder.
+API_PROHIBIDO = ("acceso", "transcriptor", "interno")
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "

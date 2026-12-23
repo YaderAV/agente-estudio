@@ -610,6 +610,111 @@ begin
     'lo que sigue despues del rango no es falta de espacio';
 end $$;
 
+\echo '29. contenido de materiales: guardar, buscar por palabra y vector, repetidos'
+do $$
+declare
+  v_a uuid; v_b uuid; v_n int; v_r record;
+  v_vec text := '[1' || repeat(',0', 383) || ']';
+  v_chunks jsonb;
+begin
+  insert into materiales (titulo, tipo, ruta_archivo, extension) values
+    ('Zeta', 'diapositivas', 'prueba/a.pdf', 'pdf') returning id into v_a;
+  insert into materiales (titulo, tipo, ruta_archivo, extension) values
+    ('Zeta copia', 'taller', 'prueba/b.pdf', 'pdf') returning id into v_b;
+  v_chunks := jsonb_build_array(
+    jsonb_build_object('pagina', 7, 'pagina_fin', 8, 'texto', 'El zigurat xilofonico converge', 'embedding', v_vec));
+  perform guardar_lectura(v_a, 1, 10, now(), 8, 2, v_chunks);
+  perform guardar_lectura(v_b, 1, 10, now(), 8, 0, v_chunks);
+
+  select count(*) into v_n from buscar_en_materiales('zigurat xilofonico') where texto like 'El zigurat%';
+  assert v_n = 1, format('un fragmento repetido debe salir una vez, salio %s', v_n);
+  select * into v_r from buscar_en_materiales('zigurat', p_tipo => 'taller') limit 1;
+  assert v_r.material_id = v_b and v_r.pagina = 7, 'el filtro por tipo o la pagina fallan';
+  assert exists (select 1 from buscar_en_materiales('', v_vec::vector) where texto like 'El zigurat%'),
+    'debe encontrar solo con el vector';
+
+  perform guardar_lectura(v_a, 1, 11, now());
+  assert (select estado from material_lecturas where material_id = v_a) = 'sin_texto'
+     and not exists (select 1 from material_chunks where material_id = v_a), 'releer debe reemplazar';
+  perform guardar_lectura(v_a, 1, 11, now(), p_error => 'roto');
+  assert (select estado from material_lecturas where material_id = v_a) = 'error', 'debe quedar el error';
+  delete from materiales where id = v_b;
+  assert not exists (select 1 from material_chunks where material_id = v_b), 'borrar el material borra lo leido';
+end $$;
+
+\echo '30. practica: baraja, no revela antes de tiempo, errores a tarjetas y conceptos flojos'
+do $$
+declare
+  v_mat uuid; v_q uuid; v_j jsonb; v_x jsonb; v_id uuid; v_n int; v_ok int;
+begin
+  select id into v_mat from materias where codigo = 'TST1001';
+  v_j := guardar_quiz(jsonb_build_object('materia_id', v_mat, 'titulo', 'Quiz de prueba', 'preguntas', (
+    select jsonb_agg(jsonb_build_object('concepto', 'Concepto ' || (i % 20), 'enunciado', 'Pregunta zz ' || i,
+      'opciones', jsonb_build_array('buena', 'mala 1', 'mala 2', 'mala 3'), 'solucion', 'porque si'))
+    from generate_series(1, 40) i)));
+  assert (v_j ->> 'ok')::boolean, v_j ->> 'error';
+  v_q := (v_j ->> 'id')::uuid;
+  assert not exists (select 1 from preguntas where quiz_id = v_q and opciones[correcta] <> 'buena'),
+    'al barajar se perdio la correcta';
+  assert (select count(distinct correcta) from preguntas where quiz_id = v_q) > 1, 'no esta barajando';
+  assert not (ver_quiz(v_q) -> 'preguntas' -> 0 ?| array['correcta', 'solucion', 'concepto', 'fuente']),
+    'revela la respuesta antes de contestar';
+
+  select id, correcta into v_id, v_ok from preguntas where quiz_id = v_q and orden = 1;
+  assert not (responder_pregunta(v_id, v_ok, null) ->> 'ok')::boolean, 'debe exigir la confianza';
+  v_x := responder_pregunta(v_id, v_ok, 3) -> 'quiz' -> 'preguntas' -> 0;
+  assert (v_x ->> 'acierto')::boolean and not (v_x ->> 'tarjeta')::boolean and v_x ? 'solucion',
+    'acertar seguro no crea tarjeta';
+  assert not (responder_pregunta(v_id, 1, 3) ->> 'ok')::boolean, 'no se responde dos veces';
+  select id, correcta into v_id, v_ok from preguntas where quiz_id = v_q and orden = 2;
+  perform responder_pregunta(v_id, v_ok, 1);
+  select id, correcta into v_id, v_ok from preguntas where quiz_id = v_q and orden = 3;
+  perform responder_pregunta(v_id, v_ok % 4 + 1, 3);
+  select count(*) into v_n from tarjetas where origen = 'error' and materia_id = v_mat;
+  assert v_n = 2, format('fallar y adivinar dejan tarjeta: esperaba 2, hay %s', v_n);
+  select count(*) into v_n from preguntas where quiz_id = v_q and acierto is null;
+  assert v_n = 37, 'las demas siguen abiertas';
+
+  -- Abierta: la solucion solo despues de un intento, y cuenta el primero.
+  v_q := (guardar_quiz(jsonb_build_object('materia_id', v_mat, 'preguntas', jsonb_build_array(
+    jsonb_build_object('tipo', 'abierta', 'concepto', 'Sindrome', 'enunciado', 'Calcula zz', 'solucion', '42')))) ->> 'id')::uuid;
+  select id into v_id from preguntas where quiz_id = v_q;
+  assert not (revelar_pregunta(v_id) ->> 'ok')::boolean, 'no se ve la solucion sin intentar';
+  v_j := registrar_intento(v_id, '41', false, 'Revisa la suma', 2);
+  assert not (v_j -> 'quiz' -> 'preguntas' -> 0 ? 'solucion'), 'tras fallar aun no sale la solucion';
+  v_j := registrar_intento(v_id, '42', true, 'Bien', 3);
+  assert (v_j -> 'quiz' ->> 'terminado_en') is not null
+     and not (v_j -> 'quiz' -> 'preguntas' -> 0 ->> 'acierto')::boolean, 'cuenta el primer intento';
+
+  -- Simulacro: nada se revela hasta entregarlo.
+  v_q := (guardar_quiz(jsonb_build_object('materia_id', v_mat, 'tipo', 'simulacro', 'minutos', 60, 'preguntas', (
+    select jsonb_agg(jsonb_build_object('concepto', 'Sim ' || i, 'enunciado', 'Sim zz ' || i,
+      'opciones', jsonb_build_array('buena', 'b', 'c', 'd'), 'solucion', 's')) from generate_series(1, 2) i))) ->> 'id')::uuid;
+  select id into v_id from preguntas where quiz_id = v_q and orden = 1;
+  v_j := responder_pregunta(v_id, 1, 2) -> 'quiz';
+  assert not (v_j -> 'preguntas' -> 0 ? 'acierto') and v_j ->> 'aciertos' is null, 'el simulacro no revela a mitad';
+  assert terminar_quiz(v_q) -> 'quiz' -> 'preguntas' -> 1 ? 'solucion', 'al entregar si revela';
+end $$;
+
+\echo '31. rehacer un palacio conserva lo repasado'
+do $$
+declare
+  v_ses uuid; v_t uuid; v_est jsonb; v_r jsonb;
+begin
+  v_ses := (registrar_sesion_clase('TST1001', current_date - 300, '08:00') ->> 'id')::uuid;
+  select jsonb_agg(jsonb_build_object('lugar', 'L' || i, 'concepto', 'C' || i, 'imagen', 'una imagen ' || i,
+    'pregunta', (array['Que es una llave foranea?', 'Como funciona un disparador?', 'Para que sirve un indice?'])[i],
+    'respuesta', 'R' || i)) into v_est from generate_series(1, 3) i;
+  v_r := guardar_palacio(jsonb_build_object('sesion_clase_id', v_ses, 'titulo', 'P', 'estaciones', v_est));
+  assert (v_r ->> 'ok')::boolean, v_r ->> 'error';
+  select id into v_t from tarjetas where sesion_clase_id = v_ses and frente like 'Que es%';
+  perform repasar_tarjeta(v_t, 3);
+  v_r := guardar_palacio(jsonb_build_object('sesion_clase_id', v_ses, 'titulo', 'P', 'estaciones', v_est));
+  assert (select reps from tarjetas where id = v_t) = 1
+     and (select estacion_id from tarjetas where id = v_t) is not null, 'la repasada sigue y se reengancha';
+  assert (select count(*) from tarjetas where sesion_clase_id = v_ses) = 3, 'sin duplicados ni sobrantes';
+end $$;
+
 \echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

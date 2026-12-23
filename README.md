@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (27 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
+| Pruebas | `scripts/pruebas.sql` (31 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
 
 ## Arranque
 
@@ -291,6 +291,7 @@ formalmente (cancela lo pendiente): `POST /semestres/{nombre}/cerrar`.
 ```powershell
 docker compose run --rm cli inspeccionar                 # qué encontró, sin tocar nada
 docker compose run --rm cli materiales                   # registra diapositivas, parciales, talleres...
+docker compose run --rm cli leer                         # lee su contenido (OCR local si son imagen)
 docker compose run --rm cli ingestar --sin-extraccion    # chunks y embeddings: ya se puede buscar
 docker compose run --rm cli extraer                      # resumen, temas y compromisos con el LLM
 docker compose run --rm cli revisar                      # aprobar lo que el LLM detectó (parciales, talleres)
@@ -564,10 +565,12 @@ agente/
 │   ├── 12_grafo.sql         → cola de cambios de temas hacia el grafo
 │   ├── 13_catalogo.sql      → COMMENT ON de cada objeto + v_catalogo (generado)
 │   ├── 14_transcripcion.sql → cola de transcripciones que se piden desde el panel
-│   └── 15_planificador.sql  → planificador: reparto hasta la víspera, festivos y temas por sesión
+│   ├── 15_planificador.sql  → planificador: reparto hasta la víspera, festivos y temas por sesión
+│   ├── 16_contenido_materiales.sql → lo que dicen los materiales, por página, y su búsqueda
+│   └── 17_practica.sql      → quices, simulacros, conceptos flojos y calibración
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
-│   │                          rutas_transcripcion.py: la cola de Whisper)
+│   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices)
 │   ├── agente/              → cadena de modelos + herramientas + evaluar.py
 │   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py y grafo.py (Neo4j)
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)

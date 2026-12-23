@@ -29,7 +29,7 @@ import re
 import sys
 import time
 import unicodedata
-from datetime import date, time as dtime, timedelta
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -39,10 +39,12 @@ import yaml
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+import documentos
 from llm import ClienteLLM, LLMNoDisponible, cargar_cadena, json_de_respuesta
 from transcripcion import chunkear, detectar_formato, parsear_contenido, unir_partes
 
 DATOS = Path(os.environ.get("DATOS_DIR", "/datos"))
+SUBIDOS = Path(os.environ.get("SUBIDOS_DIR", "/subidos"))
 EMBEDDINGS_URL = os.environ.get("EMBEDDINGS_URL", "http://embeddings:8001")
 
 # Espanol: ~1.6 tokens por palabra en los tokenizadores de Gemini y Qwen.
@@ -308,13 +310,18 @@ def tipo_material(rel: Path) -> str | None:
     tipo = EXT_MATERIAL.get(rel.suffix.lower())
     if tipo is None:
         return None
-    ruta = str(rel).lower()
-    if tipo in ("documento", "otro") and "diapositiva" in ruta:
+    # La carpeta del corte ("Corte 1 - Parcial 1 (...)") no dice que es el
+    # archivo: contarla volvia "evaluacion" todo lo que hubiera dentro.
+    partes = [p.lower() for p in rel.parts if not p.lower().startswith("corte")]
+    if tipo in ("documento", "otro") and any("diapositiva" in p for p in partes):
         return "diapositivas"
-    if tipo == "documento" and re.search(r"parcial|examen|quiz|eva\d", ruta):
-        return "evaluacion"
-    if tipo == "documento" and re.search(r"taller|lab", ruta):
-        return "taller"
+    if tipo == "documento":
+        # Manda el nombre del archivo y despues la carpeta mas cercana.
+        for p in reversed(partes):
+            if re.search(r"taller|\blabs?\b|laboratorio", p):
+                return "taller"
+            if re.search(r"parcial|examen|quiz|\beva\d|preguntas", p):
+                return "evaluacion"
     return tipo
 
 
@@ -405,6 +412,58 @@ def materiales(conn, nombre_semestre=None, dry=False, listar=True):
     print(f"{n} materiales {'encontrados' if dry else 'registrados'} en {raiz}:")
     for k, v in sorted(conteo.items()) if listar else []:
         print(f"  {k:30} {v}")
+
+
+def _en_disco(ruta: str) -> Path:
+    if ruta.startswith("@subidos/"):           # subido desde el panel
+        return SUBIDOS / ruta.removeprefix("@subidos/")
+    return DATOS / ruta
+
+
+def leer_materiales(conn, forzar=False, limite=None, solo=None) -> int:
+    """
+    Lee lo que dicen los materiales del semestre activo y lo deja listo
+    para buscar. Solo lo nuevo o cambiado; un archivo que falla no se
+    reintenta hasta que cambie, y no detiene a los demas.
+    """
+    regs = todas(conn, """
+        select mt.id, mt.titulo, mt.ruta_archivo, l.version, l.tamano_bytes, l.modificado_en
+        from materiales mt left join material_lecturas l on l.material_id = mt.id
+        where mt.ruta_archivo is not null and lower(mt.extension) = any(%s)
+          and mt.semestre_id = (select id from semestres where activo)
+          and (%s::text is null or mt.titulo ilike '%%' || %s || '%%')
+        order by mt.creado_en desc, mt.titulo""", (list(documentos.LEGIBLES), solo, solo))
+    leidos = 0
+    for r in regs:
+        ruta = _en_disco(r["ruta_archivo"])
+        if not ruta.is_file():
+            continue
+        est = ruta.stat()
+        modificado = datetime.fromtimestamp(int(est.st_mtime), timezone.utc)
+        if not forzar and (r["version"], r["tamano_bytes"], r["modificado_en"]) == (
+                documentos.VERSION, est.st_size, modificado):
+            continue
+        if limite and leidos >= limite:
+            break
+        leidos += 1
+        paginas, con_ocr, trozos, error = [], 0, [], None
+        try:
+            paginas, con_ocr = documentos.leer(ruta)
+            trozos = documentos.trocear(paginas)
+        except Exception as e:
+            error = f"{type(e).__name__}: {e}"
+        if trozos:
+            # El titulo da contexto al vector: una diapositiva suelta dice poco.
+            vectores = embeber([f"{r['titulo']}. {t['texto']}" for t in trozos])
+            for t, v in zip(trozos, vectores):
+                t["embedding"] = v
+        conn.execute("select guardar_lectura(%s, %s, %s, %s, %s, %s, %s, %s)", (
+            r["id"], documentos.VERSION, est.st_size, modificado, len(paginas), con_ocr,
+            Jsonb(trozos), error))
+        detalle = (f"ERROR {error}" if error else "sin texto" if not trozos else
+                   f"{len(trozos)} fragmentos" + (f", {con_ocr} paginas con OCR" if con_ocr else ""))
+        print(f"  {r['titulo'][:70]}: {detalle}", flush=True)
+    return leidos
 
 
 # =============================================================
@@ -1286,10 +1345,16 @@ def registrar_entrada(conn, s, ruta, rel) -> None:
     _encolar_audio(conn, codigo, fecha, hora, None, mid, ruta.name)
 
 
-def automatico(conn, args) -> None:
+def hay_otra_pasada(conn) -> bool:
     # Dos pasadas a la vez se pisarian; el candado se suelta al cerrar la conexion.
-    if not una(conn, "select pg_try_advisory_lock(hashtext('cli-automatico')) as ok")["ok"]:
-        print("Ya hay otra pasada en curso.")
+    if una(conn, "select pg_try_advisory_lock(hashtext('cli-automatico')) as ok")["ok"]:
+        return False
+    print("Ya hay otra pasada en curso.")
+    return True
+
+
+def automatico(conn, args) -> None:
+    if hay_otra_pasada(conn):
         return
     s = una(conn, "select * from semestres where activo")
     if not s or not s.get("carpeta"):
@@ -1335,6 +1400,8 @@ def automatico(conn, args) -> None:
             except LLMNoDisponible as e:
                 print(f"  Sin modelos por ahora: {e}. Sigo en la proxima pasada.")
                 break
+    # Al final: la primera vez son cientos de archivos y las clases van antes.
+    nuevas += leer_materiales(conn)
     if nuevas:
         embeber_temas(conn)
         conn.execute("select refrescar_lexemas()")
@@ -1401,12 +1468,19 @@ def buscar(conn, consulta, materia=None):
     r = todas(conn, """select * from buscar_transcripciones(
                          p_query => %s, p_embedding => %s::vector,
                          p_materia_id => %s, p_limite => 6)""", (consulta, vec, mid))
-    if not r:
+    mat = todas(conn, """select * from buscar_en_materiales(
+                           p_query => %s, p_embedding => %s::vector,
+                           p_materia_id => %s, p_limite => 6)""", (consulta, vec, mid))
+    if not r and not mat:
         print("Sin resultados.")
         return
     for i, x in enumerate(r, 1):
         marca = f" min {x['inicio_seg'] // 60}" if x["inicio_seg"] is not None else ""
         print(f"\n[{i}] {x['codigo']} | {x['fecha']}{marca} | score {x['score']:.4f}")
+        print(f"    {x['texto'][:400]}")
+    for i, x in enumerate(mat, 1):
+        marca = f" pag. {x['pagina']}" if x["pagina"] is not None else ""
+        print(f"\n[M{i}] {x['codigo'] or '-'} | {x['tipo']} | {x['titulo']}{marca} | score {x['score']:.4f}")
         print(f"    {x['texto'][:400]}")
     print()
 
@@ -1443,7 +1517,13 @@ def estado(conn):
     n = una(conn, "select count(*) as n from materiales")["n"]
     p = una(conn, "select count(*) as n from v_propuestas")["n"]
     t = una(conn, "select count(*) as n from temas")["n"]
-    print(f"\nMateriales: {n}   Temas: {t}   Propuestas pendientes: {p}")
+    leido = una(conn, """select count(*) filter (where estado = 'lista') as ok,
+                                count(*) filter (where estado = 'sin_texto') as vacios,
+                                count(*) filter (where estado = 'error') as errores
+                         from material_lecturas""")
+    print(f"\nContenido leido: {leido['ok']} materiales, {leido['vacios']} sin texto, "
+          f"{leido['errores']} con error")
+    print(f"Materiales: {n}   Temas: {t}   Propuestas pendientes: {p}")
     print("\nModelos para trabajo por lotes:")
     for e in cliente_llm(conn).estado():
         cupo = (f"  ({e['usadas_hoy']} de {e['presupuesto_diario']} peticiones de hoy)"
@@ -1471,6 +1551,11 @@ def main():
     m = sub.add_parser("materiales", help="Registra los archivos de la carpeta del semestre")
     m.add_argument("--semestre")
     m.add_argument("--dry-run", action="store_true")
+
+    le = sub.add_parser("leer", help="Lee el contenido de diapositivas, talleres y parciales")
+    le.add_argument("--forzar", action="store_true", help="Releer tambien lo ya leido")
+    le.add_argument("--limite", type=int, help="Leer como maximo N archivos")
+    le.add_argument("--solo", help="Solo los que tengan esto en el titulo")
 
     g = sub.add_parser("ingestar", help="Ingiere las transcripciones de clase")
     g.add_argument("--semestre")
@@ -1527,6 +1612,9 @@ def main():
                 inspeccionar(conn, a.semestre)
             case "materiales":
                 materiales(conn, a.semestre, a.dry_run)
+            case "leer":
+                if not hay_otra_pasada(conn):
+                    print(f"{leer_materiales(conn, a.forzar, a.limite, a.solo)} archivos leidos.")
             case "ingestar":
                 ingestar(conn, a)
             case "extraer":

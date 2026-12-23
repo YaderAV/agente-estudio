@@ -159,8 +159,9 @@ TOOLS = [
          "desde": _s(FECHA), "hasta": _s(FECHA)}, "required": []}},
 
     {"name": "buscar_en_clases",
-     "description": "Busca en las transcripciones lo que se dijo en clase sobre algo. Devuelve "
-                    "fragmentos con materia, fecha y minuto.",
+     "description": "Busca lo que se dijo en clase y lo que dicen las diapositivas, talleres y "
+                    "parciales sobre algo. Devuelve fragmentos con materia, fecha y minuto, o "
+                    "con archivo y pagina.",
      "parameters": {"type": "object", "properties": {
          "consulta": _s("Lo que se busca, con palabras clave"),
          "materia": _s("Nombre de la materia como lo dijo el usuario, para acotar. Opcional."),
@@ -270,6 +271,18 @@ TOOLS = [
      "parameters": {"type": "object", "properties": {
          "materia": _s("Nombre de la materia como lo dijo el usuario"),
          "fecha": _s(FECHA + " de la clase. Omitir para la ultima clase de la materia.")},
+         "required": ["materia"]}},
+
+    {"name": "crear_quiz",
+     "description": "Crea un quiz de practica con preguntas nuevas sacadas de las clases y los "
+                    "materiales. Para 'hazme un quiz de X', 'ponme a prueba', 'practicar lo que "
+                    "fallo' o 'un simulacro del parcial'. Tarda unos segundos.",
+     "parameters": {"type": "object", "properties": {
+         "materia": _s("Nombre de la materia como lo dijo el usuario"),
+         "tema": _s("Tema concreto, si lo dijo. Opcional."),
+         "examen": _s("Titulo del parcial, si es un simulacro. Opcional."),
+         "tipo": {"type": "string", "enum": ["quiz", "flojos", "simulacro"],
+                  "description": "flojos: solo lo que ha fallado. Por defecto quiz."}},
          "required": ["materia"]}},
 
     {"name": "ver_palacio",
@@ -429,14 +442,21 @@ def fmt_plan(r: dict) -> str:
     return "\n".join(out)
 
 
-def fmt_busqueda(filas: list[dict]) -> str:
-    if not filas:
-        return ("No aparece en las transcripciones. Dilo asi; no inventes lo que dijo el profesor.")
-    tope = max(400, (MAX_RESULTADO - 200) // len(filas))
+def fmt_busqueda(filas: list[dict], materiales: list[dict] = ()) -> str:
+    if not filas and not materiales:
+        return ("No aparece en las clases ni en los materiales. Dilo asi; no inventes lo que "
+                "dijo el profesor.")
+    tope = max(400, (MAX_RESULTADO - 200) // (len(filas) + len(materiales)))
     out = []
     for i, f in enumerate(filas, 1):
         minuto = f" min {f['inicio_seg'] // 60}" if f.get("inicio_seg") is not None else ""
         out.append(f"[{i}] {f['codigo']} {f['materia']}, clase del {f['fecha']}{minuto}:\n"
+                   f"{_recorta(f['texto'], tope)}")
+    unidad = {"pptx": "diapositiva", "ppt": "diapositiva", "xlsx": "hoja"}
+    for i, f in enumerate(materiales, len(filas) + 1):
+        pagina = (f", {unidad.get(f['extension'], 'pagina')} {f['pagina']}"
+                  if f.get("pagina") is not None else "")
+        out.append(f"[{i}] {f.get('codigo') or 'sin materia'}, {f['tipo']} \"{f['titulo']}\"{pagina}:\n"
                    f"{_recorta(f['texto'], tope)}")
     return "\n\n".join(out)
 
@@ -738,8 +758,11 @@ def _despachar(nombre: str, a: dict) -> str:
             return _accion(_post("/plan/confirmar",
                                  {"desde": a.get("desde"), "hasta": a.get("hasta")}))
         case "buscar_en_clases":
-            return fmt_busqueda(_listar(_get("/buscar", q=a["consulta"], materia=a.get("materia"),
-                                             limite=min(int(a.get("limite") or 5), 8))))
+            n = min(int(a.get("limite") or 5), 8)
+            return fmt_busqueda(
+                _listar(_get("/buscar", q=a["consulta"], materia=a.get("materia"), limite=n)),
+                _listar(_get("/buscar/materiales", q=a["consulta"], materia=a.get("materia"),
+                             limite=min(n, 4))))
         case "clases_recientes":
             return fmt_clases(_listar(_get("/clases", materia=a.get("materia"),
                                            desde=a.get("desde"), hasta=a.get("hasta"),
@@ -794,6 +817,20 @@ def _despachar(nombre: str, a: dict) -> str:
                 r = _post("/propuestas/rechazar", {"ids": a["rechazar"]})
                 partes.append(_es_error(r) or f"{r.get('rechazadas', 0)} rechazadas")
             return "; ".join(partes) or "ERROR: no pasaste ids para aceptar ni rechazar."
+        case "crear_quiz":
+            import practica
+            pedido = {"tipo": a.get("tipo") if a.get("tipo") in practica.MEZCLA else "quiz",
+                      "materia": a["materia"]}
+            if a.get("tema"):
+                pedido["tema"] = _resolver("temas", a["tema"])
+            elif a.get("examen"):
+                pedido["tarea"] = _resolver("tareas", a["examen"])
+            try:
+                r = practica.generar_quiz(llm, paciencia=10, **pedido)
+            except practica.QuizInvalido as e:
+                return f"ERROR: {e}."
+            return (f"OK: Quiz de {r['materia']} listo: {r['preguntas']} preguntas sobre "
+                    f"{r['titulo']}. Esta en el panel, en Estudio > Practicar.")
         case "crear_palacio" | "ver_palacio":
             c = _get("/palacios/de-clase", materia=a["materia"], fecha=a.get("fecha"))
             if not isinstance(c, dict) or not c.get("ok"):

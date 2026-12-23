@@ -509,3 +509,26 @@ main#vista.esperando { opacity: .45; pointer-events: none; }
   .aparece *, .entra, .entra *, .arranque * { animation: none !important; }
   main#vista { transition: none; }
 }
+
+/* ---------- quices ---------- */
+.enunciado { font-size: 17px; line-height: 1.5; overflow-wrap: anywhere; }
+.enunciado > :first-child, .opcion .crece > :first-child { margin-top: 0; }
+.enunciado > :last-child, .opcion .crece > :last-child { margin-bottom: 0; }
+.enunciado pre, .opcion pre, .respuesta pre, .correccion pre { overflow-x: auto; white-space: pre; font-size: 14px; }
+.opciones { display: grid; gap: 8px; }
+.opcion { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 12px 14px; font: inherit;
+          color: var(--texto); background: var(--panel); border: 1px solid var(--borde); border-radius: 12px;
+          cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+.opcion .crece { min-width: 0; }
+.opcion:disabled { cursor: default; }
+.opcion:not(:disabled):hover, .opcion.elegida { border-color: var(--acento); }
+.opcion.elegida { background: color-mix(in srgb, var(--acento) 10%, var(--panel)); }
+.opcion.bien, .correccion.bien { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--panel)); }
+.opcion.mal, .correccion.mal { border-color: var(--alerta); background: color-mix(in srgb, var(--alerta) 8%, var(--panel)); }
+.correccion { border: 1px solid var(--borde); border-radius: 12px; padding: 2px 14px; margin-top: 6px; }
+.notas.tres { grid-template-columns: repeat(3, 1fr); }
+.num-pregunta { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--borde); background: var(--panel);
+         color: var(--suave); font: inherit; font-size: 13px; cursor: pointer; }
+.num-pregunta.actual { outline: 2px solid var(--acento); outline-offset: 1px; }
+.num-pregunta.hecha { background: var(--hundido); color: var(--texto); }
+.num-pregunta.bien { border-color: var(--ok); color: var(--ok); } .num-pregunta.mal { border-color: var(--alerta); color: var(--alerta); }

@@ -7,7 +7,7 @@
 
 import {
   h, api, enviar, agente, formulario, dialogo, confirmar, avisar, cambio, estado, hoy, hora, vaciar,
-  fechaISO, sumarDias, diaLargo, fechaHora, cuando, minTexto, chipMateria, ir, p2, ico,
+  fechaISO, sumarDias, diaLargo, fechaHora, cuando, minTexto, chipMateria, ir, p2, ico, botonAccion,
 } from "./nucleo.js";
 
 const TIPOS_TAREA = ["entrega", "taller", "quiz", "parcial", "proyecto", "lectura", "exposicion",
@@ -189,6 +189,8 @@ export async function verTarea(id) {
         if (!(await confirmar("¿Cancelar esta entrega?", "Deja de aparecer en pendientes. Se puede reabrir.", "Cancelarla", true))) return false;
         hecho(await enviar(`/tareas/${id}`, { estado: "cancelada" }, "PATCH"), "Cancelada.");
       } },
+      ["parcial", "quiz"].includes(t.tipo) && t.materia_id
+        ? { texto: "Simulacro", al: async () => { generarQuiz({ tipo: "simulacro", tarea: id }).catch((e) => avisar(e.message, true)); } } : null,
       { texto: "Estudiar ahora", al: () => estudiarAhora({ tarea_id: id }) },
       { texto: "Ya la hice", al: async () => {
         const n = (t.subtareas || []).filter(abiertaEs).length;
@@ -386,6 +388,30 @@ export function botonPalacio(claseId, texto = "Crear palacio", clase = "chico") 
   });
   return b;
 }
+
+// Quices: mismo mecanismo de trabajo en segundo plano que los palacios.
+let quizEnCurso = false;
+
+export async function generarQuiz(pedido) {
+  if (quizEnCurso) return avisar("Ya se está preparando un quiz.");
+  quizEnCurso = true;
+  avisar("Preparando y revisando las preguntas… puede tardar un minuto.");
+  try {
+    const t = await agente("/generar/quiz", { metodo: "POST", cuerpo: pedido });
+    for (let i = 0; i < 150; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const e = await agente(`/generar/${t.id}`);
+      if (e.estado === "listo") return ir(`#/quiz/${e.resultado.id}`);
+      if (e.estado === "error") throw new Error("No pude armar el quiz: " + (e.error || ""));
+    }
+    throw new Error("El quiz tardó demasiado. Mira en Sistema si hay algún modelo disponible.");
+  } finally {
+    quizEnCurso = false;
+  }
+}
+
+export const botonQuiz = (pedido, texto = "Quiz", clase = "") =>
+  botonAccion(texto, () => generarQuiz(pedido), clase, "rayo");
 
 export function nuevaTarjeta(materia = "") {
   return formulario({

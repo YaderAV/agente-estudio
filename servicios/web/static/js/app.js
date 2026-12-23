@@ -17,6 +17,7 @@ import * as hoy from "./hoy.js";
 import * as calendario from "./calendario.js";
 import * as cursos from "./cursos.js";
 import * as estudio from "./estudio.js";
+import * as practica from "./practica.js";
 import * as bandeja from "./bandeja.js";
 import * as semestre from "./semestre.js";
 import * as sistema from "./sistema.js";
@@ -30,6 +31,7 @@ const VISTAS = {
   buscar: cursos.buscar,
   estudio: (l, r) => (r.partes[1] === "repaso" ? estudio.repaso(l, r) : estudio.inicio(l, r)),
   palacio: estudio.palacio,
+  quiz: practica.quiz,
   bandeja: bandeja.ver,
   semestre: semestre.ver,
   sistema: sistema.ver,
@@ -39,7 +41,7 @@ const SECCIONES = [
   ["estudio", "Estudio", "estudio"], ["bandeja", "Bandeja", "bandeja"], ["semestre", "Semestre", "semestre"],
   ["sistema", "Sistema", "sistema"],
 ];
-const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio" };
+const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio", quiz: "estudio" };
 
 let actual = { salir: null, fijo: false };
 let turno = 0;

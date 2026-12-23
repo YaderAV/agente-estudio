@@ -1,0 +1,355 @@
+-- =============================================================
+-- PRACTICA: quices, simulacros y seguimiento por concepto
+-- =============================================================
+-- El agente escribe las preguntas (servicios/agente/practica.py) con
+-- lo que dicen las clases y los materiales. Aqui se guardan, se
+-- barajan, se califican y se decide que pasa con cada error.
+--
+-- Reglas del tutor que hace cumplir la base:
+--   * la respuesta y la explicacion no salen hasta que contestas
+--   * antes de ver si acertaste dices que tan seguro estabas
+--   * lo que fallas, o aciertas adivinando, queda como tarjeta
+-- =============================================================
+
+create table if not exists quices (
+  id              uuid primary key default uuid_generate_v4(),
+  materia_id      uuid not null references materias(id) on delete cascade,
+  sesion_clase_id uuid references sesiones_clase(id) on delete set null,
+  tarea_id        uuid references tareas(id) on delete set null,
+  tema_id         uuid references temas(id) on delete set null,
+  tipo            text not null default 'quiz',
+  titulo          text not null,
+  modelo          text,
+  minutos         int,                          -- duracion del simulacro
+  creado_en       timestamptz not null default now(),
+  terminado_en    timestamptz,
+
+  constraint quiz_tipo_valido check (tipo in ('quiz', 'flojos', 'simulacro')),
+  constraint quiz_minutos_validos check (minutos is null or minutos between 5 and 300)
+);
+create index if not exists quices_materia_idx on quices (materia_id, creado_en desc);
+
+create table if not exists preguntas (
+  id            uuid primary key default uuid_generate_v4(),
+  quiz_id       uuid not null references quices(id) on delete cascade,
+  orden         int  not null,
+  tipo          text not null default 'opcion',
+  tema_id       uuid references temas(id) on delete set null,
+  concepto      text not null,                  -- la idea que mide, para seguirla
+  enunciado     text not null,
+  opciones      text[],                         -- solo tipo 'opcion', ya barajadas
+  correcta      smallint,                       -- posicion en opciones, desde 1
+  solucion      text not null,                  -- por que esa es la respuesta
+  fuente        text,                           -- "Clase del 2026-11-04, minuto 50"
+  fuente_clase  uuid references sesiones_clase(id) on delete set null,
+  fuente_seg    int,
+  fuente_material uuid references materiales(id) on delete set null,
+  fuente_pagina int,
+
+  respuesta     smallint,
+  confianza     smallint,                       -- 1 adivine, 2 dudo, 3 seguro
+  acierto       boolean,                        -- null = sin terminar
+  intentos      jsonb not null default '[]',    -- abiertas: [{texto, comentario, ok, en}]
+  respondida_en timestamptz,
+  tarjeta_id    uuid references tarjetas(id) on delete set null,
+
+  constraint pregunta_orden_unico unique (quiz_id, orden),
+  constraint pregunta_tipo_valido check (tipo in ('opcion', 'abierta')),
+  constraint pregunta_opciones_validas check (
+    (tipo = 'opcion' and cardinality(opciones) = 4 and correcta between 1 and 4)
+    or (tipo = 'abierta' and opciones is null and correcta is null)),
+  constraint pregunta_confianza_valida check (confianza is null or confianza between 1 and 3),
+  constraint pregunta_respondida_completa check ((acierto is null) = (respondida_en is null))
+);
+create index if not exists preguntas_tema_idx on preguntas (tema_id) where respondida_en is not null;
+
+alter table tarjetas drop constraint if exists tarjeta_origen_valido;
+alter table tarjetas add constraint tarjeta_origen_valido
+  check (origen in ('manual', 'palacio', 'agente', 'error'));
+
+
+-- Guarda un quiz completo o nada. p = { materia_id, sesion_clase_id,
+-- tarea_id, tema_id, tipo, titulo, modelo, minutos, preguntas: [ {
+-- tipo, concepto, tema, enunciado, opciones (la correcta va PRIMERO),
+-- solucion, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina } ] }
+-- El orden de las opciones se baraja aqui: un modelo casi siempre pone
+-- la correcta en el mismo lugar.
+create or replace function guardar_quiz(p jsonb) returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_id uuid; v_tema uuid; v_ops text[]; v_ok smallint; e jsonb; n int := 0;
+  v_materia uuid := nullif(p ->> 'materia_id', '')::uuid;
+begin
+  insert into quices (materia_id, sesion_clase_id, tarea_id, tema_id, tipo, titulo, modelo, minutos)
+  values (v_materia, nullif(p ->> 'sesion_clase_id', '')::uuid, nullif(p ->> 'tarea_id', '')::uuid,
+          nullif(p ->> 'tema_id', '')::uuid, coalesce(nullif(p ->> 'tipo', ''), 'quiz'),
+          left(coalesce(nullif(btrim(p ->> 'titulo'), ''), 'Quiz'), 200),
+          nullif(p ->> 'modelo', ''), (p ->> 'minutos')::int)
+  returning id into v_id;
+
+  for e in select * from jsonb_array_elements(p -> 'preguntas') loop
+    n := n + 1;
+    v_tema := null; v_ops := null; v_ok := null;
+    select t.id into v_tema from temas t
+    where t.materia_id = v_materia
+      and similarity(unaccent(lower(t.nombre)), unaccent(lower(coalesce(e ->> 'tema', '')))) > 0.45
+    order by similarity(unaccent(lower(t.nombre)), unaccent(lower(coalesce(e ->> 'tema', '')))) desc
+    limit 1;
+
+    if coalesce(e ->> 'tipo', 'opcion') = 'opcion' then
+      with b as (
+        select o.t, o.i, row_number() over (order by random()) as pos
+        from jsonb_array_elements_text(e -> 'opciones') with ordinality as o(t, i))
+      select array_agg(b.t order by b.pos), max(b.pos) filter (where b.i = 1)
+        into v_ops, v_ok from b;
+    end if;
+
+    insert into preguntas (quiz_id, orden, tipo, tema_id, concepto, enunciado, opciones, correcta,
+                           solucion, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina)
+    values (v_id, n, coalesce(e ->> 'tipo', 'opcion'), coalesce(v_tema, nullif(p ->> 'tema_id', '')::uuid),
+            left(btrim(e ->> 'concepto'), 160), btrim(e ->> 'enunciado'), v_ops, v_ok,
+            btrim(e ->> 'solucion'), nullif(e ->> 'fuente', ''),
+            nullif(e ->> 'fuente_clase', '')::uuid, (e ->> 'fuente_seg')::int,
+            nullif(e ->> 'fuente_material', '')::uuid, (e ->> 'fuente_pagina')::int);
+  end loop;
+  if n = 0 then
+    raise exception 'El quiz no trae preguntas.' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object('ok', true, 'id', v_id, 'preguntas', n,
+                            'mensaje', format('Quiz listo: %s preguntas.', n));
+exception
+  when raise_exception or check_violation or not_null_violation or foreign_key_violation then
+    return jsonb_build_object('ok', false, 'error', sqlerrm);
+end $$;
+
+
+-- El quiz como lo ve el estudiante. De lo que falta por responder NO
+-- salen la correcta, la solucion ni la fuente. En un simulacro no se
+-- revela nada hasta terminarlo, como en el examen.
+create or replace function ver_quiz(p_id uuid) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'id', q.id, 'titulo', q.titulo, 'tipo', q.tipo, 'codigo', m.codigo, 'materia', m.nombre,
+    'color', m.color, 'modelo', q.modelo, 'minutos', q.minutos, 'creado_en', q.creado_en,
+    'terminado_en', q.terminado_en, 'sesion_clase_id', q.sesion_clase_id,
+    'aciertos', case when q.tipo <> 'simulacro' or q.terminado_en is not null
+                     then (select count(*) from preguntas where quiz_id = q.id and acierto) end,
+    'preguntas', (
+      select jsonb_agg(jsonb_build_object(
+               'id', x.id, 'orden', x.orden, 'tipo', x.tipo, 'tema', te.nombre,
+               'enunciado', x.enunciado, 'opciones', x.opciones, 'respuesta', x.respuesta,
+               'confianza', x.confianza, 'respondida', x.respondida_en is not null,
+               'intentos', case when x.ver then x.intentos
+                                else (select coalesce(jsonb_agg(i - 'comentario' - 'ok'), '[]')
+                                      from jsonb_array_elements(x.intentos) i) end)
+             || case when x.ver and x.respondida_en is not null then jsonb_build_object(
+               'concepto', x.concepto, 'correcta', x.correcta, 'acierto', x.acierto,
+               'solucion', x.solucion, 'fuente', x.fuente, 'fuente_clase', x.fuente_clase,
+               'fuente_seg', x.fuente_seg, 'fuente_material', x.fuente_material,
+               'fuente_pagina', x.fuente_pagina, 'tarjeta', x.tarjeta_id is not null)
+             else '{}' end order by x.orden)
+      from (select pr.*, (q.tipo <> 'simulacro' or q.terminado_en is not null) as ver
+            from preguntas pr where pr.quiz_id = q.id) x
+      left join temas te on te.id = x.tema_id))
+  from quices q join materias m on m.id = q.materia_id
+  where q.id = p_id;
+$$;
+
+
+-- Cierra una pregunta: acierto, tarjeta si hace falta y contacto con el tema.
+create or replace function cerrar_pregunta(p_id uuid, p_acierto boolean, p_confianza int)
+returns void
+language plpgsql
+set search_path = public
+as $$
+declare v_p preguntas; v_q quices; v_tarjeta uuid;
+begin
+  update preguntas set acierto = p_acierto, confianza = p_confianza, respondida_en = now()
+  where id = p_id returning * into v_p;
+  select * into v_q from quices where id = v_p.quiz_id;
+
+  -- Acertar adivinando no es saber: tambien queda para repasar.
+  if not p_acierto or p_confianza = 1 then
+    select t.id into v_tarjeta from tarjetas t
+    where t.materia_id = v_q.materia_id and t.frente = v_p.enunciado limit 1;
+    if v_tarjeta is null then
+      insert into tarjetas (tema_id, materia_id, frente, reverso, sesion_clase_id, origen)
+      values (v_p.tema_id, v_q.materia_id, v_p.enunciado,
+              concat_ws(E'\n', v_p.opciones[v_p.correcta], v_p.solucion), v_q.sesion_clase_id, 'error')
+      returning id into v_tarjeta;
+    end if;
+    update preguntas set tarjeta_id = v_tarjeta where id = p_id;
+  end if;
+
+  update temas set ultimo_contacto = now() where id = v_p.tema_id;
+  if not exists (select 1 from preguntas where quiz_id = v_q.id and respondida_en is null) then
+    update quices set terminado_en = coalesce(terminado_en, now()) where id = v_q.id;
+  end if;
+end $$;
+
+
+create or replace function responder_pregunta(p_id uuid, p_opcion int, p_confianza int)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare v_p preguntas;
+begin
+  select * into v_p from preguntas where id = p_id for update;
+  if not found or v_p.tipo <> 'opcion' then
+    return jsonb_build_object('ok', false, 'error', 'No existe esa pregunta de opciones.');
+  elsif v_p.respondida_en is not null then
+    return jsonb_build_object('ok', false, 'error', 'Esa pregunta ya la respondiste.');
+  elsif p_opcion is null or p_opcion not between 1 and 4 then
+    return jsonb_build_object('ok', false, 'error', 'Elige una de las cuatro opciones.');
+  elsif p_confianza is null or p_confianza not between 1 and 3 then
+    return jsonb_build_object('ok', false, 'error', 'Di que tan seguro estas: 1 adivine, 2 dudo, 3 seguro.');
+  end if;
+  update preguntas set respuesta = p_opcion where id = p_id;
+  perform cerrar_pregunta(p_id, p_opcion = v_p.correcta, p_confianza);
+  return jsonb_build_object('ok', true, 'quiz', ver_quiz(v_p.quiz_id));
+end $$;
+
+
+-- Un intento de una pregunta abierta, ya revisado por el agente. Cuenta
+-- el PRIMER intento: acertar despues de la correccion es aprender, no
+-- haber sabido. La pregunta se cierra al acertar o al pedir la solucion.
+create or replace function registrar_intento(p_id uuid, p_texto text, p_ok boolean,
+                                             p_comentario text, p_confianza int)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare v_p preguntas; v_simulacro boolean; v_primero boolean;
+begin
+  select * into v_p from preguntas where id = p_id for update;
+  if not found or v_p.tipo <> 'abierta' then
+    return jsonb_build_object('ok', false, 'error', 'No existe esa pregunta abierta.');
+  elsif v_p.respondida_en is not null then
+    return jsonb_build_object('ok', false, 'error', 'Esa pregunta ya esta cerrada.');
+  elsif coalesce(btrim(p_texto), '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'Escribe tu intento.');
+  elsif p_confianza is null or p_confianza not between 1 and 3 then
+    return jsonb_build_object('ok', false, 'error', 'Di que tan seguro estas: 1 adivine, 2 dudo, 3 seguro.');
+  end if;
+  update preguntas
+  set intentos = intentos || jsonb_build_object('texto', left(p_texto, 6000), 'ok', p_ok,
+                                                'comentario', p_comentario, 'en', now()),
+      confianza = coalesce(confianza, p_confianza)
+  where id = p_id returning * into v_p;
+  select tipo = 'simulacro' into v_simulacro from quices where id = v_p.quiz_id;
+  v_primero := (v_p.intentos -> 0 ->> 'ok')::boolean;
+  if p_ok or v_simulacro then
+    perform cerrar_pregunta(p_id, v_primero, v_p.confianza);
+  end if;
+  return jsonb_build_object('ok', true, 'quiz', ver_quiz(v_p.quiz_id));
+end $$;
+
+
+-- Ver la solucion de una abierta. Primero hay que intentarla.
+create or replace function revelar_pregunta(p_id uuid) returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare v_p preguntas;
+begin
+  select * into v_p from preguntas where id = p_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'No existe esa pregunta.');
+  elsif v_p.respondida_en is null then
+    if v_p.tipo <> 'abierta' or jsonb_array_length(v_p.intentos) = 0 then
+      return jsonb_build_object('ok', false, 'error', 'Primero haz tu intento; despues ves la solucion.');
+    end if;
+    perform cerrar_pregunta(p_id, false, v_p.confianza);
+  end if;
+  return jsonb_build_object('ok', true, 'quiz', ver_quiz(v_p.quiz_id));
+end $$;
+
+
+-- Entregar un simulacro sin terminar: lo que quedo en blanco cuenta mal.
+create or replace function terminar_quiz(p_id uuid) returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare v_x uuid;
+begin
+  if not exists (select 1 from quices where id = p_id) then
+    return jsonb_build_object('ok', false, 'error', 'No existe ese quiz.');
+  end if;
+  for v_x in select id from preguntas where quiz_id = p_id and respondida_en is null loop
+    perform cerrar_pregunta(v_x, false, null);
+  end loop;
+  return jsonb_build_object('ok', true, 'quiz', ver_quiz(p_id));
+end $$;
+
+
+-- Cada concepto preguntado y como va. "flojo": la ultima vez fallo o
+-- acerto adivinando.
+create or replace view v_conceptos as
+select distinct on (q.materia_id, unaccent(lower(p.concepto)))
+  q.materia_id, m.codigo, p.concepto, p.tema_id, te.nombre as tema,
+  count(*) over w                                    as veces,
+  count(*) filter (where p.acierto) over w           as aciertos,
+  p.respondida_en                                    as ultima_vez,
+  (not p.acierto or coalesce(p.confianza, 1) = 1)    as flojo,
+  p.enunciado                                        as ultima_pregunta
+from preguntas p
+join quices q    on q.id = p.quiz_id
+join materias m  on m.id = q.materia_id
+join semestres s on s.id = m.semestre_id and s.activo
+left join temas te on te.id = p.tema_id
+where p.respondida_en is not null
+window w as (partition by q.materia_id, unaccent(lower(p.concepto)))
+order by q.materia_id, unaccent(lower(p.concepto)), p.respondida_en desc, p.orden desc;
+
+
+-- Portada de practica: ultimos quices, conceptos flojos y calibracion
+-- (de lo que dijiste saber seguro, cuanto acertaste de verdad).
+create or replace function resumen_practica(p_materia_id uuid default null) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with pr as (
+    select p.*, q.materia_id from preguntas p
+    join quices q on q.id = p.quiz_id
+    join materias m on m.id = q.materia_id
+    join semestres s on s.id = m.semestre_id and s.activo
+    where p.respondida_en is not null and (p_materia_id is null or q.materia_id = p_materia_id)
+  )
+  select jsonb_build_object(
+    'respondidas', (select count(*) from pr),
+    'aciertos', (select count(*) from pr where acierto),
+    'calibracion', (select coalesce(jsonb_agg(c order by c.confianza), '[]') from (
+        select confianza, count(*) as total, count(*) filter (where acierto) as aciertos
+        from pr where confianza is not null group by confianza) c),
+    'flojos', (select coalesce(jsonb_agg(f), '[]') from (
+        select codigo, concepto, tema, tema_id, veces, aciertos, ultima_vez from v_conceptos
+        where flojo and (p_materia_id is null or materia_id = p_materia_id)
+        order by ultima_vez desc limit 30) f),
+    'quices', (select coalesce(jsonb_agg(z), '[]') from (
+        select q.id, q.titulo, q.tipo, m.codigo, q.creado_en, q.terminado_en,
+               (select count(*) from preguntas where quiz_id = q.id) as preguntas,
+               (select count(*) from preguntas where quiz_id = q.id and respondida_en is not null) as respondidas,
+               case when q.tipo <> 'simulacro' or q.terminado_en is not null then
+                 (select count(*) from preguntas where quiz_id = q.id and acierto) end as aciertos
+        from quices q join materias m on m.id = q.materia_id
+        join semestres s on s.id = m.semestre_id and s.activo
+        where p_materia_id is null or q.materia_id = p_materia_id
+        order by q.creado_en desc limit 12) z));
+$$;
+
+comment on table quices is 'Quices y simulacros que genera el agente con el contenido de clases y materiales.';
+comment on table preguntas is 'Preguntas de un quiz: lo que miden, la respuesta, la fuente y como te fue.';
+comment on function guardar_quiz is 'Guarda un quiz con sus preguntas y baraja las opciones. Todo o nada.';
+comment on function ver_quiz is 'Un quiz sin revelar la respuesta de lo que falta por contestar (ni nada de un simulacro sin terminar).';
+comment on function cerrar_pregunta is 'Cierra una pregunta y, si fallo o acerto adivinando, crea su tarjeta de repaso.';
+comment on function responder_pregunta is 'Responde una pregunta de opciones. Exige decir antes que tan seguro estas.';
+comment on function registrar_intento is 'Guarda un intento revisado de una pregunta abierta. Para el resultado cuenta el primero.';
+comment on function revelar_pregunta is 'Muestra la solucion de una pregunta abierta, solo despues de un intento.';
+comment on function terminar_quiz is 'Entrega un quiz: lo que quedo en blanco cuenta como fallo.';
+comment on view v_conceptos is 'Cada concepto preguntado: veces, aciertos y si sigue flojo.';
+comment on function resumen_practica is 'Ultimos quices, conceptos flojos y calibracion entre seguridad y acierto.';

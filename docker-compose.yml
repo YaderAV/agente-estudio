@@ -534,7 +534,10 @@ services:
       <<: [*conexion-app, *llm, *grafo]
       EMBEDDINGS_URL: http://embeddings:8001
       DATOS_DIR: /datos
+      SUBIDOS_DIR: /subidos
     volumes:
+      # Lo subido desde el panel tambien se lee.
+      - subidos:/subidos:ro
       # Carpeta raiz donde viven "6to semestre", "7mo semestre", ...
       # Solo lectura: la ingesta nunca modifica tus archivos.
       - ${SEMESTRES_DIR:-./datos}:/datos:ro

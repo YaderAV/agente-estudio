@@ -21,6 +21,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
@@ -29,6 +30,7 @@ from pydantic import BaseModel, Field
 
 import estudio
 import herramientas as H
+import practica
 from llm import ClienteLLM, LLMNoDisponible
 
 TZ = ZoneInfo("America/Bogota")
@@ -70,7 +72,7 @@ SINTESIS = {"buscar_en_clases", "clases_recientes", "mapa_de_tema", "que_repasar
 # una peticion y un segundo, y no agrega nada.
 DIRECTAS = {"crear_tarea", "completar_tarea", "editar_tarea", "crear_evento", "editar_evento",
             "agendar_sesion", "marcar_sesion", "anotar_idea", "confirmar_plan", "preferencias",
-            "crear_palacio"}
+            "crear_palacio", "crear_quiz"}
 REDACCION_DIRECTA = os.environ.get("REDACCION_DIRECTA", "1").strip().lower() not in (
     "0", "no", "false", "")
 
@@ -137,11 +139,15 @@ Reglas:
   unicamente cuando el usuario lo aprueba en su mensaje.
 - Si una herramienta responde ERROR, corrige y reintenta una vez. Si sigue fallando,
   explicale al usuario que paso, sin tecnicismos.
-- Contenido de clase: usa buscar_en_clases y cita materia y fecha. Si no aparece, dilo.
+- Contenido de clase: usa buscar_en_clases y cita materia y fecha, o el archivo y la pagina
+  si salio de un material. Si no aparece, dilo.
 - Si no entiende un tema o pregunta por donde empezar: ruta_de_aprendizaje. Para preparar
   un parcial en orden: orden_de_estudio. Para saber que dominar primero: temas_clave.
 - Si pide memorizar una clase o un palacio mental: crear_palacio. Para repasarlo
   conversando, ver_palacio y preguntale estacion por estacion.
+- Si pide que le preguntes, un quiz, practicar o un simulacro: crear_quiz.
+- Si pide la solucion de un ejercicio que esta estudiando, primero pidele su intento; al
+  corregir, senala el primer error y deja que lo arregle.
 - Cuando tengas lo necesario, responde. No sigas llamando herramientas.
 - Al usuario hablale de lo que puede pedirte, no de tus herramientas: nunca escribas sus
   nombres (planificar, confirmar_plan...) en la respuesta.
@@ -390,8 +396,11 @@ def calentar():
 # Generar material de estudio (lo lanza el panel)
 # =============================================================
 
+PATRON_ID = r"^[0-9a-f-]{36}$"
+
+
 class PedidoPalacio(BaseModel):
-    clase_id: str = Field(..., pattern=r"^[0-9a-f-]{36}$")
+    clase_id: str = Field(..., pattern=PATRON_ID)
 
 
 def _publico(t: dict) -> dict:
@@ -405,6 +414,40 @@ def generar_palacio(p: PedidoPalacio):
         return JSONResponse(status_code=503, content={
             "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
     return _publico(estudio.lanzar(llm, p.clase_id))
+
+
+class PedidoQuiz(BaseModel):
+    tipo: Literal["quiz", "flojos", "simulacro"] = "quiz"
+    clase: str | None = Field(None, pattern=PATRON_ID)
+    tarea: str | None = Field(None, pattern=PATRON_ID)
+    tema: str | None = Field(None, pattern=PATRON_ID)
+    materia: str | None = Field(None, max_length=80)
+
+
+@app.post("/generar/quiz")
+def generar_quiz(p: PedidoQuiz):
+    """Encola un quiz o simulacro de una clase, una tarea, un tema o una materia."""
+    if not llm.configurado():
+        return JSONResponse(status_code=503, content={
+            "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
+    if not (p.clase or p.tarea or p.tema or p.materia):
+        return JSONResponse(status_code=400, content={"detail": "Di de que es el quiz."})
+    return _publico(practica.lanzar(llm, **p.model_dump()))
+
+
+class PedidoCorreccion(BaseModel):
+    pregunta: str = Field(..., pattern=PATRON_ID)
+    texto: str = Field(..., min_length=1, max_length=6000)
+    confianza: int = Field(..., ge=1, le=3)
+
+
+@app.post("/generar/correccion")
+def corregir(p: PedidoCorreccion):
+    """Corrige un intento de una pregunta abierta: senala el primer error, sin la solucion."""
+    try:
+        return practica.corregir(llm, p.pregunta, p.texto.strip(), p.confianza)
+    except LLMNoDisponible as e:
+        return JSONResponse(status_code=503, content={"detail": SIN_MODELO + str(e)})
 
 
 @app.get("/generar")

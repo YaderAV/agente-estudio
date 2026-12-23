@@ -8,7 +8,7 @@ import {
   h, ico, api, enviar, boton, botonAccion, chipMateria, vacio, seccion, diaCorto, diaLargo,
   cuando, duracion, reloj, tamano, miles, resaltar, archivoDe, avisar, estado, recargarVista,
 } from "./nucleo.js";
-import { botonPalacio, estudiarAhora } from "./acciones.js";
+import { botonPalacio, botonQuiz, estudiarAhora } from "./acciones.js";
 import { formClase, formSubirMaterial, formEnlace, eliminarMaterial, formMateria, eliminarClase } from "./carga.js";
 import { seguimiento, transcribirClase, formGrabacion } from "./transcripcion.js";
 
@@ -104,7 +104,8 @@ async function pestanaTemas(c) {
         h("td", { class: "pequeno suave", style: { whiteSpace: "nowrap" } }, t.ultima_clase ? diaCorto(t.ultima_clase) : "—"),
         h("td", { class: "num" }, t.tarjetas ? `${t.vistas}/${t.tarjetas}` : "—"),
         h("td", t.tarjetas ? [barraDominio(t.dominio), h("div", { class: "pequeno tenue" }, pctDominio(t.dominio))] : h("span", { class: "tenue pequeno" }, "sin tarjetas")),
-        h("td", botonAccion("Estudiar", () => estudiarAhora({ tema_id: t.tema_id }), "chico fantasma", "play"))))))),
+        h("td", { style: { whiteSpace: "nowrap" } }, botonQuiz({ tema: t.tema_id }, "Quiz", "chico fantasma"),
+          botonAccion("Estudiar", () => estudiarAhora({ tema_id: t.tema_id }), "chico fantasma", "play"))))))),
     mios.length ? seccion("Puentes con otras materias", null,
       h("p", { class: "suave pequeno" }, "Temas de materias distintas que tratan la misma idea: estudiar uno refuerza el otro."),
       h("div", { class: "lista" }, mios.map((p) => {
@@ -116,6 +117,7 @@ async function pestanaTemas(c) {
   ];
 }
 
+const UNIDAD = { pptx: "diapositiva", ppt: "diapositiva", xlsx: "hoja" };
 const VISIBLES = new Set(["pdf", "m4a", "mp3", "wav", "ogg", "mp4", "webm", "txt", "md", "png", "jpg", "jpeg", "gif", "webp", "sql", "py", "csv", "c", "java"]);
 
 // Solo se enlazan direcciones web: un "javascript:" guardado como enlace no se abre nunca.
@@ -326,7 +328,8 @@ export async function clase(lienzo, r) {
         botonAccion("", () => eliminarClase(c), "chico fantasma peligro", "borrar"),
         c.palacio_id
           ? h("a", { class: "boton primario", href: `#/palacio/${c.palacio_id}` }, ico("palacio"), "Ver el palacio")
-          : (c.palabras ? botonPalacio(c.id, "Crear palacio mental", "primario") : null))),
+          : (c.palabras ? botonPalacio(c.id, "Crear palacio mental") : null),
+        c.palabras ? botonQuiz({ clase: c.id }, "Hazme un quiz", "primario") : null)),
     h("div", { class: "dos-col" },
       h("div",
         h("div", { class: "tarjeta" }, h("h3", "Resumen"), h("p", { style: { marginTop: "8px" } }, c.resumen || "Esta clase aún no tiene resumen."),
@@ -384,15 +387,16 @@ export async function buscar(lienzo, r) {
     if (campo.value.trim()) location.hash = `#/buscar?q=${encodeURIComponent(campo.value.trim())}${selector.value ? "&materia=" + selector.value : ""}`;
   };
   selector.addEventListener("change", lanzar);
-  lienzo.append(h("div", { class: "cabecera" }, h("div", h("h1", "Buscar en las clases"),
-    h("div", { class: "sub" }, "Busca por significado y por palabras en todo lo transcrito (pgvector + texto completo)."))),
+  lienzo.append(h("div", { class: "cabecera" }, h("div", h("h1", "Buscar en clases y materiales"),
+    h("div", { class: "sub" }, "Busca por significado y por palabras en las clases transcritas y en tus diapositivas, talleres y parciales."))),
   h("form", { class: "fila envuelve", onsubmit: lanzar }, campo, selector, h("button", { class: "boton primario", type: "submit" }, ico("buscar"), "Buscar")));
   if (!q) {
     lienzo.append(vacio("Escribe qué buscas", "Por ejemplo: “normalización tercera forma”, “fecha del parcial”, “cómo se calcula el VPN”."));
     return { montado: () => campo.focus() };
   }
-  const [res, mats] = await Promise.all([
+  const [res, dentro, mats] = await Promise.all([
     api("/buscar", { params: { q, materia, limite: 12 } }),
+    api("/buscar/materiales", { params: { q, materia, limite: 10 } }).catch(() => []),
     api("/materiales", { params: { q, materia, limite: 8 } }).catch(() => [])]);
   lienzo.append(seccion(`En clase · ${res.length}`, null, res.length
     ? h("div", { class: "lista" }, res.map((x) => h("a", { class: "item", href: `#/clase/${x.sesion_clase_id}?t=${x.inicio_seg || 0}`,
@@ -403,5 +407,16 @@ export async function buscar(lienzo, r) {
         diaLargo(x.fecha), x.inicio_seg != null ? `· minuto ${reloj(x.inicio_seg)}` : null),
       h("div", { style: { marginTop: "4px" } }, resaltar(x.texto.length > 420 ? x.texto.slice(0, 420) + "…" : x.texto, q))))))
     : vacio("No apareció en ninguna clase", "Prueba con otras palabras, o pregúntale al agente.")));
-  if (mats.length) lienzo.append(seccion(`Materiales · ${mats.length}`, null, h("div", { class: "rejilla", style: { gap: "2px 14px" } }, mats.map(enlaceArchivo))));
+  if (dentro.length) lienzo.append(seccion(`En tus materiales · ${dentro.length}`, null,
+    h("div", { class: "lista" }, dentro.map((x) => h("a", { class: "item", target: "_blank", rel: "noopener noreferrer",
+      // En un PDF, el navegador abre directo en la página.
+      href: archivoDe(x.material_id, !VISIBLES.has(x.extension)) + (x.extension === "pdf" && x.pagina ? `#page=${x.pagina}` : ""),
+      style: { alignItems: "flex-start", color: "inherit", textDecoration: "none" } },
+    h("span", { class: "franja", color: estado.porCodigo[x.codigo]?.color }),
+    h("div", { class: "crece" },
+      h("div", { class: "meta fila envuelve", style: { gap: "6px" } },
+        x.codigo ? chipMateria(x.codigo, estado.porCodigo[x.codigo]?.color) : null, x.titulo,
+        x.pagina != null ? `· ${UNIDAD[x.extension] || "página"} ${x.pagina}` : null),
+      h("div", { style: { marginTop: "4px" } }, resaltar(x.texto.length > 420 ? x.texto.slice(0, 420) + "…" : x.texto, q))))))));
+  if (mats.length) lienzo.append(seccion(`Archivos con ese nombre · ${mats.length}`, null, h("div", { class: "rejilla", style: { gap: "2px 14px" } }, mats.map(enlaceArchivo))));
 }

@@ -20,7 +20,7 @@ import re
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 import herramientas as H
 from llm import ClienteLLM, LLMNoDisponible, json_de_respuesta
@@ -211,13 +211,17 @@ MAX_TRABAJOS = 200
 
 
 def lanzar(llm: ClienteLLM, clase_id: str) -> dict:
+    return encolar(f"palacio:{clase_id}", lambda: generar_palacio(llm, clase_id), clase_id)
+
+
+def encolar(clave: str, trabajo: Callable[[], dict], clase_id: str | None = None) -> dict:
     for t in _trabajos.values():           # ya esta en cola o corriendo
-        if t["clase_id"] == clase_id and t["estado"] in ("en_cola", "generando"):
+        if t["clave"] == clave and t["estado"] in ("en_cola", "generando"):
             return t
     if len(_trabajos) >= MAX_TRABAJOS:     # se olvidan los terminados mas viejos
         for k in [k for k, t in _trabajos.items() if t["estado"] in ("listo", "error")][:50]:
             _trabajos.pop(k, None)
-    t = {"id": uuid.uuid4().hex[:12], "clase_id": clase_id, "estado": "en_cola",
+    t = {"id": uuid.uuid4().hex[:12], "clave": clave, "clase_id": clase_id, "estado": "en_cola",
          "creado": time.time(), "resultado": None, "error": None}
     _trabajos[t["id"]] = t
 
@@ -225,7 +229,7 @@ def lanzar(llm: ClienteLLM, clase_id: str) -> dict:
         with _cola:
             t["estado"] = "generando"
             try:
-                t["resultado"] = generar_palacio(llm, clase_id)
+                t["resultado"] = trabajo()
                 t["estado"] = "listo"
             except LLMNoDisponible as e:
                 t["estado"], t["error"] = "error", f"Ningun modelo disponible ahora. {e}"

@@ -100,6 +100,7 @@ alter table tarjetas
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'tarjeta_origen_valido') then
+    -- 17_practica.sql la amplia con 'error'.
     alter table tarjetas add constraint tarjeta_origen_valido
       check (origen in ('manual', 'palacio', 'agente'));
   end if;
@@ -257,8 +258,8 @@ $$;
 
 -- Guarda un palacio completo: cabecera, estaciones y una tarjeta por
 -- estacion. Todo o nada: si una estacion viene mal, no queda medio
--- palacio. Regenerar el de una clase reemplaza el anterior (y sus
--- tarjetas, con su historial de repaso).
+-- palacio. Regenerar el de una clase reemplaza el anterior, pero las
+-- tarjetas que ya repasaste se conservan con su historial.
 --
 -- p = { "sesion_clase_id": uuid | "materia": texto,
 --       "titulo", "hilo", "modelo", "origen", "recorrido_id",
@@ -279,6 +280,8 @@ declare
   e          jsonb;
   n          int := 0;
   v_tarjetas int := 0;
+  v_viejas   uuid[] := '{}';
+  v_vieja    uuid;
 begin
   if jsonb_typeof(p -> 'estaciones') is distinct from 'array' then
     return jsonb_build_object('ok', false, 'error', 'Faltan las estaciones del palacio.');
@@ -317,6 +320,13 @@ begin
                     (select id from recorridos where predeterminado limit 1));
 
   if v_sesion is not null then
+    -- Lo ya repasado se suelta de su estacion para que no se vaya con ella.
+    with sueltas as (
+      update tarjetas t set estacion_id = null
+      from palacio_estaciones pe join palacios pa on pa.id = pe.palacio_id
+      where pa.sesion_clase_id = v_sesion and t.estacion_id = pe.id and t.reps > 0
+      returning t.id)
+    select coalesce(array_agg(id), '{}') into v_viejas from sueltas;
     delete from palacios where sesion_clase_id = v_sesion;
   end if;
 
@@ -349,9 +359,20 @@ begin
     returning id into v_est;
 
     if coalesce(btrim(e ->> 'pregunta'), '') <> '' and coalesce(btrim(e ->> 'respuesta'), '') <> '' then
-      insert into tarjetas (tema_id, materia_id, frente, reverso, estacion_id, sesion_clase_id, origen)
-      values (v_tema, v_materia, left(btrim(e ->> 'pregunta'), 400),
-              left(btrim(e ->> 'respuesta'), 700), v_est, v_sesion, 'palacio');
+      -- Si pregunta casi lo mismo que una ya repasada, sigue esa y no una nueva.
+      v_vieja := null;
+      select t.id into v_vieja from tarjetas t
+      where t.id = any(v_viejas) and t.estacion_id is null
+        and similarity(unaccent(lower(t.frente)), unaccent(lower(e ->> 'pregunta'))) > 0.6
+      order by similarity(unaccent(lower(t.frente)), unaccent(lower(e ->> 'pregunta'))) desc
+      limit 1;
+      if v_vieja is not null then
+        update tarjetas set estacion_id = v_est, tema_id = coalesce(v_tema, tema_id) where id = v_vieja;
+      else
+        insert into tarjetas (tema_id, materia_id, frente, reverso, estacion_id, sesion_clase_id, origen)
+        values (v_tema, v_materia, left(btrim(e ->> 'pregunta'), 400),
+                left(btrim(e ->> 'respuesta'), 700), v_est, v_sesion, 'palacio');
+      end if;
       v_tarjetas := v_tarjetas + 1;
     end if;
   end loop;

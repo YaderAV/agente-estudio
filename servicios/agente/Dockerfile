@@ -11,7 +11,7 @@ RUN pip install -r requirements.txt
 # llm.py vive en servicios/comun y lo comparten el agente y la cli.
 # "comun" es un contexto adicional declarado en docker-compose.yml.
 COPY --from=comun llm.py prueba_llm.py ./
-COPY main.py herramientas.py estudio.py evaluar.py comparar.py chat.html ./
+COPY main.py herramientas.py estudio.py practica.py evaluar.py comparar.py chat.html ./
 
 # No correr como root dentro del contenedor.
 RUN useradd --no-create-home --uid 10001 app

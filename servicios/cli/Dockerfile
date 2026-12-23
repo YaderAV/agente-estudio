@@ -5,12 +5,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
+# OCR para diapositivas exportadas como imagen y parciales escaneados.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# servicios/comun: llm.py (lo comparten el agente y la cli) y
-# transcripcion.py (lo comparten la cli y la API).
-COPY --from=comun llm.py transcripcion.py grafo.py ./
+# servicios/comun: llm.py (lo comparten el agente y la cli),
+# transcripcion.py (lo comparten la cli y la API) y documentos.py.
+COPY --from=comun llm.py transcripcion.py grafo.py documentos.py ./
 COPY agente_cli.py ./
 
 RUN useradd --no-create-home --uid 10001 app

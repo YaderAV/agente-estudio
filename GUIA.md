@@ -372,6 +372,7 @@ Tus YAML personales **no se suben a git** (están en `.gitignore`); solo el ejem
 ```powershell
 docker compose run --rm cli inspeccionar               # qué encontró, sin guardar nada
 docker compose run --rm cli materiales                 # registra PDFs, diapositivas, talleres...
+docker compose run --rm cli leer                       # lee lo que dicen, para poder buscarlo
 docker compose run --rm cli ingestar --sin-extraccion  # trocea las clases: ya se puede buscar
 docker compose run --rm cli extraer                    # el modelo resume cada clase y saca temas
 docker compose run --rm cli revisar                    # aprueba lo que el modelo detectó
@@ -753,7 +754,7 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\agente_automatico.ps1 -
 ```
 
 Cada 20 minutos, si el PC y Docker están encendidos, copia lo nuevo de Drive, registra los
-materiales, transcribe las grabaciones y saca resumen, temas y fechas (las fechas quedan en la
+materiales y lee su contenido, transcribe las grabaciones y saca resumen, temas y fechas (las fechas quedan en la
 Bandeja). El resumen de una grabación sale en la pasada siguiente a su transcripción.
 
 Dónde dejar una grabación:
@@ -779,3 +780,19 @@ El planificador evita los festivos de Colombia. Para marcar otros:
 ```sql
 insert into dias_libres values ('2027-03-29', 'Receso');
 ```
+
+## Practicar con quices y simulacros
+
+En **Estudio → Practicar** eliges la materia y el tipo. También hay un botón de quiz en cada clase y en
+cada tema, y uno de simulacro en cada parcial pendiente. O se lo pides al agente: "hazme un quiz de redes".
+
+- **Quiz**: 4 preguntas de opciones y un ejercicio.
+- **Lo que me falla**: solo conceptos que fallaste o acertaste adivinando, preguntados de otra forma.
+- **Simulacro**: 10 preguntas con reloj de una hora. No muestra nada hasta que lo entregas.
+
+Al responder dices qué tan seguro estás. Lo que fallas o adivinas queda como tarjeta en tu repaso. En los
+ejercicios, el tutor señala tu primer error sin darte la solución; cuenta el resultado del primer intento.
+
+Las preguntas salen de tus clases y materiales, y cada una dice de dónde. Un segundo pase las resuelve sin
+ver la respuesta y bota las que no coinciden. Aun así puede colarse un error: si algo no te cuadra,
+abre la fuente.

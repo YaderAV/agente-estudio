@@ -13,6 +13,7 @@ import {
 } from "./nucleo.js";
 import { botonPalacio, generarPalacio, nuevaTarjeta, estudiarAhora } from "./acciones.js";
 import { tarjetaPalacio } from "./cursos.js";
+import { portada as portadaPractica } from "./practica.js";
 
 const escribiendo = (e) => /^(input|textarea|select)$/i.test(e.target.tagName) || document.querySelector("dialog[open]");
 
@@ -49,8 +50,8 @@ async function borrarRecorrido(r) {
 // ---------- portada de estudio ----------
 
 export async function inicio(lienzo) {
-  const [res, palacios, recorridos, temas, recientes] = await Promise.all([
-    api("/tarjetas/resumen"), api("/palacios"), api("/recorridos"),
+  const [res, practica, palacios, recorridos, temas, recientes] = await Promise.all([
+    api("/tarjetas/resumen"), api("/practica"), api("/palacios"), api("/recorridos"),
     api("/temas/repasar", { params: { limite: 6 } }), api("/clases", { params: { limite: 14 } })]);
   const conPalacio = new Set(palacios.map((p) => p.sesion_clase_id));
   const sin = recientes.filter((k) => k.palabras && !conPalacio.has(k.id)).slice(0, 6);
@@ -71,6 +72,8 @@ export async function inicio(lienzo) {
         h("div", { class: "nota" }, `${res.nuevas_hoy} de ${res.cupo_nuevas} nuevas hoy`)),
       h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, palacios.length), h("div", { class: "rotulo" }, "palacios"),
         h("div", { class: "nota" }, `${res.repasos_hoy} repasos hechos hoy`))));
+
+  lienzo.append(portadaPractica(practica));
 
   if (!palacios.length) {
     lienzo.append(h("div", { class: "tarjeta", style: { marginTop: "18px" } }, h("h3", "Cómo funciona"),
@@ -327,7 +330,7 @@ export async function palacio(lienzo, r) {
     h("div", { class: "fila envuelve acciones", style: { marginBottom: "14px" } }, alternar,
       boton("Imprimir", () => window.print(), "chico fantasma", "imprimir"),
       p.sesion_clase_id ? botonAccion("Volver a generar", async () => {
-        if (await confirmar("¿Generar de nuevo este palacio?", "Se reemplaza por uno nuevo, con tarjetas nuevas: se pierde el avance de repaso de las actuales.", "Generar de nuevo", true)) {
+        if (await confirmar("¿Generar de nuevo este palacio?", "Se reemplaza por uno nuevo. Las tarjetas que ya repasaste conservan su avance.", "Generar de nuevo", true)) {
           await generarPalacio(p.sesion_clase_id);
         }
       }, "chico fantasma", "recargar") : null,
