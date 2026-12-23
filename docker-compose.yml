@@ -567,8 +567,13 @@ services:
         set -e
         for f in /sql/*.sql; do
           echo "== $$f"
-          psql -v ON_ERROR_STOP=1 -q -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f "$$f" 2>&1 \
-            | grep -v "already exists, skipping" || true
+          # Sin tuberia: con "psql | grep" se perdia el error de psql.
+          if ! psql -v ON_ERROR_STOP=1 -q -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f "$$f" > /tmp/salida 2>&1; then
+            cat /tmp/salida
+            echo "FALLO en $$f. La migracion se detuvo aqui."
+            exit 1
+          fi
+          grep -v "already exists, skipping" /tmp/salida || true
         done
         bash /sql/07_roles.sh > /dev/null
         echo "Migracion completa."
@@ -587,6 +592,8 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB:-agente}
       TZ: America/Bogota
+      # respaldar_base.ps1 usa "diario" y solo rota los suyos.
+      PREFIJO: ${RESPALDO_PREFIJO:-agente}
     volumes:
       - ./backups:/backups
       - subidos:/subidos:ro
@@ -595,14 +602,14 @@ services:
       - -c
       - |
         set -e
-        f=/backups/agente_$$(date +%Y%m%d_%H%M%S)
+        f=/backups/$${PREFIJO}_$$(date +%Y%m%d_%H%M%S)
         pg_dump -Fc -f "$$f.dump"
         echo "Respaldo creado: $$f.dump"
         if [ -n "$$(ls -A /subidos 2>/dev/null)" ]; then
           tar czf "$${f}_archivos.tar.gz" -C /subidos .
           echo "Archivos subidos: $${f}_archivos.tar.gz"
         fi
-        ls -lh /backups/agente_*
+        ls -lh /backups/$${PREFIJO}_*
 
   # Restaurar: docker compose run --rm restaurar /backups/agente_XXXX.dump
   # Si al lado esta agente_XXXX_archivos.tar.gz, tambien devuelve los

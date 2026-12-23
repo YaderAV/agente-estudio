@@ -310,11 +310,52 @@ def cargar_cfg_ignorar(s: dict) -> list[str]:
 # 3. MATERIALES
 # =============================================================
 
+def reubicar(conn, s, raiz: Path, ignorar, dry=False):
+    """
+    Corrige las rutas de lo que se movio o cambio de carpeta: mismo nombre
+    y mismo tamano. Solo si hay UN candidato libre; si hay varios, decide el
+    que conserve mas carpetas de la ruta vieja, y con empate no toca nada.
+    Asi el material conserva su id en vez de quedar duplicado.
+    """
+    regs = todas(conn, "select id, ruta_archivo, tamano_bytes from materiales "
+                       "where semestre_id = %s and ruta_archivo is not null "
+                       "and ruta_archivo not like '@subidos/%%'", (s["id"],))
+    usadas = {r["ruta_archivo"] for r in regs}
+    perdidos = [r for r in regs if not (DATOS / r["ruta_archivo"]).is_file()]
+    if not perdidos:
+        return
+    libres: dict[tuple, list[str]] = {}
+    for ruta, rel in recorrer(raiz, ignorar):
+        nueva = str(Path(s["carpeta"]) / rel).replace("\\", "/")
+        if nueva not in usadas:
+            libres.setdefault((ruta.name.lower(), ruta.stat().st_size), []).append(nueva)
+
+    movidos, sin_archivo = 0, []
+    for r in perdidos:
+        viejas = set(r["ruta_archivo"].lower().split("/")[1:-1])
+        cands = libres.get((Path(r["ruta_archivo"]).name.lower(), r["tamano_bytes"]), [])
+        puntos = sorted(((len(viejas & set(c.lower().split("/")[1:-1])), c) for c in cands),
+                        reverse=True)
+        if not puntos or (len(puntos) > 1 and puntos[0][0] == puntos[1][0]):
+            sin_archivo.append(r["ruta_archivo"])
+            continue
+        nueva = puntos[0][1]
+        cands.remove(nueva)
+        movidos += 1
+        if not dry:
+            conn.execute("update materiales set ruta_archivo = %s where id = %s", (nueva, r["id"]))
+    print(f"{movidos} materiales {'por reubicar' if dry else 'reubicados'}; "
+          f"{len(sin_archivo)} sin archivo o con varios candidatos:")
+    for p in sin_archivo:
+        print(f"  {p}")
+
+
 def materiales(conn, nombre_semestre=None, dry=False):
     s = semestre(conn, nombre_semestre)
     raiz = carpeta_semestre(s)
     mapa = mapa_carpetas(conn, s["id"])
     ignorar = cargar_cfg_ignorar(s)
+    reubicar(conn, s, raiz, ignorar, dry)
 
     conteo: dict[str, int] = {}
     n = 0
