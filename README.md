@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (31 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
+| Pruebas | `scripts/pruebas.sql` (32 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
 
 ## Arranque
 
@@ -567,7 +567,8 @@ agente/
 │   ├── 14_transcripcion.sql → cola de transcripciones que se piden desde el panel
 │   ├── 15_planificador.sql  → planificador: reparto hasta la víspera, festivos y temas por sesión
 │   ├── 16_contenido_materiales.sql → lo que dicen los materiales, por página, y su búsqueda
-│   └── 17_practica.sql      → quices, simulacros, conceptos flojos y calibración
+│   ├── 17_practica.sql      → quices, simulacros, conceptos flojos y calibración
+│   └── 18_calendario_google.sql → la agenda que se publica en un calendario aparte de Google
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
 │   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices)

@@ -24,6 +24,7 @@ el campo "carpeta" del YAML.
 
 import argparse
 import fnmatch
+import json
 import os
 import re
 import sys
@@ -1602,6 +1603,9 @@ def main():
     sub.add_parser("estado", help="Resumen de semestres e ingesta")
     sub.add_parser("automatico", help="Carga lo nuevo de la carpeta: clases, grabaciones y materiales")
 
+    cg = sub.add_parser("calendario", help="Imprime en JSON la agenda para el calendario de Google")
+    cg.add_argument("--dias", type=int, default=60)
+
     a = ap.parse_args()
     conn = conectar()
     try:
@@ -1612,6 +1616,8 @@ def main():
                 inspeccionar(conn, a.semestre)
             case "materiales":
                 materiales(conn, a.semestre, a.dry_run)
+            case "calendario":
+                print(json.dumps(una(conn, "select calendario_google(%s) as r", (a.dias,))["r"], ensure_ascii=False))
             case "leer":
                 if not hay_otra_pasada(conn):
                     print(f"{leer_materiales(conn, a.forzar, a.limite, a.solo)} archivos leidos.")

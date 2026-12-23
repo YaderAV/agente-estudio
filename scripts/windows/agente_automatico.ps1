@@ -35,4 +35,23 @@ $api = docker ps --filter "name=^agente-api$" --format "{{.Names}}"
 if ($api -ne "agente-api") { Write-Registro "El agente esta apagado: no cargo nada."; exit 0 }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 docker compose run --rm -T cli automatico | Where-Object { $_ -notmatch "^\s*Container " } | ForEach-Object { Write-Registro $_ }
-exit $LASTEXITCODE
+$salida = $LASTEXITCODE
+
+# La agenda para Google Calendar: solo si esta configurada, y solo se
+# reescribe si cambio (Drive la subiria cada 20 minutos).
+$linea = Get-Content .env | Where-Object { $_ -match "^DRIVE_CALENDARIO=(.+)$" } | Select-Object -Last 1
+if ($linea) {
+    $carpeta = ($linea -split "=", 2)[1].Trim().Trim('"')
+    $agenda = docker compose run --rm -T cli calendario | Where-Object { $_ -match '^\{"' } | Select-Object -Last 1
+    if (-not (Test-Path -LiteralPath $carpeta)) { Write-Registro "No veo '$carpeta': no publico la agenda." }
+    elseif (-not $agenda) { Write-Registro "No pude armar la agenda." }
+    else {
+        $archivo = Join-Path $carpeta "agente-calendario.json"
+        $antes = if (Test-Path -LiteralPath $archivo) { [IO.File]::ReadAllText($archivo) } else { "" }
+        if ($antes -cne $agenda) {
+            [IO.File]::WriteAllText($archivo, $agenda)      # UTF-8 sin BOM, sobre el mismo archivo
+            Write-Registro "Agenda publicada para Google Calendar."
+        }
+    }
+}
+exit $salida

@@ -715,6 +715,26 @@ begin
   assert (select count(*) from tarjetas where sesion_clase_id = v_ses) = 3, 'sin duplicados ni sobrantes';
 end $$;
 
+\echo '32. calendario de Google: solo lo confirmado, ids validos y estables'
+do $$
+declare v_m uuid; v_t uuid; v_h uuid; v_j jsonb; v_h2 date := (now() at time zone tz_local())::date;
+begin
+  v_t := (crear_tarea('Examen zz', 'TST1001', 'parcial', a_timestamp_local((v_h2 + 5)::text), 60) ->> 'id')::uuid;
+  v_h := (crear_tarea('Hecha zz', 'TST1001', 'taller', a_timestamp_local((v_h2 + 6)::text), 60) ->> 'id')::uuid;
+  perform completar_tarea(v_h);
+  delete from sesiones_estudio where tarea_id = v_t;
+  insert into sesiones_estudio (tarea_id, inicio_programado, fin_programado, estado) values
+    (v_t, now() + interval '2 days', now() + interval '2 days 1 hour', 'agendada'),
+    (v_t, now() + interval '3 days', now() + interval '3 days 1 hour', 'propuesta');
+  v_j := calendario_google(30);
+  assert (select count(*) from jsonb_array_elements(v_j -> 'eventos') e where e ->> 'titulo' = 'Parcial: Examen zz') = 1, 'falta el parcial';
+  assert (select count(*) from jsonb_array_elements(v_j -> 'eventos') e where e ->> 'titulo' = 'Estudiar: Examen zz') = 1, 'solo la agendada';
+  assert not exists (select 1 from jsonb_array_elements(v_j -> 'eventos') e where e ->> 'titulo' like '%Hecha zz%'), 'lo hecho no va';
+  assert not exists (select 1 from jsonb_array_elements(v_j -> 'eventos') e where e ->> 'id' !~ '^[a-v0-9]{5,}$'), 'id que Google no acepta';
+  assert (select count(*) = count(distinct e ->> 'id') from jsonb_array_elements(v_j -> 'eventos') e), 'ids repetidos';
+  assert v_j = calendario_google(30), 'dos lecturas iguales deben dar lo mismo';
+end $$;
+
 \echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

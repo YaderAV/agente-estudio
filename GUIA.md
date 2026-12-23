@@ -796,3 +796,23 @@ ejercicios, el tutor señala tu primer error sin darte la solución; cuenta el r
 Las preguntas salen de tus clases y materiales, y cada una dice de dónde. Un segundo pase las resuelve sin
 ver la respuesta y bota las que no coinciden. Aun así puede colarse un error: si algo no te cuadra,
 abre la fuente.
+
+## Ver la agenda en Google Calendar
+
+Clases, sesiones de estudio confirmadas, entregas y eventos salen en un calendario aparte, "Estudio (agente)",
+con avisos en el celular aunque el PC esté apagado. La carga automática deja la agenda de los próximos 60 días
+en Drive (`agente-calendario.json`) y un script en tu cuenta de Google la pasa al calendario.
+
+En el `.env`, una carpeta de tu Drive: `DRIVE_CALENDARIO=G:/Mi unidad/Universidad`. Luego, una sola vez:
+
+1. Abre <https://script.google.com> y crea un **Proyecto nuevo**.
+2. En **Configuración del proyecto** (el engranaje), marca **Mostrar el archivo de manifiesto "appsscript.json" en el editor**.
+3. En el editor, reemplaza `Código.gs` por el contenido de `scripts/google/Calendario.gs`, y `appsscript.json`
+   por el de `scripts/google/appsscript.json`. Guarda.
+4. Elige la función **instalar** y pulsa **Ejecutar**. Google pide permiso y avisa que la aplicación no está
+   verificada, porque es tuya y no pasó por su revisión: **Configuración avanzada → Ir al proyecto**.
+
+Pide tres permisos: los calendarios que cree él mismo (no puede tocar los demás), leer Drive (Google no ofrece uno
+para un solo archivo ya existente; el script solo busca ese) y programarse cada 15 minutos.
+
+Es de una sola vía: lo que cambies a mano en ese calendario no vuelve al agente. Para parar, ejecuta `desinstalar`.
