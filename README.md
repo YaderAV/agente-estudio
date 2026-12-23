@@ -552,7 +552,7 @@ agente/
 ├── db/init/                 → se ejecutan en orden al crear el volumen
 │   ├── 01_esquema.sql       → tablas, restricciones, índices
 │   ├── 02_vistas.sql        → vistas y vista materializada
-│   ├── 03_funciones.sql     → herramientas del agente, resolvers y planificador
+│   ├── 03_funciones.sql     → herramientas del agente y resolvers
 │   ├── 04_ingesta.sql       → funciones de ingesta, temas y puentes
 │   ├── 05_procedimientos.sql
 │   ├── 06_triggers.sql
@@ -563,7 +563,8 @@ agente/
 │   ├── 11_mapa_temas.sql    → mapa de un tema y qué entra en una evaluación
 │   ├── 12_grafo.sql         → cola de cambios de temas hacia el grafo
 │   ├── 13_catalogo.sql      → COMMENT ON de cada objeto + v_catalogo (generado)
-│   └── 14_transcripcion.sql → cola de transcripciones que se piden desde el panel
+│   ├── 14_transcripcion.sql → cola de transcripciones que se piden desde el panel
+│   └── 15_planificador.sql  → planificador: reparto hasta la víspera, festivos y temas por sesión
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
 │   │                          rutas_transcripcion.py: la cola de Whisper)

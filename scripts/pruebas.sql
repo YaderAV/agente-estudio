@@ -551,5 +551,65 @@ begin
 end $$;
 
 \echo
+\echo '== 28. PLANIFICADOR: festivos, reparto hasta la vispera y temas por sesion'
+do $$
+declare
+  v_ex uuid; v_ses uuid; v_r jsonb; v_hoy date := (now() at time zone tz_local())::date;
+  v_dias int; v_max int; v_ultima date;
+begin
+  assert (select array_agg(to_char(fecha, 'MMDD') order by fecha) from festivos_colombia(2026))
+       = array['0101','0112','0323','0402','0403','0501','0518','0608','0615','0629','0720',
+               '0807','0817','1012','1102','1116','1208','1225'], 'festivos de 2026 mal calculados';
+
+  -- La base real puede tener otras tareas y sesiones: aqui se apartan (todo termina en rollback).
+  update tareas set estado = 'cancelada' where estado in ('pendiente', 'en_progreso');
+  delete from sesiones_estudio where fin_programado > now();
+  delete from preferencias where clave in ('max_min_dia', 'estudio_hasta', 'estudio_desde');
+  update semestres set activo = false where activo;
+  update semestres set activo = true, fecha_inicio = v_hoy - 60, fecha_fin = v_hoy + 60
+   where nombre = 'Semestre de prueba';
+
+  for i in 1..4 loop
+    v_ses := (registrar_sesion_clase('TST1001', v_hoy - 20 + i, '08:00') ->> 'id')::uuid;
+    perform registrar_tema('TST1001', (array['Arboles','Grafos','Colas','Punteros'])[i],
+                           null, null, v_hoy - 20 + i, v_ses);
+  end loop;
+  v_ex := (crear_tarea('Parcial de reparto', 'TST1001', 'parcial',
+                       a_timestamp_local((v_hoy + 10)::text), 360) ->> 'id')::uuid;
+  v_r := planificar(v_hoy, v_hoy + 13);
+
+  select count(distinct (inicio_programado at time zone tz_local())::date),
+         max((inicio_programado at time zone tz_local())::date)
+    into v_dias, v_ultima
+  from sesiones_estudio where tarea_id = v_ex;
+  select max(n) into v_max from (select count(*) n from sesiones_estudio where tarea_id = v_ex
+    group by (inicio_programado at time zone tz_local())::date) x;
+  assert v_dias >= 5 and v_max = 1,
+    format('6 h a diez dias deben ir en dias distintos; salieron %s dias, %s en uno', v_dias, v_max);
+  assert v_ultima >= v_hoy + 7 and v_ultima < v_hoy + 10,
+    'la ultima sesion debe quedar cerca de la vispera, no el dia del examen';
+  assert not exists (select 1 from sesiones_estudio where tarea_id = v_ex
+                       and es_dia_libre((inicio_programado at time zone tz_local())::date)),
+    'no debe usar festivos si hay otros dias';
+  assert (select sum(extract(epoch from fin_programado - inicio_programado) / 60)
+          from sesiones_estudio where tarea_id = v_ex) between 360 and 405, 'debe cubrir las 6 horas';
+  assert (select count(*) from unnest(array['Arboles','Grafos','Colas','Punteros']) n
+          where exists (select 1 from sesiones_estudio where tarea_id = v_ex and motivo like '%' || n || '%')) = 4,
+    'cada tema del examen debe caer en alguna sesion';
+
+  -- Un dia marcado como libre se respeta.
+  insert into dias_libres (fecha) values (v_hoy + 4), (v_hoy + 5);
+  perform planificar(v_hoy, v_hoy + 13);
+  assert not exists (select 1 from sesiones_estudio where tarea_id = v_ex
+                       and (inicio_programado at time zone tz_local())::date in (v_hoy + 4, v_hoy + 5)),
+    'los dias libres no llevan estudio';
+
+  -- Con el examen fuera del rango solo sale la parte que toca ahora.
+  v_r := planificar(v_hoy, v_hoy + 3);
+  assert jsonb_array_length(v_r -> 'sin_espacio_suficiente') = 0,
+    'lo que sigue despues del rango no es falta de espacio';
+end $$;
+
+\echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

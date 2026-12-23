@@ -735,3 +735,47 @@ hay que reemplazar `America/Bogota` por la tuya en todos los archivos donde apar
 `docker compose down -v` (borra la base y los archivos subidos) y
 `docker compose up -d --build`. Los archivos de tu carpeta del semestre no se tocan
 nunca.
+
+## Carga automática desde Google Drive
+
+Con esto no hay que correr comandos después de clase. En el `.env`:
+
+```
+SEMESTRES_DIR=C:/Users/TU_USUARIO/Semestres
+DRIVE_SEMESTRES=G:/Mi unidad/Universidad
+DRIVE_CARPETAS=7mo Semestre (2027-10)
+```
+
+Y una sola vez, en PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\agente_automatico.ps1 -Instalar
+```
+
+Cada 20 minutos, si el PC y Docker están encendidos, copia lo nuevo de Drive, registra los
+materiales, transcribe las grabaciones y saca resumen, temas y fechas (las fechas quedan en la
+Bandeja). El resumen de una grabación sale en la pasada siguiente a su transcripción.
+
+Dónde dejar una grabación:
+
+- En `Grabaciones/`, dentro de la carpeta del semestre, con la fecha y la hora en el nombre
+  (`Grabacion 2027-02-03 10-05.m4a`). La materia sale del horario.
+- O en `<Materia>/Corte N/Clases/` como `CODIGO_AAAA-MM-DD.m4a`.
+
+Lo que hizo queda en `registros/automatico.log`. Para quitarla: `-Quitar`.
+
+La copia local es un espejo: lo que borres en Drive se borra también de `SEMESTRES_DIR`.
+No guardes ahí nada propio.
+
+## Respaldo diario
+
+`scripts\windows\respaldar_base.ps1 -Copia "<carpeta>"` respalda la base, deja una copia en esa
+carpeta y conserva los últimos 14. Los respaldos hechos a mano (`agente_*`) no los toca.
+
+## Días sin estudio
+
+El planificador evita los festivos de Colombia. Para marcar otros:
+
+```sql
+insert into dias_libres values ('2027-03-29', 'Receso');
+```

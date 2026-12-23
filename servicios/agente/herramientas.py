@@ -416,8 +416,10 @@ def fmt_plan(r: dict) -> str:
         if ini.date() != dia_actual:
             dia_actual = ini.date()
             out.append(_dia(ini))
+        foco = s.get("motivo") or ""
         out.append(f"  {_hm(ini)}-{_hm(fin)} {s['tarea']}"
-                   f"{' (' + s['materia'] + ')' if s.get('materia') else ''}")
+                   f"{' (' + s['materia'] + ')' if s.get('materia') else ''}"
+                   f"{'. ' + foco if foco.startswith('Estudia:') else ''}")
     if r.get("sin_espacio_suficiente"):
         out.append("No cupo completo: " + "; ".join(r["sin_espacio_suficiente"]))
     if r.get("vencidas"):

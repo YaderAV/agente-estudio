@@ -318,6 +318,7 @@ export async function planear(desde = hoy(), dias = 7) {
       ? h("div", { class: "lista" }, plan.map((s) => h("div", { class: "item" },
         h("span", { class: "hora" }, fechaHora(s.inicio).replace(" · ", " ")),
         h("div", { class: "crece" }, h("div", { class: "titulo" }, s.tarea),
+          s.motivo?.startsWith("Estudia:") ? h("div", { class: "pequeno" }, s.motivo) : null,
           h("div", { class: "meta" }, `${s.materia || ""} · hasta las ${hora(s.fin)}`)))))
       : null,
     h("p", { class: "suave", style: { marginTop: "12px" } }, r.nota),

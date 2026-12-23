@@ -231,6 +231,30 @@ def es_transcripcion(p: Path) -> bool:
             and any(parte.lower() == "clases" for parte in p.parts))
 
 
+CARPETA_ENTRADA = "grabaciones"
+
+
+def es_entrada(rel: Path) -> bool:
+    """Audios sueltos en <semestre>/Grabaciones: la materia sale del horario."""
+    return (len(rel.parts) == 2 and rel.parts[0].lower() == CARPETA_ENTRADA
+            and EXT_MATERIAL.get(rel.suffix.lower()) in ("audio", "video"))
+
+
+# 2027-02-03 10-05-22, 20270203_100522, Grabacion 2027-02-03 a las 10.05...
+RE_FECHA_HORA = re.compile(r"(?<!\d)(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})\D{1,9}(\d{2})\D?(\d{2})")
+
+
+def momento_grabacion(nombre: str):
+    m = RE_FECHA_HORA.search(nombre)
+    if not m:
+        return None
+    a, mes, d, h, mi = map(int, m.groups())
+    try:
+        return date(a, mes, d), dtime(h, mi)
+    except ValueError:
+        return None
+
+
 def parsear_nombre(p: Path):
     m = RE_TRANSCRIPCION.match(p.stem)
     if not m:
@@ -310,7 +334,7 @@ def cargar_cfg_ignorar(s: dict) -> list[str]:
 # 3. MATERIALES
 # =============================================================
 
-def reubicar(conn, s, raiz: Path, ignorar, dry=False):
+def reubicar(conn, s, raiz: Path, ignorar, dry=False, listar=True):
     """
     Corrige las rutas de lo que se movio o cambio de carpeta: mismo nombre
     y mismo tamano. Solo si hay UN candidato libre; si hay varios, decide el
@@ -344,23 +368,25 @@ def reubicar(conn, s, raiz: Path, ignorar, dry=False):
         movidos += 1
         if not dry:
             conn.execute("update materiales set ruta_archivo = %s where id = %s", (nueva, r["id"]))
+    if not listar and not movidos:
+        return
     print(f"{movidos} materiales {'por reubicar' if dry else 'reubicados'}; "
           f"{len(sin_archivo)} sin archivo o con varios candidatos:")
-    for p in sin_archivo:
+    for p in sin_archivo if listar else []:
         print(f"  {p}")
 
 
-def materiales(conn, nombre_semestre=None, dry=False):
+def materiales(conn, nombre_semestre=None, dry=False, listar=True):
     s = semestre(conn, nombre_semestre)
     raiz = carpeta_semestre(s)
     mapa = mapa_carpetas(conn, s["id"])
     ignorar = cargar_cfg_ignorar(s)
-    reubicar(conn, s, raiz, ignorar, dry)
+    reubicar(conn, s, raiz, ignorar, dry, listar)
 
     conteo: dict[str, int] = {}
     n = 0
     for ruta, rel in recorrer(raiz, ignorar):
-        if es_transcripcion(ruta):
+        if es_transcripcion(ruta) or es_entrada(rel):
             continue
         tipo = tipo_material(rel)
         if tipo is None:
@@ -377,7 +403,7 @@ def materiales(conn, nombre_semestre=None, dry=False):
             rel.suffix.lower().lstrip("."), ruta.stat().st_size))
 
     print(f"{n} materiales {'encontrados' if dry else 'registrados'} en {raiz}:")
-    for k, v in sorted(conteo.items()):
+    for k, v in sorted(conteo.items()) if listar else []:
         print(f"  {k:30} {v}")
 
 
@@ -475,6 +501,8 @@ Responde SOLO con un objeto JSON con esta forma exacta:
 
 Reglas:
 - "temas": entre 1 y 5 unidades del programa de la materia (no cada palabra tecnica).
+- Si un tema de la clase ya esta en TEMAS REGISTRADOS, copia ese nombre EXACTO. Crea uno
+  nuevo solo si ninguno de la lista lo cubre.
 - "tareas": SOLO compromisos reales que el profesor asigna o anuncia (parcial, quiz, taller,
   entrega, exposicion). Un ejemplo dentro de una explicacion NO es una tarea. Si no hay,
   devuelve [].
@@ -482,6 +510,8 @@ Reglas:
   de arriba. Si no se dice cuando, pon null. Si dudas de la fecha, confianza 0.4 o menos.
 - "cita" debe aparecer tal cual en la transcripcion.
 - No inventes nada.
+
+TEMAS REGISTRADOS: {conocidos}
 
 TRANSCRIPCION:
 {texto}
@@ -606,11 +636,16 @@ def ventanas(palabras: list[str], por_ventana: int) -> list[str]:
     return [" ".join(palabras[i:i + tam + 80]) for i in range(0, len(palabras), tam)]
 
 
-def extraer(llm: ClienteLLM, texto: str, materia, codigo, profesor, fecha: date) -> tuple[dict, dict]:
+def extraer(llm: ClienteLLM, texto: str, materia, codigo, profesor, fecha: date,
+            conocidos: list[str] | None = None) -> tuple[dict, dict]:
     """Devuelve (datos validados, info de como se hizo)."""
     palabras = texto.split()
     contexto = llm.contexto_disponible()
-    por_ventana = max(600, min(60_000, int((contexto - TOKENS_RESERVA) / TOKENS_POR_PALABRA)))
+    lista = "; ".join(conocidos or []) or "ninguno todavia"
+    if contexto < 16_000:
+        lista = lista[:1500]              # en un modelo local la ventana es para la clase
+    reserva = TOKENS_RESERVA + int(len(lista) / 3)
+    por_ventana = max(600, min(60_000, int((contexto - reserva) / TOKENS_POR_PALABRA)))
     trozos = ventanas(palabras, por_ventana)
     calendario = ", ".join(f"{DIAS[(fecha + timedelta(days=i)).weekday()][:3]} "
                            f"{(fecha + timedelta(days=i)).isoformat()}" for i in range(1, 15))
@@ -621,8 +656,8 @@ def extraer(llm: ClienteLLM, texto: str, materia, codigo, profesor, fecha: date)
             materia=materia, codigo=codigo, profesor=profesor or "desconocido",
             fecha=fecha.isoformat(), dia=DIAS[fecha.weekday()], calendario=calendario,
             parte=f"\nEsta es la parte {i} de {len(trozos)} de la clase." if len(trozos) > 1 else "",
-            texto=trozo)
-        tokens = int(len(trozo.split()) * TOKENS_POR_PALABRA) + 700
+            conocidos=lista, texto=trozo)
+        tokens = int(len(trozo.split()) * TOKENS_POR_PALABRA) + 700 + int(len(lista) / 3)
         ultimo_error = None
         for intento in (1, 2):                 # un reintento si el JSON llega roto
             data = llm.chat([{"role": "user", "content": prompt}], json_mode=True,
@@ -693,7 +728,7 @@ def chunk_de_la_cita(cita, chunks_db):
 def extraer_sesion(conn, sesion_id) -> str:
     """Extrae y guarda resumen, temas y propuestas de una clase ya ingerida."""
     s = una(conn, """
-        select sc.id, sc.fecha, m.codigo, m.nombre, m.profesor, t.id as tid, t.texto
+        select sc.id, sc.fecha, sc.materia_id, m.codigo, m.nombre, m.profesor, t.id as tid, t.texto
         from sesiones_clase sc
         join materias m on m.id = sc.materia_id
         join transcripciones t on t.sesion_clase_id = sc.id
@@ -704,9 +739,14 @@ def extraer_sesion(conn, sesion_id) -> str:
     if len(texto.split()) < 80:
         return "transcripcion demasiado corta, la salto"
 
+    # Los nombres que ya existen, para que la clase se enganche a ellos en vez
+    # de inventar "RIP v2" al lado de "Enrutamiento RIP".
+    conocidos = [t["nombre"] for t in todas(conn, """
+        select nombre from temas where materia_id = %s
+        order by ultimo_contacto desc nulls last limit 80""", (s["materia_id"],))]
     try:
         d, info = extraer(cliente_llm(conn), texto, s["nombre"], s["codigo"], s["profesor"],
-                          s["fecha"])
+                          s["fecha"], conocidos)
     except LLMNoDisponible:
         raise
     except Exception as e:
@@ -1155,6 +1195,154 @@ def ingestar(conn, args):
 
 
 # =============================================================
+# 7b. AUTOMATICO: lo que corre solo cuando aparece algo nuevo
+# =============================================================
+# Lo llama scripts/windows/agente_automatico.ps1 cada cierto tiempo. Cada
+# paso mira la base para saber que falta, asi que se puede cortar y repetir:
+#   1. registra los archivos nuevos
+#   2. carga las transcripciones que ya vienen hechas (.txt, .srt)
+#   3. crea la clase de cada grabacion sin texto y la manda a Whisper
+#   4. saca resumen, temas y fechas de las clases que aun no los tienen
+# Whisper trabaja aparte: lo que se encola en 3 se resume en la pasada
+# siguiente.
+
+def _encolar_audio(conn, codigo, fecha, hora, corte, material_id, nombre) -> None:
+    r = una(conn, "select registrar_sesion_clase(%s, %s, %s, %s) as r",
+            (codigo, fecha, hora, corte))["r"]
+    if not r["ok"]:
+        print(f"  {nombre}: {r['error']}")
+        return
+    # Con texto no hay nada que hacer; si ya fallo o la cancelaste, no se insiste.
+    if una(conn, """select 1 from transcripciones where sesion_clase_id = %(c)s
+                    union all
+                    select 1 from trabajos_transcripcion where sesion_clase_id = %(c)s""",
+           {"c": r["id"]}):
+        return
+    q = una(conn, "select encolar_transcripcion(%s, %s) as r", (r["id"], material_id))["r"]
+    print(f"  {nombre}: {q.get('mensaje') or q.get('error')}")
+
+
+def encolar_grabaciones(conn, s, raiz, ignorar) -> None:
+    grupos: dict[tuple, list] = {}
+    for ruta, rel in recorrer(raiz, ignorar):
+        if es_entrada(rel):
+            registrar_entrada(conn, s, ruta, rel)
+        elif (EXT_MATERIAL.get(rel.suffix.lower()) in ("audio", "video")
+              and any(x.lower() == "clases" for x in rel.parts) and parsear_nombre(ruta)):
+            grupos.setdefault(parsear_nombre(ruta), []).append((ruta, rel))
+    for (codigo, fecha, hora), archivos in sorted(grupos.items(), key=lambda g: (g[0][1], g[0][0])):
+        # Misma materia y dia: sin hora en el nombre basta con que haya una clase con texto.
+        if una(conn, """select 1 from sesiones_clase sc
+                        join materias m on m.id = sc.materia_id
+                        join transcripciones t on t.sesion_clase_id = sc.id
+                        where m.semestre_id = %s and m.codigo = %s and sc.fecha = %s
+                          and (%s::time is null or sc.hora_inicio = %s::time)""",
+               (s["id"], codigo, fecha, hora, hora)):
+            continue
+        ruta, rel = archivos[0]
+        if len(archivos) > 1:
+            print(f"  {codigo} {fecha}: tiene {len(archivos)} grabaciones; unelas en una sola "
+                  f"o dales la hora en el nombre (CODIGO_FECHA_HHMM).")
+            continue
+        m = una(conn, "select id from materiales where ruta_archivo = %s",
+                (str(Path(s["carpeta"]) / rel).replace("\\", "/"),))
+        if m:
+            _encolar_audio(conn, codigo, fecha, hora, corte_de(rel), m["id"], ruta.name)
+
+
+def registrar_entrada(conn, s, ruta, rel) -> None:
+    """Una grabacion con el nombre que le puso el celular: su clase es la que toco a esa hora."""
+    destino = str(Path(s["carpeta"]) / rel).replace("\\", "/")
+    if una(conn, "select 1 from materiales where ruta_archivo = %s", (destino,)):
+        return
+    estricto, momento = parsear_nombre(ruta), momento_grabacion(ruta.stem)
+    if estricto:
+        codigo, fecha, hora = estricto
+    elif momento:
+        fecha, h = momento
+        b = todas(conn, """
+            select m.codigo, b.hora_inicio from bloques_horario b
+            join materias m on m.id = b.materia_id
+            where m.semestre_id = %(s)s and b.dia_semana = extract(isodow from %(f)s::date)
+              and %(h)s::time between b.hora_inicio - interval '20 minutes' and b.hora_fin
+            order by abs(extract(epoch from b.hora_inicio - %(h)s::time)) limit 1""",
+                  {"s": s["id"], "f": fecha, "h": h})
+        if not b:
+            print(f"  {ruta.name}: a esa hora no hay clase en el horario; cargala desde el panel.")
+            return
+        codigo, hora = b[0]["codigo"], b[0]["hora_inicio"]
+    else:
+        print(f"  {ruta.name}: el nombre no trae fecha y hora, no se de que clase es.")
+        return
+    materia = una(conn, "select id from materias where semestre_id = %s and codigo = %s",
+                  (s["id"], codigo))
+    if not materia:
+        print(f"  {ruta.name}: {codigo} no es una materia de este semestre.")
+        return
+    mid = una(conn, "select registrar_material(%s,%s,%s,%s,%s,%s,%s,%s) as id", (
+        s["id"], materia["id"], f"{codigo}_{fecha.isoformat()}",
+        EXT_MATERIAL[rel.suffix.lower()], None, destino,
+        rel.suffix.lower().lstrip("."), ruta.stat().st_size))["id"]
+    _encolar_audio(conn, codigo, fecha, hora, None, mid, ruta.name)
+
+
+def automatico(conn, args) -> None:
+    # Dos pasadas a la vez se pisarian; el candado se suelta al cerrar la conexion.
+    if not una(conn, "select pg_try_advisory_lock(hashtext('cli-automatico')) as ok")["ok"]:
+        print("Ya hay otra pasada en curso.")
+        return
+    s = una(conn, "select * from semestres where activo")
+    if not s or not s.get("carpeta"):
+        print("No hay semestre activo con carpeta: nada que hacer.")
+        return
+    raiz, ignorar = carpeta_semestre(s), cargar_cfg_ignorar(s)
+    print(f"== {s['nombre']}")
+    materiales(conn, listar=False)
+
+    grupos, cortes = agrupar_clases(raiz, ignorar)
+    hechas = {(r["codigo"], r["fecha"]) for r in todas(conn, """
+        select m.codigo, sc.fecha from sesiones_clase sc
+        join materias m on m.id = sc.materia_id
+        join transcripciones t on t.sesion_clase_id = sc.id and t.estado = 'lista'
+        where m.semestre_id = %s""", (s["id"],))}
+    conocidas = {r["codigo"] for r in todas(
+        conn, "select codigo from materias where semestre_id = %s", (s["id"],))}
+    nuevas = 0
+    for (codigo, fecha, hora), rutas in sorted(grupos.items(), key=lambda g: (g[0][1], g[0][0])):
+        if codigo not in conocidas or (codigo, fecha) in hechas:
+            continue
+        try:
+            print(f"  {codigo} {fecha}:", procesar_clase(
+                conn, s, rutas, codigo, fecha, hora, cortes[(codigo, fecha, hora)], False, False))
+            nuevas += 1
+        except Exception as e:
+            print(f"  {codigo} {fecha}: ERROR: {e}")
+
+    encolar_grabaciones(conn, s, raiz, ignorar)
+
+    pendientes = todas(conn, """
+        select sc.id, sc.fecha, m.codigo from sesiones_clase sc
+        join materias m on m.id = sc.materia_id
+        join transcripciones t on t.sesion_clase_id = sc.id and t.estado = 'lista'
+        where m.semestre_id = %s and sc.resumen is null
+          and (t.error is null or t.error not like 'extraccion:%%' or t.procesada_en > now() - interval '1 day')
+        order by sc.fecha desc""", (s["id"],))
+    if pendientes and cliente_llm(conn).configurado():
+        for c in pendientes:
+            try:
+                print(f"  {c['codigo']} {c['fecha']}:", extraer_sesion(conn, c["id"]), flush=True)
+                nuevas += 1
+            except LLMNoDisponible as e:
+                print(f"  Sin modelos por ahora: {e}. Sigo en la proxima pasada.")
+                break
+    if nuevas:
+        embeber_temas(conn)
+        conn.execute("select refrescar_lexemas()")
+        conn.execute("select analizar_tablas()")
+    print("Al dia." if not nuevas else f"Listo: {nuevas} pasos hechos.")
+
+
+# =============================================================
 # 8. REVISION, BUSQUEDA Y ESTADO
 # =============================================================
 
@@ -1327,6 +1515,7 @@ def main():
     u.add_argument("--dias", type=int, default=7)
 
     sub.add_parser("estado", help="Resumen de semestres e ingesta")
+    sub.add_parser("automatico", help="Carga lo nuevo de la carpeta: clases, grabaciones y materiales")
 
     a = ap.parse_args()
     conn = conectar()
@@ -1358,6 +1547,8 @@ def main():
                 uso(conn, a.dias)
             case "estado":
                 estado(conn)
+            case "automatico":
+                automatico(conn, a)
     except psycopg.Error as e:
         sys.exit(f"Error de la base de datos: {e.diag.message_primary or e}")
     except KeyboardInterrupt:
