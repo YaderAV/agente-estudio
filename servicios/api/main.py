@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 import carga
 import panel
 import rutas_grafo
+import rutas_transcripcion
 from bd import filas, fn_escalar, fn_tabla, pool, procedimiento, resolver_materia, una
 
 EMBEDDINGS_URL = os.environ.get("EMBEDDINGS_URL", "http://embeddings:8001")
@@ -71,6 +72,8 @@ app.include_router(panel.router)
 app.include_router(carga.router)
 # Grafo de prerrequisitos (Neo4j): rutas_grafo.py
 app.include_router(rutas_grafo.router)
+# Transcribir grabaciones desde el panel (cola para Whisper): rutas_transcripcion.py
+app.include_router(rutas_transcripcion.router)
 
 
 # =============================================================

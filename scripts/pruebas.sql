@@ -502,5 +502,54 @@ select jsonb_object_keys(tablero()) as secciones_del_tablero;
 select tipo, count(*) from calendario(current_date, current_date + 6) group by tipo order by tipo;
 
 \echo
+\echo '== 27. COLA DE TRANSCRIPCION: encolar, tomar, latido, cancelar y retomar (14_transcripcion.sql)'
+do $$
+declare
+  v_clase uuid;
+  v_mat   uuid;
+  v_otra  uuid;
+  v_t1    uuid;
+  v_t2    uuid;
+begin
+  insert into sesiones_clase (materia_id, fecha)
+  select id, '2030-02-04' from materias where codigo = 'TST1001' returning id into v_clase;
+  insert into materiales (materia_id, titulo, tipo, ruta_archivo, extension)
+  select id, 'TST1001_2030-02-04_grabacion', 'audio', '@subidos/prueba/clase.m4a', 'm4a'
+  from materias where codigo = 'TST1001' returning id into v_mat;
+  insert into materiales (materia_id, titulo, tipo, ruta_archivo)
+  select id, 'Guia', 'documento', '@subidos/prueba/guia.pdf'
+  from materias where codigo = 'TST1001' returning id into v_otra;
+
+  -- Sin material dicho, encuentra la grabacion por el nombre CODIGO_FECHA.
+  v_t1 := (encolar_transcripcion(v_clase) ->> 'id')::uuid;
+  assert (select material_id from trabajos_transcripcion where id = v_t1) = v_mat,
+    'deberia tomar la grabacion que se llama como la clase';
+  assert (encolar_transcripcion(v_clase) ->> 'ya_estaba')::boolean,
+    'pedirlo dos veces no debe duplicar el trabajo';
+  assert not (encolar_transcripcion(v_clase, v_otra) ->> 'ok')::boolean,
+    'un documento no se transcribe';
+
+  -- El transcriptor lo toma; mientras late, nadie mas lo toma.
+  assert (tomar_transcripcion('whisper-prueba') ->> 'id')::uuid = v_t1, 'deberia tomar el mas viejo';
+  assert tomar_transcripcion() is null, 'un trabajo con latido reciente no se vuelve a tomar';
+  assert avance_transcripcion(v_t1, 0.5, 'Transcribiendo', 600), 'el latido de un trabajo vivo sigue';
+
+  -- Cancelado: el latido y el cierre responden false para que lo suelte.
+  assert (cancelar_transcripcion(v_t1) ->> 'ok')::boolean, 'deberia cancelar';
+  assert not avance_transcripcion(v_t1, 0.6), 'un trabajo cancelado no sigue';
+  assert not completar_transcripcion(v_t1), 'un trabajo cancelado no se cierra como lista';
+
+  -- Un transcriptor que dejo de latir pierde el trabajo; tras 3 caidas, error.
+  v_t2 := (encolar_transcripcion(v_clase, v_mat) ->> 'id')::uuid;
+  perform tomar_transcripcion();
+  update trabajos_transcripcion set latido_en = now() - interval '10 minutes' where id = v_t2;
+  assert (tomar_transcripcion() ->> 'intento')::int = 2, 'un trabajo abandonado se retoma';
+  update trabajos_transcripcion set latido_en = now() - interval '10 minutes', intentos = 3 where id = v_t2;
+  assert tomar_transcripcion() is null, 'tras 3 caidas no se reintenta';
+  assert (select estado from trabajos_transcripcion where id = v_t2) = 'error',
+    'tras 3 caidas queda en error, con el motivo';
+end $$;
+
+\echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

@@ -7,6 +7,7 @@ import {
   h, api, agente, propio, enviar, botonAccion, seccion, vacio, fechaHora, haceCuanto, miles,
   tamano, avisar, confirmar, dialogo, cambio, porciento, diaCorto,
 } from "./nucleo.js";
+import { listaTrabajos } from "./transcripcion.js";
 
 const tabla = (cabeceras, filas) => h("div", { class: "tabla-desliza" }, h("table", { class: "datos" },
   h("thead", h("tr", cabeceras.map((c) => (typeof c === "string" ? h("th", c) : h("th", { class: "num" }, c[0]))))),
@@ -149,11 +150,12 @@ function base(semestre, ingesta, tablas, cache) {
 
 export async function ver(lienzo) {
   const suave = (p, omision) => p.catch(() => omision);
-  const [salud, porProposito, porDia, prefs, seguro, semestre, ingesta, tablas, cache, auditoria] = await Promise.all([
+  const [salud, porProposito, porDia, prefs, seguro, semestre, ingesta, tablas, cache, auditoria, transcripciones] = await Promise.all([
     suave(agente("/salud"), null), suave(api("/llm/uso/proposito", { params: { dias: 7 } }), []),
     suave(api("/llm/uso", { params: { dias: 7 } }), []), api("/preferencias"), propio("/auth/seguridad"),
     suave(api("/semestres/activo"), null), api("/ingesta"), api("/rendimiento/tablas"),
-    suave(api("/rendimiento/cache"), null), api("/auditoria", { params: { limite: 25 } })]);
+    suave(api("/rendimiento/cache"), null), api("/auditoria", { params: { limite: 25 } }),
+    suave(api("/transcripciones/trabajos", { params: { limite: 10 } }), null)]);
 
   lienzo.append(
     h("div", { class: "cabecera" }, h("div", h("h1", "Sistema"),
@@ -162,6 +164,7 @@ export async function ver(lienzo) {
     seccion("Preferencias", null, preferencias(prefs)),
     seccion("Acceso al panel", null, h("div", { class: "tarjeta" }, seguridad(seguro))),
     seccion("Base de datos", null, h("div", { class: "tarjeta" }, base(semestre, ingesta, tablas, cache))),
+    seccion("Transcripciones con Whisper", null, h("div", { class: "tarjeta" }, listaTrabajos(transcripciones))),
     seccion("Bitácora de cambios", null, h("div", { class: "tarjeta" },
       h("p", { class: "suave pequeno" }, "Cada cambio en las tablas importantes lo anota un trigger. La aplicación puede leer la bitácora, no modificarla."),
       tabla(["Cuándo", "Tabla", "Operación", "Rol", "Registro"], auditoria.map((a) => [fechaHora(a.fecha),

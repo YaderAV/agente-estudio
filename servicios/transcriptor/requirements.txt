@@ -1,0 +1,7 @@
+faster-whisper==1.2.1
+ctranslate2==4.9.2
+# faster-whisper 1.2.1 abre el audio con av.open(..., metadata_errors=...),
+# y PyAV 19 quito ese argumento: con la version que pip elige sola, cada
+# transcripcion falla con "unexpected keyword argument 'metadata_errors'".
+av==16.1.0
+httpx==0.28.1

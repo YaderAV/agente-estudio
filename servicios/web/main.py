@@ -46,8 +46,10 @@ ESTATICOS = Path(__file__).parent / "static"
 # Lo unico del agente que el panel necesita. El resto no se expone.
 AGENTE_PERMITIDO = ("chat", "historial", "salud", "calentar", "generar")
 # La API entera queda detras del login, salvo el control de acceso
-# mismo: eso lo maneja este servicio y nadie mas.
-API_PROHIBIDO = ("acceso",)
+# mismo (eso lo maneja este servicio y nadie mas) y las rutas del
+# transcriptor: entregar el texto de una clase es cosa suya, no del
+# navegador.
+API_PROHIBIDO = ("acceso", "transcriptor")
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "

@@ -76,6 +76,7 @@ const TRAZOS = {
   subir: "M12 16V5M7 9l5-5 5 5M5 20h14",
   enlace: "M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1",
   semestre: "M4 5h16v15H4zM4 10h16M9 10v10M8 3v4M16 3v4",
+  voz: "M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM5 11a7 7 0 0014 0M12 18v3M9 21h6",
 };
 
 export function ico(nombre) {

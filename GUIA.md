@@ -45,7 +45,7 @@ mira el [README](README.md).
 | ~10 GB libres en disco | imágenes de Docker y el modelo de embeddings | sí |
 | 8 GB de RAM (16 GB mejor) | todos los servicios a la vez | sí |
 | GPU **NVIDIA** con 6 GB o más | modelo local de respaldo (sin cuota y sin internet) | no |
-| **Python 3.10+** | solo si quieres transcribir audios de clase en tu PC | no |
+| **Python 3.10+** | solo si quieres transcribir audios por lotes con `transcribir.py` (desde el panel no hace falta) | no |
 
 En **Windows**, Docker Desktop usa WSL2: el instalador te lo pide la primera vez.
 Después de instalarlo, ábrelo y espera a que diga *Engine running*. Para comprobarlo,
@@ -216,11 +216,16 @@ En el curso → pestaña **Clases** → **Registrar clase**:
   Si el archivo trae marcas de tiempo (`.srt`, `.vtt` o la salida de
   `transcribir.py`), la búsqueda dice en qué minuto se habló de cada cosa.
 - **Grabación** (opcional): el audio o video de la clase. Queda en la página de la
-  clase, y tocando una marca de tiempo de la transcripción se oye desde ahí.
+  clase, y tocando una marca de tiempo de la transcripción se oye desde ahí. Con la
+  casilla **Transcribirla con Whisper** marcada, el panel la transcribe solo y el
+  texto queda como la transcripción de la clase, con marcas de tiempo (hace falta
+  el transcriptor encendido: sección 10, *Transcribir tus grabaciones*).
 
 Al registrar, el panel te lleva a la página de la clase. Desde ahí se puede
 **Editar** (dejar vacío el texto conserva la transcripción que ya tiene) o
-eliminar.
+eliminar. Si la clase tiene grabación, **Transcribir la grabación** la pone en la
+cola de Whisper y la página muestra el avance; si no la tiene, **Subir la
+grabación** la sube y la transcribe de una vez.
 
 ### Materiales
 
@@ -476,7 +481,31 @@ Ten en cuenta:
 
 ### Transcribir tus grabaciones
 
-Fuera de Docker, con Python y (mejor) una GPU NVIDIA:
+**Desde el panel** (con GPU NVIDIA para que sea rápido): enciende el transcriptor
+una vez y desde ahí cualquier grabación se transcribe con un botón.
+
+```powershell
+docker compose --profile transcripcion up -d
+```
+
+Para que arranque siempre con `docker compose up -d`, pon en el `.env`
+`COMPOSE_PROFILES=transcripcion` (con el modelo local también:
+`COMPOSE_PROFILES=transcripcion,local`).
+
+En la página de una clase con grabación, **Transcribir la grabación** la pone en la
+cola. Usa el mismo modelo que `transcribir.py` (Whisper `large-v3-turbo`): la
+primera vez lo descarga (~1,6 GB, o lo toma de `HF_CACHE_DIR`). Mientras trabaja,
+la página muestra el avance; puedes cerrarla o seguir usando el panel, el trabajo
+sigue en el PC. Al terminar, el texto reemplaza la transcripción que tuviera la
+clase y ya se puede buscar. En *Sistema → Transcripciones con Whisper* están los
+últimos trabajos.
+
+El modelo ocupa la GPU solo mientras trabaja y la suelta tras 10 minutos sin
+grabaciones (`WHISPER_SOLTAR_MIN`), así que convive con el modelo local de 4B en
+6 GB. Sin GPU: `WHISPER_DISPOSITIVO=cpu` y borra el bloque `deploy` del servicio
+`transcriptor` en `docker-compose.yml`. Funciona, pero de 8 a 15 veces más lento.
+
+**Por lotes, fuera de Docker**, con Python y (mejor) una GPU NVIDIA:
 
 ```powershell
 pip install faster-whisper
@@ -546,6 +575,7 @@ crearse, y después las guarda dentro de su volumen. Si las cambias solo en el
 | Puertos, `ENLACE` | `docker compose up -d` |
 | `TUNEL_CORREOS` | `docker compose --profile internet up -d tunel` |
 | `OLLAMA_*`, `LLM_LOCAL_*` | `docker compose --profile local up -d` |
+| `WHISPER_*` | `docker compose --profile transcripcion up -d transcriptor` |
 
 Si dudas, `docker compose up -d` reinicia solo los servicios cuya configuración
 cambió. El `cli` lee el `.env` en cada `docker compose run`: no hay que hacer nada.

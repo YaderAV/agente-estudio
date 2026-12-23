@@ -6,10 +6,11 @@
 
 import {
   h, ico, api, enviar, boton, botonAccion, chipMateria, vacio, seccion, diaCorto, diaLargo,
-  cuando, duracion, reloj, tamano, miles, resaltar, archivoDe, avisar, estado,
+  cuando, duracion, reloj, tamano, miles, resaltar, archivoDe, avisar, estado, recargarVista,
 } from "./nucleo.js";
 import { botonPalacio, estudiarAhora } from "./acciones.js";
 import { formClase, formSubirMaterial, formEnlace, eliminarMaterial, formMateria, eliminarClase } from "./carga.js";
+import { seguimiento, transcribirClase, formGrabacion } from "./transcripcion.js";
 
 const abrir = (p) => p.catch((e) => avisar(e.message, true));
 import { pestanaPendientes, pestanaEvaluaciones } from "./pendientes.js";
@@ -248,10 +249,26 @@ export async function curso(lienzo, r) {
 
 export async function clase(lienzo, r) {
   const id = r.partes[1];
-  const [c, parrafos] = await Promise.all([api(`/clases/${id}`), api(`/clases/${id}/transcripcion`)]);
+  const [c, parrafos, trabajo] = await Promise.all([api(`/clases/${id}`), api(`/clases/${id}/transcripcion`),
+    api(`/clases/${id}/transcribir`).catch(() => null)]);
   const saltoInicial = Number(r.q.get("t")) || 0;
   const grab = c.grabaciones.find((g) => ["m4a", "mp3", "wav", "ogg", "mp4", "webm"].includes((g.extension || "").toLowerCase()));
   const audio = grab ? h("audio", { controls: true, preload: "none", src: archivoDe(grab.id) }) : null;
+
+  // Transcribir con Whisper: cualquier grabacion sirve (tambien .mkv, .mov, .opus).
+  const grabacion = grab || c.grabaciones[0];
+  const whisper = seguimiento(c, trabajo, {
+    // Al terminar se muestra el texto nuevo, salvo que el audio este sonando.
+    alTerminar: () => (audio && !audio.paused
+      ? avisar("Whisper terminó. Recarga la página para ver la transcripción.")
+      : recargarVista()),
+  });
+  const transcribir = async () => {
+    if (await transcribirClase(c, grabacion.id)) whisper.revisar();
+  };
+  const subirGrabacion = async () => {
+    if (await formGrabacion(c).catch((e) => avisar(e.message, true))) recargarVista();
+  };
 
   const saltar = (seg) => {
     if (!audio) return avisar("Esta clase no tiene la grabación en la carpeta del semestre.");
@@ -326,14 +343,24 @@ export async function clase(lienzo, r) {
           : h("p", { class: "suave", style: { marginTop: "8px" } }, "No se detectaron tareas ni fechas en esta clase."))),
     seccion("Transcripción",
       [cuenta, h("input", { class: "campo", type: "search", placeholder: "Buscar en esta clase…", style: { width: "220px", minHeight: "34px", padding: "5px 10px" },
-        oninput: (e) => filtrar(e.target.value) })],
+        oninput: (e) => filtrar(e.target.value) }),
+      nodos.length ? (grabacion ? botonAccion("Transcribir la grabación", transcribir, "chico fantasma", "voz")
+        : botonAccion("Subir grabación", subirGrabacion, "chico fantasma", "subir")) : null],
+      whisper.nodo,
       nodos.length ? h("div", { class: "tarjeta" }, nodos.map((x) => x.n))
-        : vacio("Sin transcripción", "Pega la transcripción o tus apuntes con Editar: así se puede buscar en esta clase y crear su palacio mental.",
-          boton("Agregar texto", () => abrir(formClase({ clase: c })), "", "editar"))));
+        : vacio("Sin transcripción", grabacion
+          ? "Transcribe la grabación con Whisper, o pega la transcripción o tus apuntes con Editar. Con texto, la clase se puede buscar y sirve para crear su palacio mental."
+          : "Sube la grabación para transcribirla con Whisper, o pega la transcripción o tus apuntes con Editar. Con texto, la clase se puede buscar y sirve para crear su palacio mental.",
+        grabacion ? botonAccion("Transcribir la grabación", transcribir, "primario", "voz")
+          : botonAccion("Subir la grabación", subirGrabacion, "primario", "subir"),
+        " ", boton("Agregar texto", () => abrir(formClase({ clase: c })), "", "editar"))));
 
   return {
     fijo: true,                      // un repintado cortaria el audio
-    salir: () => audio?.pause(),
+    salir: () => {
+      audio?.pause();
+      whisper.parar();
+    },
     montado: () => {
       if (!saltoInicial) return;
       const destino = [...nodos].reverse().find((x) => x.p.inicio_seg != null && x.p.inicio_seg <= saltoInicial);

@@ -1,0 +1,5 @@
+# CTranslate2 (el motor de faster-whisper) usa cuBLAS y cuDNN 9 de CUDA 12
+# en la GPU. Vienen como paquetes de pip: no hace falta una imagen de CUDA.
+# Van aparte porque pesan ~1,3 GB y casi nunca cambian (capa propia en el Dockerfile).
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40

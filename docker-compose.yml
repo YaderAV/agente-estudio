@@ -12,6 +12,7 @@
 # Perfiles opcionales (se suman al nucleo):
 #   docker compose --profile local up -d      modelo de lenguaje local (Ollama + GPU)
 #   docker compose --profile internet up -d   abre el panel a internet (solo para TUNEL_CORREOS)
+#   docker compose --profile transcripcion up -d   transcribir grabaciones desde el panel (Whisper + GPU)
 #
 # Herramientas (perfil "herramientas", se corren a demanda):
 #   docker compose run --rm cli configurar /config/mi-semestre.yaml
@@ -458,6 +459,62 @@ services:
       MODELO: ${LLM_LOCAL_MODELO:-qwen3.5:4b}
     entrypoint: ["/bin/sh", "-c", "ollama pull \"$$MODELO\" && echo \"Modelo $$MODELO listo.\""]
     restart: "no"
+
+  # ===========================================================
+  # PERFIL "transcripcion": transcribir grabaciones desde el panel
+  # ===========================================================
+  #   docker compose --profile transcripcion up -d
+  #   (o COMPOSE_PROFILES=transcripcion en .env para que arranque siempre)
+  #
+  # En la pagina de una clase, "Transcribir la grabacion" deja un
+  # trabajo en la cola (tabla trabajos_transcripcion). Este servicio lo
+  # toma, lo transcribe con faster-whisper en la GPU (el mismo modelo y
+  # ajustes de transcribir.py) y le entrega el texto a la API, que lo
+  # indexa como la transcripcion de la clase. Solo habla con la API: no
+  # publica puertos ni tiene la clave de la base.
+  #
+  # large-v3-turbo ocupa ~1,6 GB de VRAM mientras trabaja y se suelta
+  # tras WHISPER_SOLTAR_MIN minutos sin trabajo. Cabe junto a qwen3.5:4b
+  # en 6 GB. Sin GPU NVIDIA: borra el bloque "deploy" (correra en CPU).
+  transcriptor:
+    build: ./servicios/transcriptor
+    profiles: ["transcripcion"]
+    container_name: agente-transcriptor
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_URL: http://api:8000
+      WHISPER_MODELO: ${WHISPER_MODELO:-large-v3-turbo}
+      # auto = GPU si hay, si no CPU.  cuda | cpu para forzarlo.
+      WHISPER_DISPOSITIVO: ${WHISPER_DISPOSITIVO:-auto}
+      # Vacio = detectar el idioma de cada grabacion.
+      WHISPER_IDIOMA: ${WHISPER_IDIOMA-es}
+      WHISPER_SOLTAR_MIN: ${WHISPER_SOLTAR_MIN:-10}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+      TZ: America/Bogota
+    volumes:
+      # La misma cache de modelos que embeddings: el modelo de voz se
+      # descarga una sola vez (~1,6 GB), o se reutiliza la de HF_CACHE_DIR.
+      - ${HF_CACHE_DIR:-modelos}:/modelos
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/vivo') < 60 else 1)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   # ===========================================================
   # HERRAMIENTAS (no arrancan con "up"; se corren con "run")

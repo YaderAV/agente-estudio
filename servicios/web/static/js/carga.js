@@ -7,8 +7,9 @@
 
 import {
   h, api, enviar, subirArchivo, formulario, confirmar, avisar, cambio, cursosCambiaron, estado,
-  hoy, ir, miles, rutaActual,
+  hoy, ir, miles, rutaActual, recargarVista,
 } from "./nucleo.js";
+import { pedirTranscripcion } from "./transcripcion.js";
 
 const DIAS = [["lunes", "Lunes"], ["martes", "Martes"], ["miercoles", "Miércoles"], ["jueves", "Jueves"],
   ["viernes", "Viernes"], ["sabado", "Sábado"], ["domingo", "Domingo"]];
@@ -168,6 +169,7 @@ export function formClase({ codigo = "", clase = null } = {}) {
         ayuda: ".txt, .srt o .vtt. Si eliges un archivo, se usa en lugar del texto pegado." },
       { n: "grabacion", rotulo: "Grabación (opcional)", tipo: "archivo", acepta: "audio/*,video/*",
         ayuda: "El audio o video de la clase: queda en la página de la clase para oírlo." },
+      { n: "transcribir", rotulo: "Si subes una grabación, transcribirla con Whisper (en este PC)", tipo: "casilla", valor: true },
     ],
     extra: editar ? [{ texto: "Eliminar clase", clase: "fantasma peligro", al: () => eliminarClase(clase) }] : [],
     guardar: editar ? "Guardar" : "Registrar",
@@ -183,11 +185,15 @@ export function formClase({ codigo = "", clase = null } = {}) {
       if (v.grabacion) {
         avisar("Subiendo la grabación…");
         // La pagina de la clase reconoce su audio por el nombre: CODIGO_FECHA...
-        await subirArchivo("/materiales/subir", v.grabacion, { nombre: v.grabacion.name,
+        const m = await subirArchivo("/materiales/subir", v.grabacion, { nombre: v.grabacion.name,
           titulo: `${cod}_${v.fecha}_grabacion`, materia: cod, tipo: esVideo(v.grabacion) ? "video" : "audio" });
+        // Al terminar, el texto de Whisper reemplaza el que se haya pegado.
+        if (v.transcribir) await pedirTranscripcion(r.id || clase.id, m.id);
       }
       hecho(r);
       if (!editar) ir(`#/clase/${r.id}`);
+      // La pagina de la clase no se repinta sola (cortaria el audio): se recarga.
+      else if (rutaActual().partes[0] === "clase") recargarVista();
       return r;
     },
   });

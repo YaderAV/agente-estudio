@@ -61,6 +61,7 @@ svg.ico { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: non
 .boton.peligro { color: var(--alerta); }
 .boton.chico { padding: 4px 9px; font-size: 13px; border-radius: 8px; }
 .boton svg.ico { width: 16px; height: 16px; }
+.chip svg.ico { width: 13px; height: 13px; }
 .campo {
   width: 100%; padding: 9px 11px; border: 1px solid var(--borde); border-radius: 10px;
   background: var(--panel); min-height: 40px;

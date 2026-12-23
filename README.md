@@ -50,6 +50,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | `adminer` | Ver la base desde el navegador | `adminer:4.8.1` |
 | `tunel` *(perfil `internet`)* | Abre el panel a internet sin abrir puertos | `cloudflare/cloudflared` |
 | `ollama` *(perfil `local`)* | Modelo de lenguaje en tu GPU: respaldo sin cuota y sin internet | `ollama/ollama` |
+| `transcriptor` *(perfil `transcripcion`)* | Transcribe en la GPU las grabaciones que se piden desde el panel (faster-whisper `large-v3-turbo`). Solo habla con la API | propia |
 | `cli` | Configurar semestres, ingerir, extraer, validar puentes entre materias, cargar y ampliar el grafo (a demanda) | propia |
 | `migrar`, `respaldo`, `restaurar` | Mantenimiento de la base (a demanda) | `pgvector/pgvector:pg16` |
 
@@ -70,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (26 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
+| Pruebas | `scripts/pruebas.sql` (27 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
 
 ## Arranque
 
@@ -233,6 +234,31 @@ Los archivos subidos viven en el volumen `agente_subidos`; en la base queda la r
 (`@subidos/...`). Los materiales de la carpeta del semestre no se pueden borrar desde
 el panel (volverían con `cli materiales`); los subidos y los enlaces, sí.
 
+### Transcribir la grabación desde el panel
+
+```powershell
+docker compose --profile transcripcion up -d     # o COMPOSE_PROFILES=transcripcion en .env
+```
+
+En la página de una clase, **Transcribir la grabación** (o la casilla del mismo
+nombre al registrarla) deja un trabajo en la tabla `trabajos_transcripcion`
+(`db/init/14_transcripcion.sql`). El servicio `transcriptor` pregunta por trabajos a
+la API cada 3 segundos, baja la grabación, la transcribe con el mismo modelo y los
+mismos ajustes de `transcribir.py` y le entrega el texto a la API, que lo trocea, lo
+vectoriza y lo guarda con `registrar_transcripcion`, igual que un texto pegado a
+mano: cerrar el trabajo y reemplazar el texto de la clase van en una sola
+transacción. La página de la clase muestra la fase y el avance mientras tanto.
+
+La cola vive en la base y no en la memoria del servicio. El transcriptor manda un
+latido cada 5 segundos con su avance; si deja de hacerlo (se cayó o se reinició),
+`tomar_transcripcion` le da el trabajo al siguiente que pregunte, y tras tres caídas
+con la misma grabación lo marca como error en vez de reintentar para siempre. La
+toma usa `FOR UPDATE SKIP LOCKED`, así que el portátil y el PC de 12 GB pueden
+compartir la cola sin transcribir dos veces lo mismo. Las rutas `/transcriptor/...`
+de la API no se reenvían desde el panel: nadie puede entregar un texto falso desde
+el navegador. Whisper ocupa ~1,6 GB de VRAM mientras trabaja y la suelta tras
+`WHISPER_SOLTAR_MIN` minutos sin trabajo, para dejarle la GPU al modelo local.
+
 La carga por YAML y carpeta de las dos secciones siguientes sigue disponible para
 cargar muchas clases de una vez. Las dos conviven: lo que entra por un lado se ve y
 se edita por el otro.
@@ -279,7 +305,8 @@ locales) parte cada clase en ventanas y fusiona los resultados.
 
 Convención de nombres de las transcripciones, dentro de una carpeta `Clases`:
 `CODIGO_YYYY-MM-DD[_ParteN][_descripcion].txt`. Las partes de una misma clase se
-unen solas. Para transcribir audios nuevos con la GPU (fuera de Docker):
+unen solas. Para transcribir por lotes una carpeta de audios con la GPU, fuera de
+Docker (una sola grabación se transcribe más fácil desde el panel):
 
 ```powershell
 pip install faster-whisper
@@ -535,13 +562,16 @@ agente/
 │   ├── 10_carga_manual.sql  → semestre, materias, horario, clases y materiales a mano
 │   ├── 11_mapa_temas.sql    → mapa de un tema y qué entra en una evaluación
 │   ├── 12_grafo.sql         → cola de cambios de temas hacia el grafo
-│   └── 13_catalogo.sql      → COMMENT ON de cada objeto + v_catalogo (generado)
+│   ├── 13_catalogo.sql      → COMMENT ON de cada objeto + v_catalogo (generado)
+│   └── 14_transcripcion.sql → cola de transcripciones que se piden desde el panel
 ├── servicios/
-│   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo)
+│   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
+│   │                          rutas_transcripcion.py: la cola de Whisper)
 │   ├── agente/              → cadena de modelos + herramientas + evaluar.py
 │   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py y grafo.py (Neo4j)
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
 │   ├── embeddings/          → sentence-transformers (CPU)
+│   ├── transcriptor/        → faster-whisper en la GPU, para lo que se pide desde el panel
 │   └── cli/                 → configurar / ingestar / extraer / revisar / puentes / grafo
 ├── docs/                    → proyecto_final.tex/.pdf (documento de 5 páginas), anexo_diccionario
 │                              (diccionario completo), Diagrama_ER.png (Workbench), diagrama_arquitectura.png
@@ -555,9 +585,10 @@ agente/
 ## Próximos pasos
 
 - **Automatizar la carga.** Hoy las clases y los materiales se cargan a mano desde
-  el panel, o por lotes con la cli. Falta revisar qué conviene automatizar: detectar
-  solos los archivos nuevos de la carpeta, transcribir los audios sin salir del
-  panel y extraer resumen, temas y entregas con el modelo desde el panel.
+  el panel, o por lotes con la cli; las grabaciones ya se transcriben desde el
+  panel. Falta revisar qué más conviene automatizar: detectar solos los archivos
+  nuevos de la carpeta y extraer resumen, temas y entregas con el modelo desde el
+  panel.
 - **Una página con el chatbot integrado.** El canal por Telegram se retiró; el chat
   vivirá en el panel web.
 

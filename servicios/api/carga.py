@@ -199,7 +199,7 @@ def embeber(textos: list[str], tipo: str = "passage") -> list[str]:
     return salida
 
 
-def _preparar_texto(texto: str, materia: str, fecha: date) -> dict:
+def preparar_texto(texto: str, materia: str, fecha: date) -> dict:
     """Trocea y vectoriza ANTES de abrir la transaccion (el modelo tarda)."""
     crudo, segmentos = unir_partes([texto.replace("\r\n", "\n")])
     if not segmentos:
@@ -208,6 +208,36 @@ def _preparar_texto(texto: str, materia: str, fecha: date) -> dict:
     contexto = f"Materia: {materia}. Clase del {fecha.isoformat()}. "
     return {"crudo": crudo, "chunks": chunks, "duracion": duracion(segmentos),
             "vectores": embeber([contexto + c["texto"] for c in chunks])}
+
+
+def insertar_texto(c, clase_id, origen: str, prep: dict, modelo: Optional[str] = None) -> None:
+    """
+    Guarda el texto ya preparado como la transcripcion de la clase, con
+    sus fragmentos y vectores. Corre dentro de la transaccion de quien
+    llama: lo usan la carga manual y el transcriptor (Whisper), para que
+    una clase quede igual sin importar por donde entro su texto.
+    """
+    tid = c.execute("select registrar_transcripcion(%s, %s, %s, %s) as id",
+                    (clase_id, origen, prep["crudo"], prep["duracion"])).fetchone()["id"]
+    with c.cursor() as cur:
+        cur.executemany(
+            "insert into transcripcion_chunks "
+            "(transcripcion_id, orden, texto, inicio_seg, fin_seg, embedding) "
+            "values (%s, %s, %s, %s, %s, %s::vector)",
+            [(tid, i, k["texto"], k["inicio_seg"], k["fin_seg"], v)
+             for i, (k, v) in enumerate(zip(prep["chunks"], prep["vectores"]))])
+    # modelo_asr: con que modelo se transcribio. Sin modelo (texto pegado) queda el que tenia.
+    c.execute("update transcripciones set estado = 'lista', chunks_generados = %s, "
+              "procesada_en = now(), error = null, modelo_asr = coalesce(%s, modelo_asr) "
+              "where id = %s",
+              (len(prep["chunks"]), modelo, tid))
+
+
+def mensaje_indexado(prep: dict) -> str:
+    miles = f"{len(prep['crudo'].split()):,}".replace(",", ".")
+    n = len(prep["chunks"])
+    return (f"Texto indexado: {miles} palabras en {n} "
+            f"{'fragmento' if n == 1 else 'fragmentos'}, ya se puede buscar.")
 
 
 def _vectorizar_temas() -> None:
@@ -236,7 +266,7 @@ def _guardar_clase(d: ClaseDatos, clase_id: Optional[UUID]) -> dict:
                 f'No existe "{d.materia}" en el semestre activo.'}
 
     texto = (d.texto or "").strip()
-    prep = _preparar_texto(texto, actual["nombre"], d.fecha) if texto else None
+    prep = preparar_texto(texto, actual["nombre"], d.fecha) if texto else None
     temas = None if d.temas is None else [t.strip() for t in d.temas if t and t.strip()]
 
     # Tema, resumen y corte se guardan tal cual llegan: vacios dejan la
@@ -252,27 +282,12 @@ def _guardar_clase(d: ClaseDatos, clase_id: Optional[UUID]) -> dict:
                 return r
             if prep:
                 origen = "panel" + (f": {d.archivo}" if d.archivo else "")
-                tid = c.execute("select registrar_transcripcion(%s, %s, %s, %s) as id",
-                                (r["id"], origen, prep["crudo"], prep["duracion"])).fetchone()["id"]
-                with c.cursor() as cur:
-                    cur.executemany(
-                        "insert into transcripcion_chunks "
-                        "(transcripcion_id, orden, texto, inicio_seg, fin_seg, embedding) "
-                        "values (%s, %s, %s, %s, %s, %s::vector)",
-                        [(tid, i, k["texto"], k["inicio_seg"], k["fin_seg"], v)
-                         for i, (k, v) in enumerate(zip(prep["chunks"], prep["vectores"]))])
-                c.execute("update transcripciones set estado = 'lista', chunks_generados = %s, "
-                          "procesada_en = now(), error = null where id = %s",
-                          (len(prep["chunks"]), tid))
+                insertar_texto(c, r["id"], origen, prep)
     if temas:
         _vectorizar_temas()
     if prep:
-        palabras = len(prep["crudo"].split())
-        miles = f"{palabras:,}".replace(",", ".")
-        n = len(prep["chunks"])
-        r["mensaje"] += (f" Texto indexado: {miles} palabras en {n} "
-                         f"{'fragmento' if n == 1 else 'fragmentos'}, ya se puede buscar.")
-        r["palabras"], r["fragmentos"] = palabras, len(prep["chunks"])
+        r["mensaje"] += " " + mensaje_indexado(prep)
+        r["palabras"], r["fragmentos"] = len(prep["crudo"].split()), len(prep["chunks"])
     return r
 
 
