@@ -1,13 +1,13 @@
 # Semilla: 6to semestre anonimizado
 
 Datos reales para llenar una base **vacía** y probar el agente sin tener la
-carpeta del semestre: las clases transcritas de 6to semestre (2026-30) y la
+carpeta del semestre: cinco clases transcritas de 6to semestre (2026-30) y la
 configuración del semestre, sin datos personales.
 
 | | |
 |---|---|
 | `semestre.yaml` | semestre, 7 materias, horario, proyecto final y preferencias |
-| `6to semestre/<materia>/<corte>/Clases/*.txt` | 87 transcripciones de 5 materias (IST7111, GPY1012, IST4012, IST7191, MAT4215), unos 2 800 chunks |
+| `6to semestre/<materia>/<corte>/Clases/*.txt` | 5 transcripciones, una por materia (IST7111, GPY1012, IST4012, IST7191, MAT4215) |
 
 ## Qué se quitó
 
@@ -33,7 +33,7 @@ del README:
 ```powershell
 $env:SEMESTRES_DIR = "./semilla"                                   # solo para esta terminal
 docker compose run --rm cli configurar /datos/semestre.yaml       # semestre, materias, horario, proyecto
-docker compose run --rm cli ingestar --sin-extraccion             # clases, chunks y embeddings (~4 min)
+docker compose run --rm cli ingestar --sin-extraccion             # clases, chunks y embeddings
 docker compose run --rm cli extraer                               # opcional: resumen y temas (necesita LLM_API_KEY)
 ```
 
@@ -54,8 +54,11 @@ sube a git (ver el encabezado del script):
 
 ```powershell
 python scripts/generar_semilla.py --carpeta "C:\Users\TU_USUARIO\Desktop\6to semestre" `
-    --yaml semestres/6to-semestre.yaml --privado semestres/semilla-privado.yaml
+    --yaml semestres/6to-semestre.yaml --privado semestres/semilla-privado.yaml `
+    --solo IST7111_2026-10-22 IST7191_2026-09-23 MAT4215_2026-08-27 GPY1012_2026-10-02 IST4012_2026-09-02
 ```
+
+Con `--solo` salen únicamente esas clases. Sin él salen todas: no las subas a un repositorio público.
 
 La limpieza es automática y luego se revisó a mano. Antes de publicarla,
 léela por encima: se tachan nombres, no temas, y el contenido de las clases

@@ -288,7 +288,7 @@ python transcribir.py "C:\Users\TU_USUARIO\Desktop\Mi semestre"
 
 ### Semilla: datos reales sin datos personales
 
-[`semilla/`](semilla/LEEME.md) trae las 87 clases transcritas de 6to semestre y su
+[`semilla/`](semilla/LEEME.md) trae 5 clases transcritas de 6to semestre, una por materia, y su
 configuración, anonimizadas (nombres, llamados a lista, profesores, salones), para
 llenar una base vacía sin tener la carpeta original:
 
