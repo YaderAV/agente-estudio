@@ -6,7 +6,7 @@
 // =============================================================
 
 import {
-  h, api, enviar, agente, formulario, dialogo, confirmar, avisar, cambio, estado, hoy, hora, vaciar,
+  h, api, enviar, agente, formulario, dialogo, confirmar, avisar, cambio, estado, hoy, hora, vaciar, md,
   fechaISO, sumarDias, diaLargo, fechaHora, cuando, minTexto, chipMateria, ir, p2, ico, botonAccion,
 } from "./nucleo.js";
 
@@ -23,7 +23,7 @@ export const hecho = (r, omision) => {
 
 // ---------- entregas y tareas ----------
 
-export function nuevaTarea({ materia = "", fecha = "", titulo = "", tipo = "entrega", peso = null, sub = null } = {}) {
+export function nuevaTarea({ materia = "", fecha = "", hora: aLas = "23:59", titulo = "", tipo = "entrega", peso = null, sub = null } = {}) {
   const ayuda = h("div", { class: "pequeno tenue" });
   let pedido = 0;
   return formulario({
@@ -42,7 +42,7 @@ export function nuevaTarea({ materia = "", fecha = "", titulo = "", tipo = "entr
       [{ n: "materia", rotulo: "Materia", tipo: "select", opciones: materias(), valor: materia },
         { n: "tipo", rotulo: "Tipo", tipo: "select", opciones: TIPOS_TAREA, valor: tipo }],
       [{ n: "fecha", rotulo: "Fecha límite", tipo: "fecha", valor: fecha },
-        { n: "hora", rotulo: "Hora", tipo: "hora", valor: "23:59" }],
+        { n: "hora", rotulo: "Hora", tipo: "hora", valor: aLas }],
       [{ n: "esfuerzo_est_min", rotulo: "Tiempo que calculas (min)", tipo: "numero", min: 5, paso: 5,
         ayuda },
       { n: "peso_nota", rotulo: "Peso en la nota (%)", tipo: "numero", min: 0, max: 100, paso: "any", valor: peso }],
@@ -191,6 +191,7 @@ export async function verTarea(id) {
   return formulario({
     titulo: t.titulo, sub,
     campos: [
+      t.descripcion ? { nodo: h("div", { class: "pequeno suave detalle" }, md(t.descripcion)) } : null,
       { n: "titulo", rotulo: "Título", valor: t.titulo, requerido: true },
       [{ n: "fecha", rotulo: "Fecha límite", tipo: "fecha", valor: t.fecha_limite ? fechaISO(t.fecha_limite) : "" },
         { n: "hora", rotulo: "Hora", tipo: "hora", valor: t.fecha_limite ? hora(t.fecha_limite) : "23:59" }],

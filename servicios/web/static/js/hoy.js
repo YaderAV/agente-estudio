@@ -123,7 +123,7 @@ export async function ver(lienzo) {
     pc ? ficha({ numero: hora(pc.inicio), rotulo: pc.materia, enlace: `#/cursos/${pc.codigo}`,
       nota: `${cuando(pc.inicio, false)}${pc.salon ? ` · salón ${pc.salon}` : ""}` }) : null,
     ficha({ numero: t.propuestas, rotulo: "por revisar en la bandeja", enlace: "#/bandeja",
-      nota: "lo que se detectó en tus clases" })));
+      nota: "entregas y fechas por aceptar" })));
 
   // Agenda y entregas
   const hayPropuestas = t.agenda.some((a) => a.estado === "propuesta");

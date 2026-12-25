@@ -1526,7 +1526,14 @@ begin
       'Esa propuesta no existe o ya fue resuelta.');
   end if;
 
-  if p.tipo = 'tarea' then
+  if p.tipo = 'tarea' and p.payload ? 'cambia' then
+    -- No es una tarea nueva: Brightspace trae otra fecha para una que ya esta.
+    v_res := actualizar_tarea((p.payload->>'cambia')::uuid,
+                              p_fecha_limite => a_timestamp_local(p.payload->>'fecha_limite'));
+    if not (v_res->>'ok')::boolean then return v_res; end if;
+    v_nuevo := (v_res->>'id')::uuid;
+
+  elsif p.tipo = 'tarea' then
     v_res := crear_tarea(
       p.payload->>'titulo',
       p.payload->>'materia',
@@ -1536,7 +1543,7 @@ begin
       coalesce(entero_seguro(p.payload->>'prioridad'), 3),
       numero_seguro(p.payload->>'peso_nota'),
       p.payload->>'descripcion',
-      'transcripcion');
+      case p.payload->>'origen' when 'brightspace' then 'importado' else 'transcripcion' end);
     if not (v_res->>'ok')::boolean then return v_res; end if;
     v_nuevo := (v_res->>'id')::uuid;
 

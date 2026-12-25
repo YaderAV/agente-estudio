@@ -121,6 +121,17 @@ function seguridad(s) {
   ];
 }
 
+function brightspace(b) {
+  if (!b.conectado) {
+    return h("p", { class: "suave" }, "Sin conectar. Con el enlace de tu calendario en ", h("span", { class: "mono" }, "BRIGHTSPACE_ICAL"),
+      " (archivo .env), las entregas llegan solas a la bandeja. Los pasos están en GUIA.md.");
+  }
+  return h("div", { class: "fila envuelve", style: { gap: "6px 12px" } },
+    h("span", { class: "chip " + (b.error ? "alerta" : "ok") }, b.error ? "no se pudo leer" : "al día"),
+    b.error ? h("span", b.error) : h("span", `${b.entregas} actividades${b.resto.length ? `, ${b.resto.length} sin reconocer` : ""}`),
+    h("span", { class: "pequeno suave" }, `Leído ${haceCuanto(b.leido_en)}${b.error && b.bien_en ? `; la última vez que funcionó, ${haceCuanto(b.bien_en)}` : ""}`));
+}
+
 function base(semestre, ingesta, tablas, cache) {
   const total = tablas.reduce((s, t) => s + Number(t.bytes_total), 0);
   return [
@@ -151,12 +162,12 @@ function base(semestre, ingesta, tablas, cache) {
 
 export async function ver(lienzo) {
   const suave = (p, omision) => p.catch(() => omision);
-  const [salud, porProposito, porDia, prefs, seguro, semestre, ingesta, tablas, cache, auditoria, transcripciones] = await Promise.all([
+  const [salud, porProposito, porDia, prefs, seguro, semestre, ingesta, tablas, cache, auditoria, transcripciones, bs] = await Promise.all([
     suave(agente("/salud"), null), suave(api("/llm/uso/proposito", { params: { dias: 7 } }), []),
     suave(api("/llm/uso", { params: { dias: 7 } }), []), api("/preferencias"), propio("/auth/seguridad"),
     suave(api("/semestres/activo"), null), api("/ingesta"), api("/rendimiento/tablas"),
     suave(api("/rendimiento/cache"), null), api("/auditoria", { params: { limite: 25 } }),
-    suave(api("/transcripciones/trabajos", { params: { limite: 10 } }), null)]);
+    suave(api("/transcripciones/trabajos", { params: { limite: 10 } }), null), suave(api("/brightspace"), {})]);
 
   lienzo.append(
     h("div", { class: "cabecera" }, h("div", h("h1", "Sistema"),
@@ -164,6 +175,7 @@ export async function ver(lienzo) {
     seccion("Modelos de lenguaje", null, h("div", { class: "tarjeta" }, modelos(salud, porProposito, porDia))),
     seccion("Preferencias", null, preferencias(prefs)),
     seccion("Acceso al panel", null, h("div", { class: "tarjeta" }, seguridad(seguro))),
+    seccion("Entregas de Brightspace", null, h("div", { class: "tarjeta" }, brightspace(bs))),
     seccion("Base de datos", null, h("div", { class: "tarjeta" }, base(semestre, ingesta, tablas, cache))),
     seccion("Transcripciones con Whisper", null, h("div", { class: "tarjeta" }, listaTrabajos(transcripciones))),
     seccion("Bitácora de cambios", null, h("div", { class: "tarjeta" },

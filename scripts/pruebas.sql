@@ -1072,5 +1072,106 @@ begin
 end $$;
 
 \echo
+\echo '40. Brightspace: propone lo nuevo, sigue sus fechas y respeta las tuyas'
+do $$
+declare
+  v_m uuid; r jsonb; a uuid; b uuid; c uuid; p1 uuid; v propuestas;
+  hoy date := (now() at time zone tz_local())::date;
+  -- Una lectura: los dias se cuentan desde hoy.
+  leer text := $q$ select guardar_brightspace(jsonb_agg(jsonb_build_object('uid', x.uid, 'materia', coalesce(x.materia, 'BRS4040'),
+      'titulo', x.titulo, 'tipo', coalesce(x.tipo, 'taller'), 'url', 'https://campus.ejemplo.edu/d2l/' || x.uid,
+      'fecha', ((now() at time zone tz_local())::date + x.dias + coalesce(x.hora, '23:59')::time) at time zone tz_local())))
+    from jsonb_to_recordset($1) as x(uid text, titulo text, dias int, hora text, tipo text, materia text) $q$;
+begin
+  call sp_registrar_materia('Semestre de prueba', 'BRS4040', '4040', 'Materia zz Brightspace', null, null, null, null, v_m);
+
+  -- Lo nuevo va a la bandeja; lo que ya paso y lo de otra materia, no.
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 5, "hora": "10:00"}, {"uid": "u2", "titulo": "Taller 2", "dias": -3},
+                              {"uid": "u3", "titulo": "Quiz 9", "dias": 4, "materia": "NOEXISTE"}]'::jsonb;
+  assert (r->>'nuevas')::int = 1 and (r->>'entregas')::int = 2, r::text;
+  select * into v from propuestas where payload->>'materia' = 'BRS4040';
+  assert v.payload->>'fecha_limite' like '%T10:00' and v.payload->>'origen' = 'brightspace' and v.payload->>'descripcion' like '[Abrir %/d2l/u1)', v.payload::text;
+  assert (select titulo = 'Taller 1' and not vencida and fecha - hoy = 5 from v_propuestas where id = v.id), 'se ve en la bandeja';
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 5, "hora": "10:00"}]'::jsonb;
+  assert (r->>'nuevas')::int = 0 and (select count(*) from propuestas where payload->>'materia' = 'BRS4040') = 1, 'no se repite';
+
+  -- Sin decidir, la propuesta sigue a Brightspace. Aceptada, tambien la tarea, y queda dicho.
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1 (corregido)", "dias": 6, "hora": "10:00"}]'::jsonb;
+  assert (select titulo = 'Taller 1 (corregido)' from v_propuestas where id = v.id), 'titulo y fecha nuevos';
+  a := (aceptar_propuesta(v.id)->>'id')::uuid;
+  assert (select origen = 'importado' and (fecha_limite at time zone tz_local())::date - hoy = 6 and descripcion like '[Abrir en Brightspace](%' from tareas where id = a), 'la tarea';
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 8, "hora": "10:00"}]'::jsonb;
+  assert (select (fecha_limite at time zone tz_local())::date - hoy = 8 and titulo = 'Taller 1' and descripcion like E'%\nBrightspace movió la fecha: era el %' from tareas where id = a), 'la tarea la sigue';
+  assert jsonb_array_length(r->'avisos') = 1, 'y se avisa: ' || r::text;
+
+  -- Si la fecha la pusiste tu, se propone; con la misma de siempre, no se insiste.
+  perform actualizar_tarea(a, p_fecha_limite => now() + interval '2 days');
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 8, "hora": "10:00"}]'::jsonb;
+  assert not exists (select 1 from v_propuestas where materia = 'BRS4040'), 'tu fecha se queda';
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 9, "hora": "10:00"}]'::jsonb;
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 10, "hora": "10:00"}]'::jsonb;
+  assert (select count(*) from v_propuestas where materia = 'BRS4040') = 1, 'un solo cambio propuesto';
+  select * into v from propuestas where payload->>'materia' = 'BRS4040' and estado = 'pendiente';
+  assert v.payload->>'titulo' = 'Cambiar la fecha: Taller 1' and v.cita_texto like 'Brightspace dice % en tu agenda está para el %', v::text;
+  assert (select (fecha_limite at time zone tz_local())::date - hoy = 2 from tareas where id = a), 'aun no cambia';
+  b := (aceptar_propuesta(v.id)->>'id')::uuid;
+  assert b = a and (select (fecha_limite at time zone tz_local())::date - hoy = 10 from tareas where id = a), 'aceptarlo cambia esa tarea, no crea otra';
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 11, "hora": "10:00"}]'::jsonb;
+  assert (select (fecha_limite at time zone tz_local())::date - hoy = 11 from tareas where id = a), 'y desde ahi la vuelve a seguir';
+  -- Un cambio propuesto que ya no hace falta se retira.
+  perform actualizar_tarea(a, p_fecha_limite => now() + interval '3 days');
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 12, "hora": "10:00"}]'::jsonb;
+  perform actualizar_tarea(a, p_fecha_limite => now() + interval '12 days');
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 12, "hora": "10:00"}]'::jsonb;
+  assert not exists (select 1 from v_propuestas where materia = 'BRS4040'), 'ya coinciden';
+  update tareas set estado = 'hecha' where id = a;
+  execute leer into r using '[{"uid": "u1", "titulo": "Taller 1", "dias": 20}]'::jsonb;
+  assert (select (fecha_limite at time zone tz_local())::date - hoy = 12 from tareas where id = a) and not exists (select 1 from v_propuestas where materia = 'BRS4040'), 'lo entregado no se toca';
+
+  -- Lo que ya tenias anotado se enlaza: el mismo dia toma la hora; otro dia, pregunta.
+  insert into tareas (titulo, tipo, materia_id, fecha_limite) values
+    ('Taller 3 de normalización', 'taller', v_m, (hoy + 7 + time '23:59') at time zone tz_local()) returning id into b;
+  insert into tareas (titulo, tipo, materia_id, fecha_limite) values
+    ('Parcial 2', 'parcial', v_m, (hoy + 9 + time '08:00') at time zone tz_local()) returning id into c;
+  execute leer into r using '[{"uid": "u4", "titulo": "Taller 3", "dias": 7, "hora": "14:00"}, {"uid": "u5", "titulo": "Parcial 2", "dias": 11, "hora": "08:00", "tipo": "parcial"}, {"uid": "u6", "titulo": "Parcial 3", "dias": 11, "hora": "08:00", "tipo": "parcial"}]'::jsonb;
+  assert (r->>'nuevas')::int = 1, 'solo el parcial 3 es nuevo: ' || r::text;
+  assert (select to_char(fecha_limite at time zone tz_local(), 'HH24:MI') = '14:00' and titulo like '%normalización' from tareas where id = b), 'toma la hora y conserva tu titulo';
+  assert (select (fecha_limite at time zone tz_local())::date - hoy = 9 from tareas where id = c)
+     and exists (select 1 from propuestas where estado = 'pendiente' and payload->>'cambia' = c::text), 'el parcial 2, a la bandeja';
+
+  -- Lo oido en clase queda con su cita y la fecha oficial.
+  p1 := (registrar_propuesta('tarea', jsonb_build_object('titulo', 'Informe del laboratorio', 'materia', 'BRS4040', 'tipo', 'entrega',
+           'fecha_limite', (hoy + 13)::text), 0.6, null, 'para la otra semana')->>'id')::uuid;
+  execute leer into r using '[{"uid": "u7", "titulo": "Informe laboratorio", "dias": 15, "hora": "18:00", "tipo": "entrega"}]'::jsonb;
+  assert (r->>'nuevas')::int = 0 and (select payload->>'fecha_limite' like '%T18:00' and confianza = 1 and cita_texto = 'para la otra semana'
+            and payload->>'titulo' = 'Informe del laboratorio' from propuestas where id = p1), 'se junta con la de clase';
+
+  -- Varias con el mismo nombre: cada una con la que cae su dia.
+  insert into tareas (titulo, tipo, materia_id, fecha_limite) values
+    ('Control', 'quiz', v_m, (hoy + 14 + time '10:00') at time zone tz_local()) returning id into b;
+  execute leer into r using '[{"uid": "u8", "titulo": "Control (7 ene)", "dias": 7, "hora": "10:00", "tipo": "quiz"}, {"uid": "u9", "titulo": "Control (14 ene)", "dias": 14, "hora": "10:00", "tipo": "quiz"}]'::jsonb;
+  assert (r->>'nuevas')::int = 1 and (select tarea_id = b from brightspace_entregas where uid = 'u9')
+     and (select tarea_id is null from brightspace_entregas where uid = 'u8'), 'la del dia 14 es la que ya estaba: ' || r::text;
+  assert misma_entrega('Control', 'Control (14 ene)') and not misma_entrega('Parcial 1', 'Parcial 2'), 'la fecha al lado no la hace otra';
+  assert (registrar_propuesta('tarea', jsonb_build_object('titulo', 'Control', 'materia', 'BRS4040', 'tipo', 'quiz'))->>'duplicada')::boolean, 'dicho en clase despues, no se repite';
+
+  -- Descartada, no vuelve; pero si se descarto por vencida y dan mas plazo, si.
+  select propuesta_id into p1 from brightspace_entregas where uid = 'u6';
+  perform rechazar_propuestas(array[p1]);
+  execute leer into r using '[{"uid": "u6", "titulo": "Parcial 3", "dias": 12, "hora": "08:00", "tipo": "parcial"}]'::jsonb;
+  assert (r->>'nuevas')::int = 0, 'la descartaste';
+  update brightspace_entregas set fecha = now() - interval '1 day' where uid = 'u6';
+  execute leer into r using '[{"uid": "u6", "titulo": "Parcial 3", "dias": 12, "hora": "08:00", "tipo": "parcial"}]'::jsonb;
+  assert (r->>'nuevas')::int = 1, 'mas plazo: ' || r::text;
+
+  -- El estado para el panel.
+  perform fallo_brightspace('el enlace ya no sirve');
+  r := estado_brightspace();
+  assert (r->>'conectado')::boolean and r->>'error' = 'el enlace ya no sirve' and r->>'bien_en' is not null, r::text;
+  perform guardar_brightspace('[]', '[{"titulo": "Algo"}]');
+  assert estado_brightspace()->>'error' is null and estado_brightspace() #>> '{resto,0,titulo}' = 'Algo', 'al volver a leer, se quita';
+end $$;
+
+\echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

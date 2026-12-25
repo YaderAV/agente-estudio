@@ -563,6 +563,12 @@ def propuestas():
     return filas("select * from v_propuestas")
 
 
+@app.get("/brightspace", tags=["propuestas"])
+def brightspace():
+    """Cuando se leyo el calendario de Brightspace, si fallo y que no se reconocio."""
+    return una("select estado_brightspace() as r")["r"]
+
+
 class Ids(BaseModel):
     ids: list[str] = Field(..., min_length=1,
                            description="ids completos o sus 8 primeros caracteres")

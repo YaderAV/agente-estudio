@@ -803,6 +803,36 @@ revisa el día, porque el programa solo dice la semana.
 
 Al agente: "¿qué me falta por ver de redes?", "¿cómo evalúan bases de datos?".
 
+## Entregas de Brightspace
+
+Si tu universidad lo tiene activado, Brightspace da un enlace con las fechas de todos tus cursos. Para sacarlo, en el
+navegador:
+
+1. En Brightspace abre el **Calendario** y entra a **Configuración** (Settings).
+2. Marca **Habilitar fuentes de calendario** (Enable Calendar Feeds) y guarda. Si esa casilla no existe, tu universidad no
+   lo tiene activado.
+3. Pulsa **Suscribirse** (Subscribe), elige todos los calendarios y copia la dirección completa.
+4. Pégala en el `.env`: `BRIGHTSPACE_ICAL=https://...`. Si te toca una por curso, sepáralas con `;`.
+
+Con ese enlace se ven tus entregas sin iniciar sesión: no lo compartas. El agente no lo guarda en la base ni lo escribe en
+sus registros.
+
+Antes de usarlo, mira qué trae. Este comando no guarda nada:
+
+```powershell
+docker compose run --rm cli brightspace --ver
+```
+
+Dice qué entregas reconoció, de qué materia, y qué dejó por fuera. Desde ahí la carga automática lo lee cada hora; para no
+esperar, el mismo comando sin `--ver`.
+
+- Lo nuevo llega a la **Bandeja**, con el enlace a la actividad. Nada entra a la agenda sin que lo aceptes.
+- Si el profesor mueve una fecha, la tarea se mueve sola y lo dice al abrirla. Si esa fecha la habías puesto tú, te lo pregunta en
+  la Bandeja.
+- Lo que ya habías anotado, o se oyó en clase, no se repite: se enlaza con la fecha oficial.
+- Lo que no reconoció sale al final de la Bandeja, para que lo anotes si te toca.
+- Si el enlace deja de servir, la Bandeja lo avisa. Cópialo otra vez.
+
 ## Practicar con quices y simulacros
 
 En **Estudio → Practicar** eliges la materia y el tipo. También hay un botón de quiz en cada clase y en

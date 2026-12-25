@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (34 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
+| Pruebas | `scripts/pruebas.sql` (40 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py` y `prueba_brightspace.py` |
 
 ## Arranque
 
@@ -296,6 +296,7 @@ docker compose run --rm cli ingestar --sin-extraccion    # chunks y embeddings: 
 docker compose run --rm cli programa                     # lee el programa de cada materia y ubica ahí los temas
 docker compose run --rm cli extraer                      # resumen, temas y compromisos con el LLM
 docker compose run --rm cli revisar                      # aprobar lo que el LLM detectó (parciales, talleres)
+docker compose run --rm cli brightspace --ver            # qué trae el calendario de Brightspace, sin guardar nada
 docker compose run --rm cli buscar "qué es la persistencia" --materia IST7111
 docker compose run --rm cli estado
 ```
@@ -436,6 +437,17 @@ Todo se corrige en el panel, y lo corregido a mano no se vuelve a leer del archi
 select jsonb_pretty(programa_de(resolver_materia('bases de datos')));
 ```
 
+## Entregas de Brightspace
+
+Con el enlace iCal del calendario en `BRIGHTSPACE_ICAL`, la carga automática lee cada hora las fechas de todos los
+cursos. Lo nuevo va a la bandeja, como lo que se oye en clase. Un cambio de fecha mueve la tarea que salió de ahí; si la
+fecha la puso el estudiante, se propone. El identificador de cada evento (`UID`) evita repetir, y lo que ya estaba
+anotado se enlaza en vez de duplicarse (`entrega_parecida`).
+
+D2L no documenta cómo escribe los títulos ni dónde pone el curso. El lector (`servicios/comun/brightspace.py`) busca la
+materia por código, NRC o nombre, aunque venga abreviado, y muestra lo que no reconoce. El enlace lleva una clave: no
+sale de `.env`.
+
 ## Mapa de temas y puentes entre materias
 
 Los **puentes** son temas de materias distintas que tratan el mismo concepto. Salen
@@ -545,6 +557,9 @@ Get-Content scripts\pruebas.sql | docker compose exec -T db psql -U agente_app -
 # Conmutación entre proveedores de LLM (servidores falsos, sin internet ni cuota)
 docker compose exec agente python prueba_llm.py
 
+# Lector del calendario de Brightspace (sin internet)
+docker compose run --rm --entrypoint python cli prueba_brightspace.py
+
 # Calidad de un modelo como cerebro del agente
 docker compose exec agente python evaluar.py --proveedor nube
 ```
@@ -591,17 +606,18 @@ agente/
 │   ├── 18_calendario_google.sql → la agenda que se publica en un calendario aparte de Google
 │   ├── 19_notas_y_cierre.sql → cuánto necesitas en cada materia y el cierre del día
 │   ├── 20_revision_semanal.sql → la semana en datos, sugerencias y el cambio para la siguiente
-│   └── 21_programa.sql      → el programa de cada materia, lo visto y lo que falta
+│   ├── 21_programa.sql      → el programa de cada materia, lo visto y lo que falta
+│   └── 22_brightspace.sql   → entregas del calendario de Brightspace: qué es nuevo y qué cambió de fecha
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
 │   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices;
 │   │                          rutas_programa.py: el programa de cada materia)
 │   ├── agente/              → cadena de modelos + herramientas + evaluar.py
-│   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py y grafo.py (Neo4j)
+│   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py, grafo.py (Neo4j) y brightspace.py
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
 │   ├── embeddings/          → sentence-transformers (CPU)
 │   ├── transcriptor/        → faster-whisper en la GPU, para lo que se pide desde el panel
-│   └── cli/                 → configurar / ingestar / extraer / programa / revisar / puentes / grafo
+│   └── cli/                 → configurar / ingestar / extraer / programa / brightspace / revisar / puentes / grafo
 ├── docs/                    → proyecto_final.tex/.pdf (documento de 5 páginas), anexo_diccionario
 │                              (diccionario completo), Diagrama_ER.png (Workbench), diagrama_arquitectura.png
 ├── grafo/                   → prerrequisitos.json: la semilla del grafo

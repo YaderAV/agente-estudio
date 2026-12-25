@@ -277,8 +277,8 @@ TOOLS = [
          "required": []}},
 
     {"name": "propuestas_pendientes",
-     "description": "Compromisos (parciales, talleres) detectados en las clases que esperan "
-                    "aprobacion, con la cita del profesor.",
+     "description": "Compromisos (parciales, talleres) que esperan aprobacion: los detectados en las "
+                    "clases, con la cita del profesor, y los que llegaron de Brightspace.",
      "parameters": {"type": "object", "properties": {}, "required": []}},
 
     {"name": "resolver_propuestas",
@@ -604,10 +604,15 @@ def fmt_propuestas(filas: list[dict]) -> str:
     out = []
     for f in filas[:25]:
         conf = f"{float(f['confianza']):.0%}" if f.get("confianza") is not None else "?"
-        linea = (f"{_id(f['id'])} {f['titulo']} — {f.get('materia') or '?'}, "
-                 f"{f.get('subtipo') or f['tipo']}, {f.get('fecha') or 'sin fecha'}"
-                 f"{' (YA PASO)' if f.get('vencida') else ''}, confianza {conf}")
-        if f.get("cita_texto"):
+        datos = f.get("payload") or {}
+        # En Brightspace la hora si se sabe: "2027-03-12T10:00".
+        oficial, fecha = datos.get("origen") == "brightspace", f.get("fecha") or "sin fecha"
+        linea = (f"{_id(f['id'])} {f['titulo']} — {f.get('materia') or '?'}, {f.get('subtipo') or f['tipo']}, "
+                 f"{datos['fecha_limite'].replace('T', ' ') if oficial else fecha}"
+                 f"{' (YA PASO)' if f.get('vencida') else ''}, {'de Brightspace' if oficial else f'confianza {conf}'}")
+        if datos.get("cambia"):
+            linea += f"\n  {f['cita_texto']} Aceptarla solo cambia la fecha."
+        elif f.get("cita_texto"):
             linea += f'\n  cita: "{_recorta(f["cita_texto"], 150)}"'
         out.append(linea)
     if len(filas) > 25:

@@ -535,6 +535,7 @@ services:
       EMBEDDINGS_URL: http://embeddings:8001
       DATOS_DIR: /datos
       SUBIDOS_DIR: /subidos
+      BRIGHTSPACE_ICAL: ${BRIGHTSPACE_ICAL:-}
     volumes:
       # Lo subido desde el panel tambien se lee.
       - subidos:/subidos:ro

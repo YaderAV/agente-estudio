@@ -298,6 +298,20 @@ $$;
 -- Un profesor anuncia el mismo parcial en cuatro clases seguidas.
 -- Sin esto, la bandeja llega con cuatro copias.
 
+-- "Control (17 mar)" es "Control": las actividades de Brightspace que se
+-- llaman igual llegan con su fecha al lado.
+create or replace function misma_entrega(p_a text, p_b text)
+returns boolean
+language sql stable parallel safe
+set search_path = public
+as $$
+  select similarity(unaccent(lower(x.a)), unaccent(lower(x.b))) > 0.55 and numeros_en(x.a) = numeros_en(x.b)
+  from (select regexp_replace(p_a, ' \(\d{1,2} [a-z]{3}\)$', '') as a,
+               regexp_replace(p_b, ' \(\d{1,2} [a-z]{3}\)$', '') as b) x
+$$;
+comment on function misma_entrega is 'Dos titulos que nombran lo mismo: se parecen y llevan los mismos numeros ("Parcial 1" no es "Parcial 2").';
+
+
 create or replace function registrar_propuesta(
   p_tipo      text,
   p_payload   jsonb,
@@ -329,9 +343,7 @@ begin
   from propuestas p
   where p.tipo = p_tipo
     and p.payload->>'materia' is not distinct from v_materia
-    and similarity(unaccent(lower(coalesce(p.payload->>'titulo', p.payload->>'nombre'))),
-                   unaccent(lower(v_titulo))) > 0.55
-    and numeros_en(coalesce(p.payload->>'titulo', p.payload->>'nombre')) = numeros_en(v_titulo)
+    and misma_entrega(coalesce(p.payload->>'titulo', p.payload->>'nombre'), v_titulo)
     and (v_fecha is null
          or fecha_segura(coalesce(p.payload->>'fecha_limite', p.payload->>'inicio')) is null
          or abs(fecha_segura(coalesce(p.payload->>'fecha_limite', p.payload->>'inicio'))
@@ -355,8 +367,7 @@ begin
     select 1 from tareas t
     left join materias m on m.id = t.materia_id
     where t.estado in ('pendiente','en_progreso','hecha')
-      and similarity(unaccent(lower(t.titulo)), unaccent(lower(v_titulo))) > 0.55
-      and numeros_en(t.titulo) = numeros_en(v_titulo)
+      and misma_entrega(t.titulo, v_titulo)
       and (v_fecha is null or t.fecha_limite is null
            or abs((t.fecha_limite at time zone tz_local())::date - v_fecha) <= 10)
       and (v_materia is null or upper(m.codigo) = upper(v_materia))

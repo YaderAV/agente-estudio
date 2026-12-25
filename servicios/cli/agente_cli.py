@@ -14,6 +14,7 @@ Se corre dentro de Docker:
     docker compose run --rm cli buscar "que es una forma normal" --materia IST7111
     docker compose run --rm cli puentes  [--umbral 0.80] [--solo-vectores]
     docker compose run --rm cli grafo cargar | extraer [--proveedor nube|local] | exportar | estado
+    docker compose run --rm cli brightspace [--ver]
     docker compose run --rm cli uso
     docker compose run --rm cli estado
 
@@ -41,6 +42,7 @@ import yaml
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+import brightspace
 import documentos
 from llm import ClienteLLM, LLMNoDisponible, cargar_cadena, json_de_respuesta
 from transcripcion import chunkear, detectar_formato, parsear_contenido, unir_partes
@@ -1364,6 +1366,92 @@ def cmd_programa(conn, a) -> None:
 
 
 # =============================================================
+# 6d. ENTREGAS DE BRIGHTSPACE
+# =============================================================
+# El enlace del calendario lleva una clave: con el se ven las entregas sin
+# iniciar sesion. Por eso vive en .env y no sale en mensajes ni en la base.
+
+def enlaces_brightspace() -> list[str]:
+    return [re.sub(r"^webcals?://", "https://", u) for u in re.split(r"[;\s]+", os.environ.get("BRIGHTSPACE_ICAL", "")) if u]
+
+
+def leer_brightspace(conn) -> tuple[list[dict], list[dict]]:
+    """(entregas, lo que no se reconocio). ValueError con el motivo si no se puede leer."""
+    textos = []
+    for url in enlaces_brightspace():
+        if not url.startswith("https://"):
+            raise ValueError("BRIGHTSPACE_ICAL no es un enlace https")
+        try:
+            r = httpx.get(url, timeout=30, follow_redirects=True,
+                          headers={"Accept": "text/calendar", "User-Agent": "Mozilla/5.0 (compatible; calendario)"})
+        except (httpx.HTTPError, httpx.InvalidURL) as e:
+            raise ValueError(f"no respondió ({type(e).__name__})") from None      # el mensaje de httpx trae el enlace
+        if r.status_code in (401, 403, 404, 410):
+            raise ValueError("el enlace ya no sirve: cópialo otra vez de Brightspace")
+        if r.status_code >= 400:
+            raise ValueError(f"respondió con el error {r.status_code}")
+        if "BEGIN:VCALENDAR" not in r.text:
+            raise ValueError("el enlace no trae un calendario: revisa que esté completo en .env")
+        textos.append(r.text)
+    return brightspace.entregas("\n".join(textos), todas(conn, """
+        select m.codigo, m.nrc, m.nombre from materias m
+        join semestres s on s.id = m.semestre_id and s.activo"""))
+
+
+def brightspace_al_dia(conn, forzar=False) -> bool:
+    """Lo nuevo a la bandeja. En la carga automatica, una vez por hora."""
+    if not enlaces_brightspace() or (not forzar and una(
+            conn, "select 1 from brightspace_lectura where leido_en > now() - interval '55 minutes'")):
+        return True
+    try:
+        si, no = leer_brightspace(conn)
+    except ValueError as e:
+        conn.execute("select fallo_brightspace(%s)", (str(e),))
+        print(f"  Brightspace: {e}.")
+        return False
+    ahora = datetime.now(timezone.utc)
+    resto = [x for x in no if x["motivo"] in ("materia desconocida", "no parece una entrega", "sin fecha")
+             and (not x["fecha"] or x["fecha"] > ahora)][:40]
+
+    def en_json(filas):
+        return Jsonb([{**x, "fecha": x["fecha"] and x["fecha"].isoformat()} for x in filas])
+
+    r = una(conn, "select guardar_brightspace(%s, %s) as r", (en_json(si), en_json(resto)))["r"]
+    if r["nuevas"]:
+        print(f"  Brightspace: {r['nuevas']} entregas nuevas en la bandeja.")
+    for aviso in r["avisos"]:
+        print(f"  Brightspace: {aviso}.")
+    return True
+
+
+def cmd_brightspace(conn, a) -> None:
+    if not enlaces_brightspace():
+        sys.exit("Falta BRIGHTSPACE_ICAL en .env. Los pasos estan en GUIA.md, 'Entregas de Brightspace'.")
+    if not a.ver:
+        if not brightspace_al_dia(conn, forzar=True):
+            sys.exit(1)
+        e = una(conn, "select estado_brightspace() as r")["r"]
+        print(f"Leido: {e['entregas']} actividades, {len(e['resto'])} sin reconocer.")
+        return
+    try:
+        si, no = leer_brightspace(conn)
+    except ValueError as e:
+        sys.exit(f"No se pudo leer: {e}.")
+    ahora = datetime.now(timezone.utc)
+    vienen = [x for x in si if x["fecha"] >= ahora]
+    print(f"{len(vienen)} entregas por venir y {len(si) - len(vienen)} que ya pasaron. No se guardo nada.\n")
+    for x in vienen:
+        print(f"  {DIAS[x['fecha'].weekday()][:3]} {x['fecha']:%d/%m %H:%M}  {x['materia']:9} {x['tipo']:10} {x['titulo']}")
+    for motivo in sorted({x["motivo"] for x in no}):
+        grupo = [x for x in no if x["motivo"] == motivo]
+        print(f"\n{len(grupo)} fuera ({motivo}):")
+        for x in grupo[:15]:
+            print(f"  {x['titulo']}" + (f"  [{x['curso']}]" if x["curso"] else ""))
+        if len(grupo) > 15:
+            print(f"  ... y {len(grupo) - 15} mas")
+
+
+# =============================================================
 # 7. INGESTA DE CLASES
 # =============================================================
 
@@ -1601,8 +1689,10 @@ def automatico(conn, args) -> None:
     if hay_otra_pasada(conn):
         return
     s = una(conn, "select * from semestres where activo")
+    if s:
+        brightspace_al_dia(conn)
     if not s or not s.get("carpeta"):
-        print("No hay semestre activo con carpeta: nada que hacer.")
+        print("No hay semestre activo con carpeta: nada mas que hacer.")
         return
     raiz, ignorar = carpeta_semestre(s), cargar_cfg_ignorar(s)
     print(f"== {s['nombre']}")
@@ -1846,6 +1936,9 @@ def main():
     pr.add_argument("--materia", help="Solo mostrar o releer esta materia")
     pr.add_argument("--releer", action="store_true", help="Volver a leer el archivo de esa materia")
 
+    bs = sub.add_parser("brightspace", help="Lee el calendario de Brightspace y manda lo nuevo a la bandeja")
+    bs.add_argument("--ver", action="store_true", help="Solo mostrar que trae y que reconocio, sin guardar nada")
+
     u = sub.add_parser("uso", help="Consumo del LLM por dia y proveedor")
     u.add_argument("--dias", type=int, default=7)
 
@@ -1888,6 +1981,8 @@ def main():
                 cmd_grafo(conn, a)
             case "programa":
                 cmd_programa(conn, a)
+            case "brightspace":
+                cmd_brightspace(conn, a)
             case "uso":
                 uso(conn, a.dias)
             case "estado":
