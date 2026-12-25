@@ -53,7 +53,6 @@ comment on function eliminar_evento is 'Borra un evento y responde con una frase
 comment on function crear_idea is 'Anota una idea con etiquetas en el semestre activo.';
 comment on function convertir_idea is 'Una idea que madura se vuelve tarea (o proyecto) y queda enlazada.';
 comment on function agendar_sesion is 'Agenda una sesion de estudio para una tarea o un tema; la rechaza si choca con clases, eventos u otras sesiones y dice con que choca.';
-comment on function planificar is 'Propone sesiones de estudio en los huecos libres para las tareas con fecha, por urgencia, respetando tope diario, bloque minimo y maximo y descansos (multirangos). Solo propone: no agenda.';
 comment on function confirmar_plan is 'Pasa a ''agendada'' las sesiones propuestas de un rango de fechas.';
 comment on function completar_sesion is 'Registrar que una sesion de estudio se hizo. El trigger trg_sesion_completada actualiza el tema y el esfuerzo real.';
 comment on function marcar_sesion is 'Lo que usa el agente: "ya estudie" / "no pude". Con p_minutos se registra el tiempo real en vez del programado.';

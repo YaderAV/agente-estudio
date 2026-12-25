@@ -496,3 +496,4 @@ begin
       when v_creadas = 0 then 'No hay tareas con fecha de entrega futura para planificar.'
       else 'Todo cupo. Son propuestas: no quedan agendadas hasta confirmar.' end);
 end $$;
+comment on function planificar is 'Propone sesiones de estudio en los huecos libres para las tareas con fecha, por urgencia, respetando tope diario, bloque minimo y maximo y descansos (multirangos). Solo propone: no agenda.';
