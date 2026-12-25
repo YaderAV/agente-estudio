@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (40 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py` y `prueba_brightspace.py` |
+| Pruebas | `scripts/pruebas.sql` (45 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py` y `prueba_niveles.py` |
 
 ## Arranque
 
@@ -339,6 +339,7 @@ tuya y `docker compose up -d web`).
 | Pantalla | Qué muestra |
 |---|---|
 | **Hoy** | agenda del día, entregas, "¿estudiaste?" para las sesiones que pasaron, racha, cómo vas en cada materia y mapa de calor. *Cerrar el día*: qué hiciste, qué no (se vuelve a repartir) y qué aprendiste |
+| **Mapa** | cada materia como un camino de niveles y temas, qué has demostrado de cada uno y qué conviene hacer ahora |
 | **Calendario** | semana, 3 días o mes: clases, eventos, entregas y sesiones de estudio (propuestas y confirmadas). Clic en un hueco = evento nuevo; *Planear* arma el plan |
 | **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), pendientes con sus partes (árbol de `tareas_del_curso`, `WITH RECURSIVE`), temas según el programa (qué se ha visto, qué falta y cómo va cada unidad) y puentes entre materias, materiales, evaluaciones con su peso, su nota y cuánto necesitas en lo que falta, y palacios |
 | **Estudio** | palacios mentales por clase (recorrido guiado, "ponerme a prueba", imprimir), recorridos propios y repaso espaciado FSRS |
@@ -438,6 +439,42 @@ Todo se corrige en el panel, y lo corregido a mano no se vuelve a leer del archi
 
 ```sql
 select jsonb_pretty(programa_de(resolver_materia('bases de datos')));
+```
+
+## Mapa por niveles
+
+Cada materia es un mundo: sus unidades son niveles y sus temas, pasos de un camino que sale de
+las clases y de los prerrequisitos del grafo. Un tema no se marca como sabido, se gana:
+
+| Prueba | Cómo se gana |
+|---|---|
+| Lo recuerdo | una pregunta acertada sin adivinar, o su tarjeta otro día |
+| Lo explico | *Explícamelo*: lo cuentas con tus palabras y no falta ninguna idea de la clase |
+| Lo aplico | un problema, o una pregunta con trampa que no habías visto |
+| Dominado | las tres, y volver a acertar una semana después o más |
+
+La corona dura más cuanto más repartidos en el tiempo estén los aciertos. Si vence o fallas, se
+agrieta; un acierto la repara. Con todos los temas de un nivel dominados se abre su reto final,
+casos nuevos que los mezclan, y se supera con 80 %. Nada está bloqueado: el mapa dice qué
+conviene ahora y se puede entrar por donde quieras.
+
+El estado no se guarda: `estado_temas` lo calcula de las respuestas y los repasos. Lo único propio
+es en qué nivel va cada tema, y lo decide `servicios/comun/niveles.py` al abrir el mapa:
+
+- Con programa, la materia tiene todos sus niveles desde el primer día, con lo que falta por ver.
+  Cada clase pone sus temas en su unidad; uno que no está en el programa va con los que más se
+  relaciona.
+- Sin programa hay un nivel que crece. Si el programa llega después, los temas pasan a sus
+  unidades con lo que ya tenían ganado.
+- Un nivel que pasa de 14 temas se parte por afinidad y el modelo le pone nombre a cada parte.
+  Lo que no se mueve: un nivel superado y un tema que cambiaste a mano.
+
+La **prueba de ubicación** son ocho preguntas sobre los temas que más dicen del resto: acertar uno
+avanzado deja como probables los que necesita. **Creías saberlo** junta lo que fallaste diciendo
+"seguro", y lo vuelve a preguntar a los tres días y a la semana.
+
+```sql
+select jsonb_pretty(mapa_de(resolver_materia('bases de datos')) - 'niveles');
 ```
 
 ## Entregas de Brightspace
@@ -563,6 +600,9 @@ docker compose exec agente python prueba_llm.py
 # Lector del calendario de Brightspace (sin internet)
 docker compose run --rm --entrypoint python cli prueba_brightspace.py
 
+# Reparto de los temas en niveles: un semestre inventado, clase por clase (ROLLBACK)
+docker compose run --rm --entrypoint python api prueba_niveles.py
+
 # Calidad de un modelo como cerebro del agente
 docker compose exec agente python evaluar.py --proveedor nube
 ```
@@ -610,13 +650,14 @@ agente/
 │   ├── 19_notas_y_cierre.sql → cuánto necesitas en cada materia, la nota que esperas y el cierre del día
 │   ├── 20_revision_semanal.sql → la semana en datos, las últimas ocho lado a lado, sugerencias y el cambio para la siguiente
 │   ├── 21_programa.sql      → el programa de cada materia, lo visto y lo que falta
-│   └── 22_brightspace.sql   → entregas del calendario de Brightspace: qué es nuevo y qué cambió de fecha
+│   ├── 22_brightspace.sql   → entregas del calendario de Brightspace: qué es nuevo y qué cambió de fecha
+│   └── 24_niveles.sql       → el mapa: pruebas de cada tema, coronas, niveles, ubicación y temas repetidos
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
 │   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices;
-│   │                          rutas_programa.py: el programa de cada materia)
+│   │                          rutas_programa.py: el programa de cada materia; rutas_niveles.py: el mapa)
 │   ├── agente/              → cadena de modelos + herramientas + evaluar.py
-│   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py, grafo.py (Neo4j) y brightspace.py
+│   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py, grafo.py (Neo4j), niveles.py y brightspace.py
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
 │   ├── embeddings/          → sentence-transformers (CPU)
 │   ├── transcriptor/        → faster-whisper en la GPU, para lo que se pide desde el panel
