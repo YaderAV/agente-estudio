@@ -29,6 +29,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 import estudio
+import guiada
 import herramientas as H
 import practica
 from llm import ClienteLLM, LLMNoDisponible
@@ -146,6 +147,8 @@ Reglas:
 - Si pide memorizar una clase o un palacio mental: crear_palacio. Para repasarlo
   conversando, ver_palacio y preguntale estacion por estacion.
 - Si pide que le preguntes, un quiz, practicar o un simulacro: crear_quiz.
+- Si quiere ponerse a estudiar y no dice que materia ni tema, responde con este enlace tal cual,
+  [Estudiar ahora](#/guiada), y que ahi la sesion se arma sola segun lo que le toca.
 - Si pide la solucion de un ejercicio que esta estudiando, primero pidele su intento; al
   corregir, senala el primer error y deja que lo arregle.
 - Cuando tengas lo necesario, responde. No sigas llamando herramientas.
@@ -448,6 +451,19 @@ def generar_explicacion(p: PedidoExplicacion):
         return JSONResponse(status_code=503, content={
             "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
     return _publico(practica.lanzar_explicacion(llm, p.tema))
+
+
+class PedidoGuiada(BaseModel):
+    sesion: str = Field(..., pattern=PATRON_ID)
+
+
+@app.post("/generar/guiada")
+def preparar_guiada(p: PedidoGuiada):
+    """Encola las preguntas de una sesion guiada: se escriben mientras el estudiante hace lo primero."""
+    if not llm.configurado():
+        return JSONResponse(status_code=503, content={
+            "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
+    return _publico(guiada.lanzar(llm, p.sesion))
 
 
 class PedidoNombres(BaseModel):

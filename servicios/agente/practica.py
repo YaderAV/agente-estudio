@@ -67,7 +67,7 @@ Reglas:
   parecidos. Ninguna dice de que concepto habla ("es la exactitud, que..."): se delataria. La de la
   gemela NO puede servir para la principal: lo que la descarta esta escrito en el enunciado.
 - "por_que_no": al estudiante, que no sabe que hay una gemela, en 1 o 2 frases con esta forma: "Eso
-  es cierto de ..., pero aqui piden ...", nombrando la palabra del enunciado o el paso que la descarta.
+  es cierto de ..., pero aquí piden ...", nombrando la palabra del enunciado o el paso que la descarta.
 - "otras": tres incorrectas, distintas entre si y de las dos respuestas.
 - Las opciones se barajan: nunca digas "la segunda opcion", "la opcion B" ni "la trampa" en "solucion".
 - Las abiertas son un ejercicio corto para resolver paso a paso (un calculo, una consulta, un

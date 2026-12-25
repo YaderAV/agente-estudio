@@ -381,7 +381,7 @@ as $$
 
   select se.inicio_programado, se.fin_programado,
          ('estudio ' || se.estado)::text,
-         coalesce(t.titulo, te.nombre, 'Sesion de estudio'),
+         coalesce(t.titulo, te.nombre, 'Sesion guiada'),
          coalesce(se.motivo, ''), se.id
   from sesiones_estudio se
   left join tareas t  on t.id  = se.tarea_id
@@ -1445,7 +1445,7 @@ begin
     return jsonb_build_object('ok', false, 'error', 'Los minutos reales deben estar entre 1 y 720.');
   end if;
 
-  select coalesce(t.titulo, te.nombre, 'estudio') into v_que
+  select coalesce(t.titulo, te.nombre, 'Sesion guiada') into v_que
   from (select 1) x
   left join tareas t on t.id = v_s.tarea_id
   left join temas te on te.id = v_s.tema_id;

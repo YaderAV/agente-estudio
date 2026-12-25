@@ -232,10 +232,13 @@ as $$
   select jsonb_build_object(
     'fecha', d.dia, 'manana', d.dia + 1,
     'cerrado_en', (select creado_en from cierres where fecha = d.dia),
-    'texto', (select texto from cierres where fecha = d.dia),
+    -- Si aun no escribe nada, lo que dijo al cerrar sus sesiones guiadas.
+    'texto', coalesce((select texto from cierres where fecha = d.dia),
+                      (select string_agg(se.frase, E'\n' order by se.fin_real) from sesiones_estudio se
+                       where se.frase is not null and ((se.fin_real at time zone tz_local()) - interval '4 hours')::date = d.dia)),
     'sesiones', (
       select coalesce(jsonb_agg(jsonb_build_object(
-               'id', se.id, 'titulo', coalesce(t.titulo, te.nombre, 'Estudio'), 'codigo', m.codigo, 'color', m.color,
+               'id', se.id, 'titulo', coalesce(t.titulo, te.nombre, 'Sesión guiada'), 'codigo', m.codigo, 'color', m.color,
                'inicio', coalesce(se.inicio_real, se.inicio_programado), 'estado', se.estado, 'motivo', se.motivo,
                'minutos', greatest(1, least(720, round(extract(epoch from case when se.estado = 'en_progreso'
                     then least(now() - coalesce(se.inicio_real, se.inicio_programado), se.fin_programado - se.inicio_programado)

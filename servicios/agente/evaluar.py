@@ -71,6 +71,7 @@ def casos() -> list[tuple[str, str, object]]:
         ("cuando es mi proxima clase de redes?", "proxima_clase",
          lambda a: contiene(a.get("materia"), "red", "7191")),
         ("hola, como estas?", "-", None),
+        ("tengo media hora libre y quiero estudiar, por donde empiezo?", "-", None),
         ("que vimos la ultima clase de teoria de codigos?", "clases_recientes",
          lambda a: contiene(a.get("materia"), "teor", "codigo", "4215")),
         ("se me ocurrio una idea: usar el agente para el semillero de HPC", "anotar_idea", None),

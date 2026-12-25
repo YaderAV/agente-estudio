@@ -11,7 +11,7 @@ import {
   h, ico, api, enviar, boton, botonAccion, chipMateria, vacio, seccion, diaCorto, cuando, porciento,
   avisar, confirmar, formulario, cambio, ir, estado, haceCuanto, recargarVista,
 } from "./nucleo.js";
-import { botonPalacio, generarPalacio, nuevaTarjeta, estudiarAhora } from "./acciones.js";
+import { botonPalacio, generarPalacio, nuevaTarjeta, estudiarAhora, minutosGuiada, tarjetaGuiada } from "./acciones.js";
 import { tarjetaPalacio } from "./cursos.js";
 import { portada as portadaPractica } from "./practica.js";
 
@@ -50,9 +50,10 @@ async function borrarRecorrido(r) {
 // ---------- portada de estudio ----------
 
 export async function inicio(lienzo) {
-  const [res, practica, palacios, recorridos, temas, recientes] = await Promise.all([
+  const [res, practica, palacios, recorridos, temas, recientes, guiada] = await Promise.all([
     api("/tarjetas/resumen"), api("/practica"), api("/palacios"), api("/recorridos"),
-    api("/temas/repasar", { params: { limite: 6 } }), api("/clases", { params: { limite: 14 } })]);
+    api("/temas/repasar", { params: { limite: 6 } }), api("/clases", { params: { limite: 14 } }),
+    api("/guiada", { params: { minutos: minutosGuiada() } }).catch(() => null)]);
   const conPalacio = new Set(palacios.map((p) => p.sesion_clase_id));
   const sin = recientes.filter((k) => k.palabras && !conPalacio.has(k.id)).slice(0, 6);
   const nuevasHoy = Math.min(res.nuevas_disponibles, Math.max(res.cupo_nuevas - res.nuevas_hoy, 0));
@@ -61,7 +62,9 @@ export async function inicio(lienzo) {
     h("div", { class: "cabecera" },
       h("div", h("h1", "Estudio"), h("div", { class: "sub" }, "Palacios mentales de tus clases y repaso espaciado de lo que vas memorizando.")),
       h("div", { class: "acciones" }, boton("Tarjeta", () => nuevaTarjeta(), "", "mas"),
-        h("a", { class: "boton primario", href: "#/estudio/repaso" }, ico("estudio"), res.pendientes ? `Repasar ${res.pendientes}` : "Repasar"))),
+        h("a", { class: "boton", href: "#/estudio/repaso" }, ico("estudio"), res.pendientes ? `Repasar ${res.pendientes}` : "Repasar"))));
+  if (guiada) lienzo.append(tarjetaGuiada(guiada) || "");
+  lienzo.append(
     h("div", { class: "rejilla fichas" },
       h("a", { class: "tarjeta ficha clic" + (res.pendientes ? " llama" : ""), href: "#/estudio/repaso", style: { color: "inherit", textDecoration: "none" } },
         h("div", { class: "numero" }, res.pendientes), h("div", { class: "rotulo" }, "para repasar hoy"),
@@ -121,8 +124,10 @@ export async function inicio(lienzo) {
 
 // ---------- repaso de tarjetas ----------
 
+// Dentro de otra pantalla (r.seguir, guiada.js) va sin cabecera, y al
+// terminar la llama a ella.
 export async function repaso(lienzo, r) {
-  const params = { materia: r.q.get("materia"), palacio: r.q.get("palacio"), limite: 40 };
+  const params = { materia: r.q.get("materia"), palacio: r.q.get("palacio"), limite: r.limite || 40 };
   const cola = await api("/tarjetas/cola", { params });
   const total = cola.length;
   const notas = { 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -130,9 +135,10 @@ export async function repaso(lienzo, r) {
   let hechas = 0, mostrada = false, desde = Date.now(), ocupado = false;
   const caja = h("div", { class: "repaso" });
 
-  lienzo.append(h("div", { class: "cabecera" },
+  if (!r.seguir) lienzo.append(h("div", { class: "cabecera" },
     h("div", h("h1", "Repaso"), h("div", { class: "sub" }, params.palacio ? "Tarjetas de un palacio" : params.materia ? `Solo ${params.materia}` : "Lo que toca hoy, de todas las materias")),
-    h("div", { class: "acciones" }, h("a", { class: "boton fantasma", href: "#/estudio" }, ico("x"), "Salir"))), caja);
+    h("div", { class: "acciones" }, h("a", { class: "boton fantasma", href: "#/estudio" }, ico("x"), "Salir"))));
+  lienzo.append(caja);
 
   async function calificar(nota) {
     if (ocupado || !mostrada || !cola.length) return;
@@ -172,6 +178,7 @@ export async function repaso(lienzo, r) {
   }
 
   function pintar() {
+    if (!cola.length && r.seguir) return r.seguir();
     if (!cola.length) {
       const min = Math.max(1, Math.round((Date.now() - inicio) / 60000));
       caja.replaceChildren(h("div", { class: "naipe", style: { textAlign: "center", justifyItems: "center" } },

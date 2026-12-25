@@ -10,7 +10,7 @@ import {
 } from "./nucleo.js";
 import {
   nuevaTarea, verTarea, casillaTarea, planear, confirmarPlan, marcarSesion, iniciarSesion,
-  terminarSesion, abrirDelCalendario,
+  terminarSesion, abrirDelCalendario, minutosGuiada, tarjetaGuiada,
 } from "./acciones.js";
 import { filaNotas } from "./notas.js";
 import { huboAlgo } from "./revision.js";
@@ -78,22 +78,23 @@ function calor(actividad) {
 
 export async function ver(lienzo) {
   const tocaRevision = [0, 1, 2].includes(new Date().getDay());       // domingo, lunes o martes
-  const [t, notas, rev] = await Promise.all([tablero(), api("/notas").catch(() => []),
-    tocaRevision ? api("/revision").catch(() => null) : null]);
+  const [t, notas, rev, guiada] = await Promise.all([tablero(), api("/notas").catch(() => []),
+    tocaRevision ? api("/revision").catch(() => null) : null,
+    api("/guiada", { params: { minutos: minutosGuiada() } }).catch(() => null)]);
   const ahora = new Date();
   const { semestre: s, repaso: r, estudio: e } = t;
   let tic = null;
 
   lienzo.append(h("div", { class: "cabecera" },
     h("div", h("h1", mayuscula(diaLargo(t.fecha))),
-      h("div", { class: "sub" }, s ? `Semana ${s.semana} de ${s.semanas} · quedan ${s.dias_restantes} días de semestre` : "Sin semestre activo")),
+      h("div", { class: "sub" }, !s ? "Sin semestre activo" : s.semana > s.semanas ? "El semestre ya terminó" : `Semana ${s.semana} de ${s.semanas} · quedan ${s.dias_restantes} días de semestre`)),
     h("div", { class: "acciones" },
       h("a", { class: "boton" + (ahora.getHours() >= 18 || ahora.getHours() < 4 ? " primario" : ""), href: "#/cierre" }, ico("ok"), "Cerrar el día"),
       botonAccion("Planear la semana", () => planear(), "", "rayo"),
       boton("Entrega", () => nuevaTarea(), "primario", "mas"))));
 
   // Sesion de estudio corriendo ahora
-  if (t.sesion_en_curso) {
+  if (t.sesion_en_curso && !t.sesion_en_curso.guiada) {
     const se = t.sesion_en_curso;
     const crono = h("div", { class: "cronometro" }, "0:00");
     const pintar = () => { crono.textContent = reloj((Date.now() - new Date(se.inicio).getTime()) / 1000); };
@@ -104,7 +105,7 @@ export async function ver(lienzo) {
         h("div", { style: { fontWeight: 650, fontSize: "17px" } }, se.titulo),
         se.fin_previsto && h("div", { class: "pequeno tenue" }, `previsto hasta las ${hora(se.fin_previsto)}`)),
       crono, botonAccion("Terminar", () => terminarSesion(se.id), "primario", "alto")));
-  }
+  } else if (guiada) lienzo.append(tarjetaGuiada(guiada) || "");
 
   if (rev && !rev.hecha_en && huboAlgo(rev)) {
     lienzo.append(h("a", { class: "tarjeta clic fila", href: "#/revision", style: { color: "inherit", textDecoration: "none", marginBottom: "14px" } },

@@ -75,8 +75,22 @@ function fuente(p, antes = "De: ") {
     href ? h("a", { href, target: "_blank", rel: "noopener noreferrer" }, p.fuente) : p.fuente);
 }
 
+// Varios quices como uno solo, con las preguntas alternadas entre materias
+// (la mezcla de una sesion guiada: guiada.js).
+function juntar(quices) {
+  if (quices.length === 1) return quices[0];
+  const turnos = Math.max(...quices.map((q) => q.preguntas.length));
+  return { ...quices[0], id: quices.map((q) => q.id).join(), titulo: "Mezcla de materias", codigo: null, color: null,
+    aciertos: quices.reduce((n, q) => n + (q.aciertos || 0), 0), terminado_en: quices.every((q) => q.terminado_en) || null,
+    preguntas: Array.from({ length: turnos }, (_, k) => quices.flatMap((q) =>
+      (q.preguntas[k] ? { ...q.preguntas[k], codigo: q.codigo, color: q.color } : []))).flat() };
+}
+
+// La ruta trae uno o varios quices separados por coma. Dentro de otra
+// pantalla (r.seguir) va sin cabecera, y al terminar la llama a ella.
 export async function quiz(lienzo, r) {
-  let q = await api(`/practica/quices/${r.partes[1]}`);
+  let partes = await Promise.all(r.partes[1].split(",").map((id) => api(`/practica/quices/${id}`)));
+  let q = juntar(partes);
   // A ciegas: no se sabe como va hasta entregarlo (simulacro, ubicacion y reto).
   const ciego = q.a_ciegas, ubicacion = q.tipo === "ubicacion", explicacion = q.tipo === "explicacion";
   const volver = vueltaDe(q.id) || (["ubicacion", "reto", "explicacion", "otra_vez"].includes(q.tipo) ? `#/mapa/${q.codigo}` : "#/estudio");
@@ -89,7 +103,8 @@ export async function quiz(lienzo, r) {
 
   const actualizar = (res) => {
     if (!res.ok) throw new Error(res.error || "No se pudo guardar.");
-    q = res.quiz;
+    partes = partes.map((x) => (x.id === res.quiz.id ? res.quiz : x));
+    q = juntar(partes);
   };
   const conCuidado = async (fn) => {
     if (ocupado) return;
@@ -209,6 +224,7 @@ export async function quiz(lienzo, r) {
   }
 
   function pintar() {
+    if (r.seguir && i >= q.preguntas.length) return r.seguir();
     const puntos = q.preguntas.length === 1 ? null : h("div", { class: "fila envuelve", style: { gap: "5px", marginBottom: "12px" } }, q.preguntas.map((p, k) =>
       h("button", { class: "num-pregunta" + (k === i ? " actual" : "") + (p.acierto === true ? " bien" : p.acierto === false ? " mal" : p.respondida ? " hecha" : ""),
         type: "button", "aria-label": `Pregunta ${k + 1}`, onclick: () => irA(k) }, k + 1)));
@@ -220,9 +236,12 @@ export async function quiz(lienzo, r) {
       return;
     }
     const revelada = p.acierto !== undefined;
+    // En una mezcla, reconocer de que se trata es parte del ejercicio: la materia y el tema salen al responder.
+    const oculta = p.codigo && !p.respondida;
     vaciar(caja, puntos,
-      h("div", { class: "naipe", color: q.color || "var(--acento)" },
-        p.tema ? h("div", h("span", { class: "chip" }, p.tema)) : null,
+      h("div", { class: "naipe", color: (!oculta && (p.color || q.color)) || "var(--acento)" },
+        !oculta && (p.tema || p.codigo) ? h("div", { class: "fila envuelve", style: { gap: "6px" } }, chipMateria(p.codigo, p.color),
+          p.tema ? h("span", { class: "chip" }, p.tema) : null) : null,
         h("div", { class: "enunciado" }, md(p.enunciado)),
         p.tipo === "opcion" ? opciones(p) : abierta(p),
         revelada ? h("div", { class: "respuesta" },
@@ -244,20 +263,21 @@ export async function quiz(lienzo, r) {
         !p.respondida && p.tipo === "abierta" && p.intentos.length
           ? boton(explicacion ? "Ver las ideas que faltan" : "Ver la solución", () => conCuidado(async () => actualizar(await enviar(`/practica/preguntas/${p.id}/solucion`))), "fantasma", "ojo") : h("span"),
         ciego && !q.terminado_en ? boton("Entregar", entregar, "") : null,
-        p.respondida ? boton(q.terminado_en && i === q.preguntas.length - 1 ? "Ver resultado" : "Siguiente",
+        p.respondida ? boton(q.terminado_en && i === q.preguntas.length - 1 ? (r.seguir ? "Seguir" : "Ver resultado") : "Siguiente",
           () => { if (q.terminado_en) i++; else avanzar(); elegida = null; pintar(); }, "primario", "der") : null));
   }
 
-  lienzo.append(h("div", { class: "cabecera" },
-    h("div", h("h1", q.titulo), h("div", { class: "fila envuelve sub", style: { gap: "6px" } }, chipMateria(q.codigo, q.color),
+  if (!r.seguir) lienzo.append(h("div", { class: "cabecera" },
+    h("div", h("h1", q.titulo), h("div", { class: "fila envuelve sub", style: { gap: "6px" } }, partes.map((x) => chipMateria(x.codigo, x.color)),
       explicacion ? null : q.preguntas.length === 1 ? "1 pregunta" : `${q.preguntas.length} preguntas`, q.minutos && !q.terminado_en ? cronometro : null)),
     h("div", { class: "acciones" },
-      botonAccion("", async () => {
+      partes.length > 1 ? null : botonAccion("", async () => {
         if (!(await confirmar("¿Eliminar este quiz?", "Las tarjetas que dejó siguen en tu repaso, pero lo que ganaste con él desaparece del mapa.", "Eliminar", true))) return;
         avisar((await api(`/practica/quices/${q.id}`, { metodo: "DELETE" })).mensaje);
         ir(volver);
       }, "fantasma", "borrar"),
-      h("a", { class: "boton fantasma", href: volver }, ico("x"), "Salir"))), caja);
+      h("a", { class: "boton fantasma", href: volver }, ico("x"), "Salir"))));
+  lienzo.append(caja);
   if (!q.preguntas?.length) caja.append(vacio("Este quiz no tiene preguntas", ""));
   else {
     if (q.terminado_en) i = q.preguntas.length;

@@ -550,7 +550,7 @@ begin
     'intervalo_dias', round(v_dias_intervalo::numeric, 2),
     'estabilidad', round(s_nueva::numeric, 2), 'dificultad', round(d_nueva::numeric, 2),
     'mensaje', case when g = 1 then 'Vuelve en 10 minutos.'
-                    else format('Vuelve en %s dia%s.', v_dias_intervalo::int,
+                    else format('Vuelve en %s día%s.', v_dias_intervalo::int,
                                 case when v_dias_intervalo::int = 1 then '' else 's' end) end);
 end $$;
 
@@ -595,6 +595,16 @@ end $$;
 -- =============================================================
 -- 5. SESIONES DE ESTUDIO EN VIVO (el cronometro del panel)
 -- =============================================================
+
+-- Una sesion guiada (25_sesion_guiada.sql) recorre varias materias: en vez
+-- de una tarea o un tema lleva sus pasos, y se cierra con una frase.
+alter table sesiones_estudio add column if not exists guia jsonb;
+alter table sesiones_estudio add column if not exists frase text;
+alter table sesiones_estudio drop constraint if exists sesion_tiene_objetivo;
+alter table sesiones_estudio add constraint sesion_tiene_objetivo
+  check (tarea_id is not null or tema_id is not null or guia is not null);
+comment on column sesiones_estudio.guia is 'Los pasos de una sesion guiada, con lo que toca en cada uno y cuando se hizo.';
+comment on column sesiones_estudio.frase is 'Con que se quedo el estudiante al cerrar la sesion, en sus palabras.';
 
 -- Empezar ahora una sesion ya agendada.
 create or replace function iniciar_sesion(p_sesion_id uuid) returns jsonb
@@ -675,6 +685,7 @@ begin
   if v_s.estado <> 'en_progreso' then
     return jsonb_build_object('ok', false, 'error', 'Esa sesion no esta en curso.');
   end if;
+  if v_s.guia is not null then return terminar_guiada(p_sesion_id); end if;
   v_min := greatest(1, round(extract(epoch from now() - coalesce(v_s.inicio_real, now())) / 60));
   update sesiones_estudio
   set estado = 'completada',

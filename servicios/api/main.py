@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 import carga
 import panel
 import rutas_grafo
+import rutas_guiada
 import rutas_niveles
 import rutas_practica
 import rutas_programa
@@ -80,6 +81,8 @@ app.include_router(rutas_grafo.router)
 app.include_router(rutas_transcripcion.router)
 # El mapa por niveles: rutas_niveles.py
 app.include_router(rutas_niveles.router)
+# La sesion guiada: rutas_guiada.py
+app.include_router(rutas_guiada.router)
 # Quices, simulacros y seguimiento por concepto: rutas_practica.py
 app.include_router(rutas_practica.router)
 # El programa de cada materia y que puntos cubre cada tema: rutas_programa.py

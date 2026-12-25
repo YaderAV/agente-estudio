@@ -1543,6 +1543,202 @@ begin
   assert exists (select 1 from temas where id = t1) and not exists (select 1 from temas where id = t3), 'el respondido queda; el suelto no';
 end $$;
 
+\echo '50. SESION GUIADA: que toca hoy'
+do $$
+declare
+  a uuid; b uuid; c uuid; v_m uuid; v_n uuid; v_c uuid; v_t uuid; v_p uuid; i int; j jsonb;
+  resp text := current_setting('pruebas.responde');
+  -- La mezcla en corto: "GUA1001:2 GUB1002:2", en orden y con cuantos temas.
+  mezcla text := $q$ select string_agg((x ->> 'codigo') || ':' || jsonb_array_length(x -> 'temas'), ' ' order by i)
+                     from jsonb_array_elements(plan_guiada($1) -> 'pasos') p, jsonb_array_elements(p -> 'materias') with ordinality as m(x, i) $q$;
+  s text;
+begin
+  delete from sesiones_estudio; delete from tarjetas; delete from tareas;
+  call sp_configurar_semestre('Semestre guiado', current_date - 60, current_date + 60, 9, 'guiado', 'prueba', v_t);
+  call sp_activar_semestre('Semestre guiado');
+  call sp_registrar_materia('Semestre guiado', 'GUA1001', '8801', 'Guiada A', null, null, null, null, a);
+  call sp_registrar_materia('Semestre guiado', 'GUB1002', '8802', 'Guiada B', null, null, null, null, b);
+  call sp_registrar_materia('Semestre guiado', 'GUC1003', '8803', 'Guiada C', null, null, null, null, c);
+  assert plan_guiada(25) -> 'pasos' = '[{"tipo": "cierre"}]', 'sin clases ni tarjetas no hay de que';
+  assert not (empezar_guiada(25) ->> 'ok')::boolean and not exists (select 1 from sesiones_estudio), 'y no deja una sesion vacia';
+
+  foreach v_m in array array[a, b, c] loop
+    insert into niveles (materia_id) values (v_m) returning id into v_n;
+    insert into sesiones_clase (materia_id, fecha) values (v_m, current_date - 40) returning id into v_c;
+    for i in 1 .. 4 loop
+      insert into temas (materia_id, nombre, nivel_id) values (v_m, 'Guiado ' || i, v_n) returning id into v_t;
+      insert into sesion_temas values (v_c, v_t);
+    end loop;
+  end loop;
+  execute mezcla into s using 25; assert s = 'GUA1001:3 GUB1002:3 GUC1003:3', 'sin nada que recordar, ese rato es para la mezcla: ' || s;
+
+  -- Las tarjetas que tocan, hasta donde alcanza el tiempo.
+  insert into tarjetas (materia_id, frente, reverso) select a, 'guiada ' || k, 'r' from generate_series(1, 9) k;
+  assert plan_guiada(25) #>> '{pasos,0,tipo}' = 'recordar' and plan_guiada(25) #>> '{pasos,0,n}' = '9' and plan_guiada(10) #>> '{pasos,0,n}' = '7', 'siete en diez minutos';
+  execute mezcla into s using 25; assert s = 'GUA1001:2 GUB1002:2 GUC1003:2', s;
+  execute mezcla into s using 15; assert s = 'GUA1001:2 GUB1002:2', 'en poco tiempo, dos materias: ' || s;
+  execute mezcla into s using 45; assert s = 'GUA1001:3 GUB1002:3 GUC1003:3', s;
+  assert plan_guiada(5) ->> 'minutos' = '10' and plan_guiada(500) ->> 'minutos' = '90', 'con limites';
+
+  -- La que acabas de practicar pasa al final, y su tema ganado ya no sale.
+  select id into v_t from temas where materia_id = a and nombre = 'Guiado 1';
+  execute format(resp, v_t, 'trampa', true, 3, 0, 'quiz');
+  execute mezcla into s using 25; assert s = 'GUB1002:2 GUC1003:2 GUA1001:2', s;
+  assert plan_guiada(25)::text not like '%' || v_t || '%', 'lo que ya recuerda y aplica no se pregunta';
+  -- Al que solo se acordo le falta aplicarlo.
+  select id into v_t from temas where materia_id = b and nombre = 'Guiado 1';
+  execute format(resp, v_t, 'opcion', true, 3, 0, 'quiz');
+  assert jsonb_path_exists(plan_guiada(25), format('$.pasos[*].materias[*].temas[*] ? (@.id == "%s" && @.falta == "aplica")', v_t)::jsonpath), 'pide aplicarlo';
+  -- Y si ya aplico, explicarlo: solo en las largas.
+  assert not jsonb_path_exists(plan_guiada(25), '$.pasos[*] ? (@.tipo == "explica")') and
+         jsonb_path_query_first(plan_guiada(45), '$.pasos[*] ? (@.tipo == "explica")') ->> 'codigo' = 'GUA1001', 'primero el tema al que solo le falta eso';
+
+  -- Un parcial cerca va primero, y en la ultima semana pesa el doble.
+  insert into tareas (titulo, tipo, materia_id, fecha_limite) values ('Parcial guiado', 'parcial', c, now() + interval '15 days') returning id into v_p;
+  execute mezcla into s using 25; assert s like 'GUC1003:2 GU%:2 GU%:2', s;
+  update tareas set fecha_limite = now() + interval '4 days' where id = v_p;
+  execute mezcla into s using 25; assert s like 'GUC1003:4 GU%:2', s;
+  delete from tareas;
+
+  -- Punto flojo: lo de hoy todavia no; lo que creias saber gana a un fallo mas reciente.
+  assert punto_flojo(3) is null, 'nada que corregir';
+  select id into v_t from temas where materia_id = b and nombre = 'Guiado 2';
+  execute format(resp, v_t, 'opcion', false, 2, 0, 'quiz');
+  assert punto_flojo(3) is null, 'lo fallado hoy espera a manana';
+  execute format(resp, v_t, 'opcion', false, 2, 1, 'quiz');
+  j := punto_flojo(3);
+  assert j ->> 'por' = 'fallo' and j ->> 'codigo' = 'GUB1002' and jsonb_array_length(j -> 'preguntas') = 1, j::text;
+  select id into v_t from temas where materia_id = c and nombre = 'Guiado 2';
+  execute format(resp, v_t, 'opcion', false, 3, 5, 'quiz');
+  execute format(resp, v_t, 'opcion', true, 1, 6, 'quiz');
+  j := punto_flojo(3);
+  assert j ->> 'por' = 'creias' and j ->> 'codigo' = 'GUC1003' and jsonb_array_length(j -> 'preguntas') = 2, 'de una sola materia, y adivinar tambien es flojo: ' || j;
+  assert punto_flojo(1) ->> 'n' = '1', 'hasta las que quepan';
+  assert punto_flojo(1) -> 'preguntas' -> 0 = j -> 'preguntas' -> 0, 'primero lo que creias saber';
+end $$;
+
+\echo '51. SESION GUIADA: llevarla, dejarla a medias y cerrarla'
+do $$
+declare
+  a uuid := resolver_materia('GUA1001'); b uuid := resolver_materia('GUB1002'); c uuid := resolver_materia('GUC1003');
+  v_id uuid; v_x uuid; v_q uuid; v_q2 uuid; v_ex uuid; v_t uuid; v_ids uuid[]; j jsonb; i int;
+begin
+  -- Lo que el estudiante haya respondido de verdad hace un rato no entra en estas cuentas.
+  update preguntas p set respondida_en = respondida_en - interval '1 day' from quices q
+  where q.id = p.quiz_id and q.materia_id not in (a, b, c) and p.respondida_en > now() - interval '4 hours';
+
+  j := empezar_guiada(25);
+  assert (j ->> 'ok')::boolean and (select string_agg(x ->> 'tipo', ' ') from jsonb_array_elements(j #> '{sesion,pasos}') x) = 'recordar flojo mezcla cierre', j::text;
+  v_id := j #>> '{sesion,id}';
+  assert jsonb_array_length(j #> '{sesion,pasos,1,quices}') = 1 and j #> '{sesion,pasos,1,preguntas}' is null, 'el punto flojo ya tiene su quiz, y no se dice de que preguntas sale';
+  assert empezar_guiada(45) #>> '{sesion,id}' = v_id::text and empezar_guiada(45) #>> '{sesion,minutos}' = '25', 'otra vez el boton: sigue la misma';
+  assert not (iniciar_estudio(p_tema_id => (select id from temas where materia_id = a limit 1)) ->> 'ok')::boolean, 'una sesion a la vez';
+  assert (tablero() #>> '{sesion_en_curso,guiada}')::boolean and tablero() #>> '{sesion_en_curso,titulo}' = 'Sesión guiada', 'asi la muestra Hoy';
+
+  -- Empezo hace tres horas, estudio diez minutos y volvio ahora.
+  update sesiones_estudio set inicio_real = now() - interval '180 minutes' where id = v_id;
+  i := 0;
+  for v_t in select id from tarjetas order by frente limit 2 loop
+    i := i + 1;
+    insert into repasos (tarjeta_id, calificacion, revisado_en) values (v_t, case i when 1 then 3 else 1 end, now() - make_interval(mins => 180 - 5 * i));
+  end loop;
+  j := ver_guiada();
+  assert (j #>> '{pasos,0,van}')::int = 1, 'la que no supo sigue pendiente: ' || (j #> '{pasos,0}')::text;
+  assert (j ->> 'van')::int = 20, 'cinco, cinco y una pausa que cuenta diez: ' || (j ->> 'van');
+  j := paso_guiada(v_id, 0);
+  assert (j #>> '{sesion,pasos,0,hecho}')::boolean and not (j #>> '{sesion,pasos,1,hecho}')::boolean, j::text;
+  assert not (paso_guiada(v_id, 9) ->> 'ok')::boolean, 'ese paso no existe';
+
+  -- La mezcla: un quiz por materia, en el orden en que se dieron.
+  assert not (ver_guiada() #>> '{pasos,2,listo}')::boolean and (ver_guiada() #>> '{pasos,1,listo}')::boolean, 'la mezcla se esta escribiendo; el punto flojo ya esta';
+  select jsonb_build_object('materia_id', a, 'titulo', 'Mezcla zz', 'preguntas', jsonb_agg(p)) into j
+  from (select jsonb_build_object('tema_id', id, 'concepto', 'c', 'enunciado', 'mezcla ' || nombre, 'solucion', 's', 'opciones', '["a","b","c","d"]'::jsonb, 'trampa', 'otra cosa') as p
+        from temas where materia_id = a and nombre in ('Guiado 2', 'Guiado 3')) x;
+  i := (select count(*) from quices);
+  assert not (preparar_guiada(v_id, 'explica', jsonb_build_array(j)) ->> 'ok')::boolean and (select count(*) from quices) = i, 'no hay paso de explicar: no guarda nada';
+  j := preparar_guiada(v_id, 'mezcla', jsonb_build_array(jsonb_build_object('materia_id', b, 'preguntas', jsonb_build_array(
+    jsonb_build_object('concepto', 'c', 'enunciado', 'mezcla b', 'solucion', 's', 'opciones', '["a","b","c","d"]'::jsonb))), j));
+  assert (j #>> '{sesion,pasos,2,listo}')::boolean and jsonb_array_length(j #> '{sesion,pasos,2,quices}') = 2, j::text;
+  v_q2 := j #>> '{sesion,pasos,2,quices,0}'; v_q := j #>> '{sesion,pasos,2,quices,1}';
+  assert (select materia_id = b and tipo = 'guiada' from quices where id = v_q2) and (select materia_id = a from quices where id = v_q), 'en ese orden';
+  assert resumen_practica() ->> 'quices' not like '%Mezcla zz%', 'no llena la lista de quices';
+
+  select id into v_x from preguntas where quiz_id = v_q and enunciado = 'mezcla Guiado 2';
+  perform responder_pregunta(v_x, (select correcta from preguntas where id = v_x), 3);
+  j := terminar_guiada(v_id, '  me llevo la trampa  ');
+  assert (j ->> 'ok')::boolean and (j ->> 'minutos')::int = 20 and j ->> 'frase' = 'me llevo la trampa', j::text;
+  assert (j ->> 'preguntas')::int = 1 and (j ->> 'aciertos')::int = 1 and (j ->> 'tarjetas')::int = 2, j::text;
+  assert j -> 'ganado' @> '[{"tema": "Guiado 2", "codigo": "GUA1001", "pruebas": ["recuerda", "aplica"]}]', 'lo que cambio en el mapa: ' || (j ->> 'ganado');
+  assert (select count(*) from preguntas where quiz_id = v_q) = 1 and not exists (select 1 from quices where id = v_q2), 'lo que no respondio se retira';
+  assert (select terminado_en is not null from quices where id = v_q), 'y el quiz queda cerrado';
+  assert (select estado = 'completada' and fin_real = inicio_real + interval '20 minutes' from sesiones_estudio where id = v_id), 'con el tiempo de verdad';
+  assert ver_guiada() is null, 'ya no esta en curso';
+
+  -- La frase llega al cierre del dia, hasta que escriba la suya.
+  delete from cierres;
+  update sesiones_estudio set fin_real = now() where id = v_id;
+  assert cierre_dia() ->> 'texto' = 'me llevo la trampa', cierre_dia() ->> 'texto';
+  perform cerrar_dia('{"texto": "otra"}');
+  assert cierre_dia() ->> 'texto' = 'otra', 'manda lo que escribio';
+
+  -- Si a esta hora habia estudio agendado para un parcial, es ese.
+  insert into tareas (titulo, tipo, materia_id, fecha_limite) values ('Parcial guiado 2', 'parcial', c, now() + interval '3 days') returning id into v_ex;
+  insert into sesiones_estudio (materia_id, tarea_id, inicio_programado, fin_programado, estado)
+  values (c, v_ex, now() + interval '10 minutes', now() + interval '70 minutes', 'agendada') returning id into v_x;
+  j := empezar_guiada(15);
+  assert j #>> '{sesion,id}' = v_x::text, 'la agendada: ' || j;
+  assert j #>> '{sesion,ultima,frase}' = 'me llevo la trampa', 'y le recuerda con que se quedo la vez pasada';
+  update sesiones_estudio set inicio_real = now() - interval '8 minutes' where id = v_x;
+  assert (terminar_sesion(v_x) ->> 'minutos')::int = 8, 'el boton de terminar de siempre tambien sirve';
+  assert (select esfuerzo_real_min from tareas where id = v_ex) = 8, 'y cuenta para el parcial';
+  -- La de un taller no: hacer el taller es otra cosa.
+  update tareas set tipo = 'taller' where id = v_ex;
+  insert into sesiones_estudio (materia_id, tarea_id, inicio_programado, fin_programado, estado)
+  values (c, v_ex, now(), now() + interval '60 minutes', 'agendada') returning id into v_x;
+  j := empezar_guiada(25);
+  assert j #>> '{sesion,id}' <> v_x::text and (select estado from sesiones_estudio where id = v_x) = 'agendada', 'el taller sigue agendado';
+
+  -- Aqui todo pasa en el mismo instante: lo de antes se corre una hora para que no parezca de esta sesion.
+  delete from repasos;
+  update preguntas set respondida_en = respondida_en - interval '1 hour' where respondida_en > now() - interval '30 minutes';
+
+  -- Sin modelo: la mezcla sale de lo que ya vio otro dia, sin repetir lo del punto flojo ni tocar sus preguntas.
+  v_id := j #>> '{sesion,id}';
+  select id into v_t from temas where materia_id = c and nombre = 'Guiado 3';
+  execute format(current_setting('pruebas.responde'), v_t, 'opcion', true, 3, 9, 'quiz');
+  j := reserva_guiada(v_id);
+  assert (j ->> 'ok')::boolean and (select count(*) from preguntas where quiz_id = (j #>> '{sesion,pasos,1,quices,0}')::uuid) = 2, 'el punto flojo sigue entero: ' || j;
+  select array_agg(p.repite_id) into v_ids from preguntas p where p.quiz_id in (
+    select jsonb_array_elements_text(x -> 'quices')::uuid from jsonb_array_elements(j #> '{sesion,pasos}') x);
+  assert reserva_guiada(v_id) #> '{sesion,pasos}' = j #> '{sesion,pasos}', 'pedirla otra vez no cambia lo que ya hay';
+  assert (j #>> '{sesion,pasos,2,reserva}')::boolean and not j #> '{sesion,pasos,0}' ? 'reserva', 'y el panel sabe que no son nuevas';
+  assert cardinality(v_ids) = 4 and cardinality(v_ids) = (select count(distinct x) from unnest(v_ids) x), 'dos del punto flojo, una de B y otra de C: ' || v_ids::text;
+  perform terminar_guiada(v_id);
+  assert not exists (select 1 from preguntas p join quices q on q.id = p.quiz_id where q.tipo = 'guiada' and p.respondida_en is null and q.materia_id in (a, b, c)),
+    'y no deja copias sueltas';
+  assert not (preparar_guiada(v_id, 'mezcla', '[]') ->> 'ok')::boolean, 'si termino mientras se escribian, ya no entran';
+
+  -- Abierta por error: no cuenta como estudio, y si era una agendada lo sigue siendo.
+  assert not exists (select 1 from sesiones_estudio where id = v_id), 'esa ultima no tuvo actividad: no queda';
+  update tareas set tipo = 'parcial' where id = v_ex;
+  assert empezar_guiada(25) #>> '{sesion,id}' = v_x::text, 'ahora si es la del parcial';
+  j := terminar_guiada(v_x);
+  assert (j ->> 'vacia')::boolean and (select estado = 'agendada' and inicio_real is null and guia is null from sesiones_estudio where id = v_x), j::text;
+
+  -- La que se dejo abierta ayer se cierra donde quedo, y hoy el plan es nuevo.
+  v_id := empezar_guiada(25) #>> '{sesion,id}';
+  update sesiones_estudio set inicio_real = now() - interval '20 hours' where id = v_id;
+  update preguntas set respondida_en = respondida_en - interval '2 days' where respondida_en > now() - interval '1 day';
+  insert into repasos (tarjeta_id, calificacion, revisado_en) select id, 3, now() - interval '19 hours 52 minutes' from tarjetas where frente = 'guiada 9';
+  assert guiada_en_curso() is null, 'la de ayer ya no esta en curso';
+  assert (select estado = 'completada' and fin_real = inicio_real + interval '8 minutes' from sesiones_estudio where id = v_id),
+    'ocho minutos, no veinte horas: ' || (select (fin_real - inicio_real)::text from sesiones_estudio where id = v_id);
+  -- Y la de hace un rato sigue en curso.
+  v_id := empezar_guiada(25) #>> '{sesion,id}';
+  update sesiones_estudio set inicio_real = now() - interval '5 hours' where id = v_id;
+  assert guiada_en_curso() ->> 'id' = v_id::text, 'cinco horas despues todavia se puede seguir';
+end $$;
+
 \echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

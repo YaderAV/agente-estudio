@@ -30,9 +30,10 @@ create index if not exists quices_materia_idx on quices (materia_id, creado_en d
 
 -- Los del mapa (24_niveles.sql): ubicacion = que sabes ya; reto = el cierre
 -- de un nivel; explicacion = "Explicamelo"; otra_vez = preguntas que ya viste.
+-- guiada = las preguntas de una materia en una sesion guiada (25_sesion_guiada.sql).
 alter table quices drop constraint if exists quiz_tipo_valido;
 alter table quices add constraint quiz_tipo_valido
-  check (tipo in ('quiz', 'flojos', 'simulacro', 'ubicacion', 'reto', 'explicacion', 'otra_vez'));
+  check (tipo in ('quiz', 'flojos', 'simulacro', 'ubicacion', 'reto', 'explicacion', 'otra_vez', 'guiada'));
 
 -- En estos no se sabe como va hasta entregar, como en un examen: ver una
 -- respuesta a mitad de camino ayudaria con las que faltan.
@@ -433,7 +434,7 @@ as $$
                  (select count(*) from preguntas where quiz_id = q.id and acierto) end as aciertos
         from quices q join materias m on m.id = q.materia_id
         join semestres s on s.id = m.semestre_id and s.activo
-        where p_materia_id is null or q.materia_id = p_materia_id
+        where q.tipo <> 'guiada' and (p_materia_id is null or q.materia_id = p_materia_id)
         order by q.creado_en desc limit 12) z));
 $$;
 

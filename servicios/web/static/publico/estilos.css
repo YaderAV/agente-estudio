@@ -700,3 +700,21 @@ button.chip { cursor: pointer; } button.chip:hover { filter: brightness(.95); }
   .ficha-tema { flex-direction: column; align-items: center; } .ficha-tema > .crece { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .globo, .arco.gano, .corono .centro, .novedades { animation: none; } }
+
+/* ---------- sesion guiada (guiada.js) ---------- */
+.guiada { border-left: 5px solid var(--acento); margin-bottom: 14px; gap: 12px; }
+.guiada .crece { flex-basis: 260px; }
+.tiempos { display: flex; gap: 6px; }
+.tiempos .chip { border: 0; padding: 5px 11px; }
+.guia { list-style: none; display: flex; max-width: 620px; margin: 0 auto 20px; padding: 0; }
+.guia:empty { display: none; }
+.guia li { flex: 1; position: relative; display: grid; justify-items: center; gap: 4px; font-size: 12px; color: var(--tenue); }
+.guia li + li::before { content: ""; position: absolute; top: 16px; left: calc(-50% + 22px); right: calc(50% + 22px); height: 2px; background: var(--borde); }
+.guia li > i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--borde); background: var(--panel); }
+.guia svg.ico { width: 17px; height: 17px; }
+.guia .va { color: var(--texto); font-weight: 650; } .guia .va > i { border-color: var(--acento); color: var(--acento); }
+.guia .ya { color: var(--ok); } .guia .ya > i { border-color: var(--ok); background: var(--ok-suave); }
+.guia .ya + li::before { background: var(--ok); }
+.cabecera.repaso { margin-bottom: 14px; }
+.ganado .chip { white-space: normal; text-align: left; }
+.frase { margin: 4px 0; padding: 2px 14px; border-left: 3px solid var(--acento); font-size: 17px; text-align: left; white-space: pre-line; }

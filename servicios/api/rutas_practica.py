@@ -68,9 +68,15 @@ def terminar(quiz_id: UUID):
 # Solo para el agente
 # =============================================================
 
-def _alcance(clase, tarea, tema, materia, flojos, punto=None, nivel=None, ubicar=False) -> dict:
+def _alcance(clase, tarea, tema, materia, flojos, punto=None, nivel=None, ubicar=False, varios=None) -> dict:
     """De que va el quiz: materia, titulo y temas."""
-    if ubicar or nivel:                          # del mapa: un nivel, o los temas que mas dicen de lo que ya sabes
+    if varios:                                   # los que diga quien llama, todos de una materia
+        temas = filas("""select id, nombre from temas where id = any(%(t)s::uuid[])
+                         and materia_id = (select materia_id from temas where id = (%(t)s::uuid[])[1])
+                         order by array_position(%(t)s::uuid[], id)""", {"t": varios})
+        a = una("""select m.id as materia_id, m.nombre as materia, m.codigo, m.nombre as titulo
+                   from temas t join materias m on m.id = t.materia_id where t.id = %s""", (varios[0],))
+    elif ubicar or nivel:                        # del mapa: un nivel, o los temas que mas dicen de lo que ya sabes
         a = una("""select m.id as materia_id, n.nivel_id, m.nombre as materia, m.codigo,
                           coalesce(n.nombre, m.nombre) as titulo
                    from materias m left join niveles_de(m.id) n on n.nivel_id = %(n)s
@@ -138,6 +144,7 @@ def _alcance(clase, tarea, tema, materia, flojos, punto=None, nivel=None, ubicar
 @router.get("/interno/practica/material", tags=["practica"])
 def material(clase: Optional[UUID] = None, tarea: Optional[UUID] = None, tema: Optional[UUID] = None,
              materia: Optional[str] = None, punto: Optional[UUID] = None, nivel: Optional[UUID] = None,
+             temas: list[UUID] = Query([], max_length=MAX_TEMAS),
              flojos: bool = False, ubicar: bool = False, max_temas: int = Query(MAX_TEMAS, ge=1, le=MAX_TEMAS),
              max_palabras: int = Query(6000, ge=500, le=30000)):
     """
@@ -145,7 +152,7 @@ def material(clase: Optional[UUID] = None, tarea: Optional[UUID] = None, tema: O
     mas cercanos a cada tema, por turnos para que ninguno se quede sin
     material, y aparte los parciales viejos como muestra de formato.
     """
-    a = _alcance(clase, tarea, tema, materia, flojos, punto, nivel, ubicar)
+    a = _alcance(clase, tarea, tema, materia, flojos, punto, nivel, ubicar, temas)
     a["temas"] = a["temas"][:max_temas]
     ids = [t["id"] for t in a["temas"]]
     # Con uno o dos temas caben mas fragmentos: los mas cercanos suelen ser la introduccion.

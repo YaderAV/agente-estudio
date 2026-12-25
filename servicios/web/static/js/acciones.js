@@ -7,7 +7,7 @@
 
 import {
   h, api, enviar, agente, formulario, dialogo, confirmar, avisar, cambio, estado, hoy, hora, vaciar, md,
-  fechaISO, sumarDias, diaLargo, fechaHora, cuando, minTexto, chipMateria, ir, p2, ico, botonAccion,
+  fechaISO, sumarDias, diaLargo, fechaHora, cuando, minTexto, chipMateria, ir, p2, ico, botonAccion, guardado,
 } from "./nucleo.js";
 
 const TIPOS_TAREA = ["entrega", "taller", "quiz", "parcial", "proyecto", "lectura", "exposicion",
@@ -442,6 +442,53 @@ async function preparar(ruta, cuerpo, texto) {
 
 export const generarQuiz = (pedido) => preparar("/generar/quiz", pedido, "Preparando y revisando las preguntas…");
 export const explicame = (tema) => preparar("/generar/explicacion", { tema }, "Buscando qué no puede faltar en la explicación…");
+
+// ---------- sesion guiada (guiada.js) ----------
+
+const TIEMPOS = [15, 25, 45];
+export const minutosGuiada = () => guardado.leer("guiada.minutos", 25);
+export const enumerar = (xs) => (xs.length < 2 ? xs[0] || "" : `${xs.slice(0, -1).join(", ")} ${/^h?i(?!e)/i.test(xs.at(-1)) ? "e" : "y"} ${xs.at(-1)}`);
+
+const EN_CORTO = {
+  recordar: (p) => (p.n === 1 ? "una tarjeta" : `${p.n} tarjetas`),
+  flojo: (p) => `${{ creias: "algo que creías saber", grieta: "una corona agrietada" }[p.por] || (p.n === 1 ? "una que fallaste" : `${p.n} que fallaste`)} de ${p.materia}`,
+  mezcla: (p) => `${p.n === 1 ? "una pregunta nueva" : `${p.n} preguntas nuevas`} de ${enumerar(p.materias.map((m) => m.materia))}`,
+  explica: (p) => `explicar “${p.tema}”`,
+  cierre: () => "una frase tuya",
+};
+
+// El boton de estudiar sin decidir por donde empezar. d: lo que responde
+// GET /guiada. alCambiar(plan): escogio otro tiempo. Sin nada que hacer, null.
+export function tarjetaGuiada({ en_curso: s, plan }, alCambiar = () => {}) {
+  if (s) {
+    return h("div", { class: "tarjeta guiada fila envuelve" },
+      h("div", { class: "crece" }, h("h2", "Tu sesión va a la mitad"),
+        h("div", { class: "pequeno suave" }, `Llevas ${minTexto(s.van)} y ${s.pasos.filter((p) => p.hecho).length} de ${s.pasos.length} pasos.`)),
+      h("a", { class: "boton primario", href: "#/guiada" }, ico("play"), "Seguir"));
+  }
+  if (plan.pasos.length < 2) return null;
+  const que = h("div", { class: "pequeno suave" });
+  const tiempos = h("div", { class: "tiempos", role: "group", "aria-label": "Cuánto tiempo tienes" });
+  const pintar = () => {
+    que.textContent = plan.pasos.map((p) => EN_CORTO[p.tipo](p)).join(" · ");
+    vaciar(tiempos, TIEMPOS.map((m) => h("button", { class: "chip" + (m === minutosGuiada() ? " acento" : ""), type: "button",
+      "aria-pressed": String(m === minutosGuiada()), onclick: () => elegir(m).catch((e) => avisar(e.message, true)) }, `${m} min`)));
+  };
+  const elegir = async (m) => {
+    guardado.poner("guiada.minutos", m);
+    plan = (await api("/guiada", { params: { minutos: m } })).plan || plan;
+    pintar();
+    alCambiar(plan);
+  };
+  pintar();
+  return h("div", { class: "tarjeta guiada fila envuelve" },
+    h("div", { class: "crece" }, h("h2", "Estudiar ahora"), que),
+    tiempos,
+    botonAccion("Empezar", async () => {
+      await enviar("/guiada", { minutos: minutosGuiada() });
+      ir("#/guiada");
+    }, "primario", "play"));
+}
 
 export const botonQuiz = (pedido, texto = "Quiz", clase = "") =>
   botonAccion(texto, () => generarQuiz(pedido), clase, "rayo");

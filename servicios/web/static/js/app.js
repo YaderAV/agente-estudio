@@ -17,6 +17,7 @@ import * as hoy from "./hoy.js";
 import * as calendario from "./calendario.js";
 import * as cursos from "./cursos.js";
 import * as estudio from "./estudio.js";
+import * as guiada from "./guiada.js";
 import * as practica from "./practica.js";
 import * as mapa from "./mapa.js";
 import * as cierre from "./cierre.js";
@@ -33,6 +34,7 @@ const VISTAS = {
   clase: cursos.clase,
   buscar: cursos.buscar,
   estudio: (l, r) => (r.partes[1] === "repaso" ? estudio.repaso(l, r) : estudio.inicio(l, r)),
+  guiada: guiada.ver,
   palacio: estudio.palacio,
   quiz: practica.quiz,
   mapa: mapa.ver,
@@ -49,7 +51,7 @@ const SECCIONES = [
   ["sistema", "Sistema", "sistema"],
 ];
 const EN_BARRA = 4;              // en el celular, las demas secciones van en "Mas"
-const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio", quiz: "estudio", cierre: "hoy", revision: "hoy" };
+const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio", quiz: "estudio", guiada: "estudio", cierre: "hoy", revision: "hoy" };
 
 let actual = { salir: null, fijo: false };
 let turno = 0;

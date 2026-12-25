@@ -264,7 +264,7 @@ as $$
     and t.fecha_limite >= lim.t1 and t.fecha_limite < lim.t2
 
   union all
-  select 'estudio', se.id, coalesce(t.titulo, te.nombre, 'Estudio'),
+  select 'estudio', se.id, coalesce(t.titulo, te.nombre, 'Sesión guiada'),
          coalesce(se.inicio_real, se.inicio_programado),
          coalesce(se.fin_real, se.fin_programado),
          m.codigo, m.color, se.estado, se.motivo, se.tarea_id
@@ -320,8 +320,8 @@ as $$
     'sesion_en_curso', (
       select jsonb_build_object('id', se.id, 'inicio', se.inicio_real,
                'fin_previsto', se.fin_programado,
-               'titulo', coalesce(t.titulo, te.nombre, 'Estudio'), 'codigo', m.codigo,
-               'color', m.color)
+               'titulo', coalesce(t.titulo, te.nombre, 'Sesión guiada'), 'codigo', m.codigo,
+               'color', m.color, 'guiada', se.guia is not null)
       from sesiones_estudio se
       left join tareas t   on t.id = se.tarea_id
       left join temas te   on te.id = se.tema_id
@@ -346,7 +346,7 @@ as $$
     'sesiones_sin_marcar', (
       select coalesce(jsonb_agg(jsonb_build_object(
                'id', se.id, 'inicio', se.inicio_programado, 'fin', se.fin_programado,
-               'titulo', coalesce(t.titulo, te.nombre, 'Estudio'))
+               'titulo', coalesce(t.titulo, te.nombre, 'Sesión guiada'))
              order by se.inicio_programado desc), '[]'::jsonb)
       from sesiones_estudio se
       left join tareas t on t.id = se.tarea_id
