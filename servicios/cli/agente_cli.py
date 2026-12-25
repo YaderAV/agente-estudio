@@ -30,6 +30,7 @@ import re
 import sys
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -560,9 +561,9 @@ Responde SOLO con un objeto JSON con esta forma exacta:
 }}
 
 Reglas:
-- "temas": entre 1 y 5 unidades del programa de la materia (no cada palabra tecnica).
-- Si un tema de la clase ya esta en TEMAS REGISTRADOS, copia ese nombre EXACTO. Crea uno
-  nuevo solo si ninguno de la lista lo cubre.
+- "temas": entre 1 y 5 puntos del programa de la materia (no cada palabra tecnica).
+- El nombre de un tema se copia EXACTO del PROGRAMA si esta ahi; si no, de TEMAS REGISTRADOS.
+  Crea uno nuevo solo si ninguna de las dos listas lo cubre. La descripcion dice que se explico.
 - "tareas": SOLO compromisos reales que el profesor asigna o anuncia (parcial, quiz, taller,
   entrega, exposicion). Un ejemplo dentro de una explicacion NO es una tarea. Si no hay,
   devuelve [].
@@ -570,6 +571,8 @@ Reglas:
   de arriba. Si no se dice cuando, pon null. Si dudas de la fecha, confianza 0.4 o menos.
 - "cita" debe aparecer tal cual en la transcripcion.
 - No inventes nada.
+
+PROGRAMA: {programa}
 
 TEMAS REGISTRADOS: {conocidos}
 
@@ -697,14 +700,16 @@ def ventanas(palabras: list[str], por_ventana: int) -> list[str]:
 
 
 def extraer(llm: ClienteLLM, texto: str, materia, codigo, profesor, fecha: date,
-            conocidos: list[str] | None = None) -> tuple[dict, dict]:
+            conocidos: list[str] | None = None, programa: list[str] | None = None) -> tuple[dict, dict]:
     """Devuelve (datos validados, info de como se hizo)."""
     palabras = texto.split()
     contexto = llm.contexto_disponible()
     lista = "; ".join(conocidos or []) or "ninguno todavia"
-    if contexto < 16_000:
-        lista = lista[:1500]              # en un modelo local la ventana es para la clase
-    reserva = TOKENS_RESERVA + int(len(lista) / 3)
+    puntos = "; ".join(programa or []) or "no lo tengo"
+    if contexto < 16_000:                 # en un modelo local la ventana es para la clase
+        puntos = puntos[:1500]
+        lista = lista[:700 if programa else 1500]
+    reserva = TOKENS_RESERVA + int(len(lista + puntos) / 3)
     por_ventana = max(600, min(60_000, int((contexto - reserva) / TOKENS_POR_PALABRA)))
     trozos = ventanas(palabras, por_ventana)
     calendario = ", ".join(f"{DIAS[(fecha + timedelta(days=i)).weekday()][:3]} "
@@ -716,8 +721,8 @@ def extraer(llm: ClienteLLM, texto: str, materia, codigo, profesor, fecha: date,
             materia=materia, codigo=codigo, profesor=profesor or "desconocido",
             fecha=fecha.isoformat(), dia=DIAS[fecha.weekday()], calendario=calendario,
             parte=f"\nEsta es la parte {i} de {len(trozos)} de la clase." if len(trozos) > 1 else "",
-            conocidos=lista, texto=trozo)
-        tokens = int(len(trozo.split()) * TOKENS_POR_PALABRA) + 700 + int(len(lista) / 3)
+            conocidos=lista, programa=puntos, texto=trozo)
+        tokens = int(len(trozo.split()) * TOKENS_POR_PALABRA) + 700 + int(len(lista + puntos) / 3)
         ultimo_error = None
         for intento in (1, 2):                 # un reintento si el JSON llega roto
             data = llm.chat([{"role": "user", "content": prompt}], json_mode=True,
@@ -804,9 +809,12 @@ def extraer_sesion(conn, sesion_id) -> str:
     conocidos = [t["nombre"] for t in todas(conn, """
         select nombre from temas where materia_id = %s
         order by ultimo_contacto desc nulls last limit 80""", (s["materia_id"],))]
+    programa = [p["nombre"] for p in todas(conn, """
+        select nombre from programa_puntos where materia_id = %s and orden > 0
+        order by unidad, orden""", (s["materia_id"],))]
     try:
         d, info = extraer(cliente_llm(conn), texto, s["nombre"], s["codigo"], s["profesor"],
-                          s["fecha"], conocidos)
+                          s["fecha"], conocidos, programa)
     except LLMNoDisponible:
         raise
     except Exception as e:
@@ -1134,6 +1142,228 @@ def cmd_grafo(conn, a) -> None:
 
 
 # =============================================================
+# 6c. PROGRAMA DE LA MATERIA
+# =============================================================
+# Del documento del profesor salen las unidades, sus puntos y como se
+# evalua (posibles_programas() dice cual archivo es). Despues se dice que
+# puntos cubre cada tema visto en clase: los que se llaman igual los
+# enlaza la base; los demas, un modelo.
+
+TIPOS_EVALUACION = ("parcial", "quiz", "taller", "proyecto", "exposicion", "entrega")
+
+PROMPT_PROGRAMA = """Este es el texto de un documento de la materia {materia}. Viene de un PDF: en las tablas, los
+numeros, los nombres y las horas pueden salir en columnas separadas; emparejalos por su orden.
+
+Primero decide si es el PROGRAMA del curso: el documento que dice que temas se van a ver y como
+se evalua. Una presentacion de clase, un taller, un libro o un trabajo no lo son.
+
+Responde SOLO con un objeto JSON con esta forma:
+
+{{
+  "es_programa": true,
+  "unidades": [
+    {{"nombre": "nombre de la unidad", "horas": 6, "puntos": ["primer tema", "segundo tema"]}}
+  ],
+  "evaluaciones": [
+    {{"nombre": "nombre de la evaluacion", "tipo": "parcial | quiz | taller | proyecto | exposicion | entrega",
+      "peso": 25, "semana": 6, "temas": "que entra, como lo dice el documento"}}
+  ]
+}}
+
+Reglas:
+- "unidades": los capitulos o unidades del contenido, en su orden. "puntos": los temas de cada una,
+  en su orden, sin la numeracion. Si un titulo solo agrupa a otros mas concretos, deja los concretos.
+- Copia los nombres como estan: no los traduzcas, no los resumas y no agregues ninguno.
+- "evaluaciones": cada nota del curso con su porcentaje de la nota final. Un examen final es de tipo
+  "parcial". Si el documento no dice la semana, las horas o que entra, pon null.
+- Si no es el programa, responde {{"es_programa": false}}.
+
+TEXTO:
+{texto}
+"""
+
+PROMPT_UBICAR = """Este es el programa de {materia}, numerado:
+
+{puntos}
+
+Y estos son temas que se vieron en clase, con lo que se explico de cada uno:
+
+{temas}
+
+Di que puntos del programa cubre cada tema: los numeros de los puntos concretos que su nombre o su
+descripcion dicen que se explicaron. Casi siempre es uno; son varios cuando el tema los abarca (un
+tema de "suma y resta" cubre "Suma" y "Resta"). Si encaja en la unidad pero en ninguno de sus puntos,
+solo el numero de la UNIDAD. Si no es de este programa (un aviso, un trabajo, otra materia), la lista
+vacia. No fuerces un parecido.
+
+Responde SOLO con un objeto JSON, con todos los temas:
+{{"temas": [{{"t": <numero del tema>, "p": [<numeros de los puntos>]}}]}}"""
+
+
+def validar_programa(d, texto: str) -> dict | None:
+    """None si no es un programa. Bota lo que el documento no dice."""
+    if not isinstance(d, dict):
+        raise ValueError("no devolvio un objeto")
+    if d.get("es_programa") is False:
+        return None
+    en_texto = set(re.findall(r"\w+", normalizar(texto)))
+
+    def limpio(v, tope) -> str | None:
+        v = re.sub(r"^\s*(\d{1,2}(\.\d{1,2})+\.?|\d{1,2}\.)\s+", "", _texto(v, tope) or "").strip(" .:;•-")
+        largas = [p for p in re.findall(r"\w+", normalizar(v)) if len(p) > 3]
+        return v if v and sum(p in en_texto for p in largas) >= 0.8 * len(largas) else None
+
+    unidades, vistos, pedidos = [], set(), 0
+    for u in d.get("unidades") or []:
+        nombre = limpio(u.get("nombre"), 160) if isinstance(u, dict) else None
+        if not nombre:
+            continue
+        puntos = []
+        for p in u.get("puntos") or []:
+            pedidos += 1
+            p = limpio(p, 200)
+            if p and normalizar(p) not in vistos and normalizar(p) != normalizar(nombre):
+                vistos.add(normalizar(p))
+                puntos.append(p)
+        unidades.append({"nombre": nombre, "horas": _numero(u.get("horas"), 0.5, 300), "puntos": puntos[:60]})
+    if len(unidades) < 2 or len(vistos) < 0.7 * pedidos:
+        raise ValueError(f"{len(unidades)} unidades, y {pedidos - len(vistos)} de {pedidos} puntos no estan en el documento")
+
+    evaluaciones = []
+    for e in d.get("evaluaciones") or []:
+        if not isinstance(e, dict):
+            continue
+        nombre = (_texto(e.get("nombre"), 120) or "").strip(" *.")      # el * remite a una nota al pie
+        peso = _numero(e.get("peso"), 0.5, 100)
+        tipo, semana = normalizar(str(e.get("tipo") or "")), _numero(e.get("semana"), 1, 30)
+        if nombre and peso:
+            evaluaciones.append({"nombre": nombre, "tipo": next((t for t in TIPOS_EVALUACION if t in tipo), "entrega"),
+                                 "peso": peso, "semana": int(semana) if semana else None,
+                                 "temas": _texto(e.get("temas"), 300)})
+    return {"unidades": unidades, "evaluaciones": evaluaciones}
+
+
+def _espera_al_grande(llm: ClienteLLM) -> bool:
+    """El modelo grande esta en pausa: esto se hace una vez y vale la pena esperarlo."""
+    return llm.contexto_disponible() < max(p.contexto for p in llm.cadena)
+
+
+def leer_programas(conn) -> int:
+    """El programa de las materias que tienen el archivo y aun no lo tienen leido."""
+    pendientes, leidos = todas(conn, "select * from posibles_programas()"), 0
+    llm = cliente_llm(conn)
+    if not pendientes or not llm.configurado() or _espera_al_grande(llm):
+        return 0
+    for c in pendientes:
+        texto = una(conn, "select string_agg(texto, E'\\n' order by orden) as t from material_chunks where material_id = %s",
+                    (c["material_id"],))["t"]
+        texto = re.sub(r"\S+@\S+", "", texto)       # los correos no hacen falta y saldrian del PC
+        prompt = PROMPT_PROGRAMA.format(materia=c["materia"], texto=texto)
+        d, error = None, "no es el programa"
+        for _ in (1, 2):
+            data = llm.chat([{"role": "user", "content": prompt}], json_mode=True, temperatura=0, proposito="programa",
+                            tokens_aprox=int(len(prompt.split()) * TOKENS_POR_PALABRA) + 4000, paciencia=300, max_tokens=6000)
+            try:
+                d = validar_programa(json_de_respuesta(data), texto)
+                break
+            except (ValueError, AttributeError, TypeError) as e:
+                error = f"no lo pude leer ({e})"
+        if d is None:
+            # No se insiste con el mismo archivo hasta que cambie.
+            conn.execute("""update material_lecturas set no_programa_en = coalesce(modificado_en, 'epoch')
+                            where material_id = %s""", (c["material_id"],))
+            print(f"  [{c['codigo']}] {c['titulo']}: {error}")
+            continue
+        r = una(conn, "select guardar_programa(%s, %s) as r", (c["materia_id"], Jsonb(
+            {**d, "material_id": str(c["material_id"]), "archivo_en": c["archivo_en"] and c["archivo_en"].isoformat()})))["r"]
+        print(f"  [{c['codigo']}] {c['titulo']}: {r.get('mensaje') or r.get('error')}", flush=True)
+        leidos += bool(r.get("ok"))
+    return leidos
+
+
+def _ubicar_materia(conn, llm: ClienteLLM, m: dict) -> None:
+    puntos = todas(conn, """select id, unidad, orden, nombre from programa_puntos
+                            where materia_id = %s order by unidad, orden""", (m["id"],))
+    temas = todas(conn, """select id, nombre, descripcion from temas
+                           where materia_id = %s and not ubicado order by nombre""", (m["id"],))
+    programa = "\n".join(f"{i}. UNIDAD {p['unidad']}: {p['nombre']}" if p["orden"] == 0 else f"  {i}. {p['nombre']}"
+                         for i, p in enumerate(puntos, 1))
+    con = fuera = 0
+    for k in range(0, len(temas), 40):
+        lote = temas[k:k + 40]
+        prompt = PROMPT_UBICAR.format(materia=m["nombre"], puntos=programa, temas="\n".join(
+            f"{i}. {t['nombre']}" + (f": {t['descripcion'][:220]}" if t["descripcion"] else "")
+            for i, t in enumerate(lote, 1)))
+        # Sin razonar, dejaba ROW_NUMBER en "Transacciones".
+        data = llm.chat([{"role": "user", "content": prompt}], json_mode=True, temperatura=0, proposito="programa",
+                        tokens_aprox=int(len(prompt.split()) * TOKENS_POR_PALABRA) + 1500, paciencia=300,
+                        max_tokens=8000, piensa="medium")
+        try:
+            filas = json_de_respuesta(data).get("temas") or []
+        except (ValueError, AttributeError):
+            print(f"  [{m['codigo']}] un lote de temas volvio mal; queda para la proxima pasada")
+            continue
+        for f in filas:
+            try:
+                t, cubre = int(f["t"]), {int(x) for x in f["p"]}
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not 1 <= t <= len(lote) or any(not 1 <= x <= len(puntos) for x in cubre):
+                continue
+            conn.execute("select ubicar_tema(%s, %s::uuid[])", (lote[t - 1]["id"], [puntos[x - 1]["id"] for x in cubre]))
+            con, fuera = con + bool(cubre), fuera + (not cubre)
+    print(f"  [{m['codigo']}] {con} temas ubicados en el programa, {fuera} fuera de el", flush=True)
+
+
+def ubicar_temas(conn) -> None:
+    """Que puntos del programa cubre cada tema de clase."""
+    conn.execute("select ubicar_temas()")
+    materias = todas(conn, """
+        select m.id, m.codigo, m.nombre from materias m join programas p on p.materia_id = m.id
+        join semestres s on s.id = m.semestre_id and s.activo
+        where exists (select 1 from temas t where t.materia_id = m.id and not t.ubicado)
+        order by m.codigo""")
+    llm = cliente_llm(conn)
+    if not materias or not llm.configurado() or _espera_al_grande(llm):
+        return
+    with ThreadPoolExecutor(3) as ex:
+        list(ex.map(lambda m: _ubicar_materia(conn, llm, m), materias))
+
+
+def programas_al_dia(conn) -> int:
+    try:
+        leidos = leer_programas(conn)
+        ubicar_temas(conn)
+        return leidos
+    except LLMNoDisponible as e:
+        print(f"  Programas: sin modelos por ahora ({e}).")
+        return 0
+
+
+def cmd_programa(conn, a) -> None:
+    if a.releer:
+        m = una(conn, "select id, codigo from materias where id = resolver_materia(%s)", (a.materia,)) if a.materia else None
+        if not m:
+            sys.exit("Di que materia releer: cli programa --materia CODIGO --releer")
+        conn.execute("""update material_lecturas set no_programa_en = null
+                        where material_id in (select id from materiales where materia_id = %s)""", (m["id"],))
+        # Uno escrito a mano, sin archivo, no se toca: no hay de donde releerlo.
+        conn.execute("""update programas set archivo_en = null, a_mano = false
+                        where materia_id = %s and material_id is not null""", (m["id"],))
+    programas_al_dia(conn)
+    for p in todas(conn, """select m.codigo, programa_de(m.id) as p from materias m
+                            join semestres s on s.id = m.semestre_id and s.activo
+                            where %(m)s::text is null or m.id = resolver_materia(%(m)s) order by 1""", {"m": a.materia}):
+        d = p["p"]
+        print(f"\n{p['codigo']}: " + (f"{d['vistos']} de {d['puntos']} puntos vistos, {len(d['fuera'])} temas fuera del programa"
+                                      if d else "sin programa"))
+        for u in (d or {}).get("unidades", []):
+            print(f"  {u['unidad']}. {u['nombre']}: {u['vistos']}/{u['total']}")
+        for e in (d or {}).get("evaluaciones", []):
+            print(f"     {e['peso']:g}% {e['nombre']}" + (f", semana {e['semana']}" if e["semana"] else ""))
+
+
+# =============================================================
 # 7. INGESTA DE CLASES
 # =============================================================
 
@@ -1416,6 +1646,7 @@ def automatico(conn, args) -> None:
                 break
     # Al final: la primera vez son cientos de archivos y las clases van antes.
     nuevas += leer_materiales(conn)
+    nuevas += programas_al_dia(conn)
     if nuevas:
         embeber_temas(conn)
         conn.execute("select refrescar_lexemas()")
@@ -1611,6 +1842,10 @@ def main():
     g.add_argument("--limite", type=int, default=0, help="Para extraer: maximo de temas (0 = todos)")
     g.add_argument("--materia", help="Para extraer: solo los temas de esa materia")
 
+    pr = sub.add_parser("programa", help="Lee el programa de cada materia y ubica en el los temas de clase")
+    pr.add_argument("--materia", help="Solo mostrar o releer esta materia")
+    pr.add_argument("--releer", action="store_true", help="Volver a leer el archivo de esa materia")
+
     u = sub.add_parser("uso", help="Consumo del LLM por dia y proveedor")
     u.add_argument("--dias", type=int, default=7)
 
@@ -1651,6 +1886,8 @@ def main():
                     validar_puentes(conn, a.umbral)
             case "grafo":
                 cmd_grafo(conn, a)
+            case "programa":
+                cmd_programa(conn, a)
             case "uso":
                 uso(conn, a.dias)
             case "estado":

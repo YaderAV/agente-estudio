@@ -16,14 +16,14 @@ const TIPOS_EVENTO = ["personal", "academico", "trabajo", "salud", "viaje", "otr
 const PRIORIDADES = [[1, "1 · baja"], [2, "2"], [3, "3 · normal"], [4, "4"], [5, "5 · crítica"]];
 const materias = () => [["", "Sin materia"], ...estado.cursos.map((c) => [c.codigo, c.materia])];
 
-const hecho = (r, omision) => {
+export const hecho = (r, omision) => {
   avisar(r?.mensaje || omision);
   cambio();
 };
 
 // ---------- entregas y tareas ----------
 
-export function nuevaTarea({ materia = "", fecha = "" } = {}) {
+export function nuevaTarea({ materia = "", fecha = "", titulo = "", tipo = "entrega", peso = null, sub = null } = {}) {
   const ayuda = h("div", { class: "pequeno tenue" });
   let pedido = 0;
   return formulario({
@@ -36,16 +36,16 @@ export function nuevaTarea({ materia = "", fecha = "" } = {}) {
       e.esfuerzo_est_min.placeholder = `${r.minutos}`;
       ayuda.textContent = `Vacío: el plan reserva ${minTexto(r.minutos)}${r.tareas ? `, según tus últimas ${r.tareas} de este tipo` : ""}.`;
     },
-    titulo: "Nueva entrega",
+    titulo: "Nueva entrega", sub,
     campos: [
-      { n: "titulo", rotulo: "Qué hay que entregar", requerido: true },
+      { n: "titulo", rotulo: "Qué hay que entregar", requerido: true, valor: titulo },
       [{ n: "materia", rotulo: "Materia", tipo: "select", opciones: materias(), valor: materia },
-        { n: "tipo", rotulo: "Tipo", tipo: "select", opciones: TIPOS_TAREA, valor: "entrega" }],
+        { n: "tipo", rotulo: "Tipo", tipo: "select", opciones: TIPOS_TAREA, valor: tipo }],
       [{ n: "fecha", rotulo: "Fecha límite", tipo: "fecha", valor: fecha },
         { n: "hora", rotulo: "Hora", tipo: "hora", valor: "23:59" }],
       [{ n: "esfuerzo_est_min", rotulo: "Tiempo que calculas (min)", tipo: "numero", min: 5, paso: 5,
         ayuda },
-      { n: "peso_nota", rotulo: "Peso en la nota (%)", tipo: "numero", min: 0, max: 100, paso: "any" }],
+      { n: "peso_nota", rotulo: "Peso en la nota (%)", tipo: "numero", min: 0, max: 100, paso: "any", valor: peso }],
       { n: "nota", rotulo: "Nota, si ya la tienes (0 a 5)", tipo: "numero", min: 0, max: 5, paso: "any" },
     ],
     guardar: "Crear",

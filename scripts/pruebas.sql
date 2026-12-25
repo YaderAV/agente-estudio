@@ -976,6 +976,101 @@ begin
   assert (select estado = 'nueva' and tarea_id is null and materia_id is null from ideas where id = v_i), 'la idea queda abierta';
 end $$;
 
+\echo '39. el programa de la materia: puntos, temas que los cubren y lo que falta'
+do $$
+declare
+  v_m uuid; v_o uuid; v_s1 uuid; v_s2 uuid; a uuid; b uuid; c uuid; p1 uuid; p2 uuid; v_id uuid; j jsonb; e jsonb; v_lunes date;
+begin
+  call sp_registrar_materia('Semestre de prueba', 'TST4004', '9996', 'Con programa', null, null, null, 3, v_m);
+  call sp_registrar_materia('Semestre de prueba', 'TST5005', '9995', 'Sin programa', null, null, null, 3, v_o);
+  insert into temas (materia_id, nombre) values (v_m, 'Suma y resta')  returning id into a;
+  insert into temas (materia_id, nombre) values (v_m, 'La división')   returning id into b;
+  insert into temas (materia_id, nombre) values (v_m, 'Aviso suelto')  returning id into c;
+  insert into sesiones_clase (materia_id, fecha) values (v_m, ((now() at time zone tz_local())::date) - 9) returning id into v_s1;
+  insert into sesion_temas values (v_s1, a), (v_s1, b), (v_s1, c);
+  insert into tarjetas (tema_id, materia_id, frente, reverso, reps, stability, ultimo_repaso) values (a, v_m, 'f', 'r', 3, 1000, now());
+
+  assert programa_de(v_m) is null, 'sin programa, null';
+  assert not (guardar_programa(v_m, '{"unidades": []}') ->> 'ok')::boolean, 'vacio no se guarda';
+
+  j := guardar_programa(v_m, '{"a_mano": true, "unidades": [
+         {"nombre": "Operaciones", "horas": 6, "puntos": ["Suma", "Resta", "La division", " "]},
+         {"nombre": "Fracciones", "puntos": ["Division"]}, {"nombre": "Geometria"}],
+       "evaluaciones": [{"nombre": "Parcial 1", "tipo": "parcial", "peso": 25, "semana": 3, "temas": null},
+                        {"nombre": "Parcial 2", "tipo": "parcial", "peso": 25, "semana": 9, "temas": null},
+                        {"nombre": "Final", "tipo": "parcial", "peso": 50, "semana": null, "temas": null}]}');
+  assert (j ->> 'unidades')::int = 3 and (j ->> 'puntos')::int = 4, j::text;
+  -- Con el mismo nombre se ubica solo; el resto espera al modelo.
+  assert (select pp.unidad = 1 and pp.orden = 3 from tema_puntos tp join programa_puntos pp on pp.id = tp.punto_id where tp.tema_id = b),
+    'La división es el punto 1.3';
+  j := programa_de(v_m);
+  assert (j ->> 'puntos')::int = 5 and (j ->> 'vistos')::int = 1 and (j ->> 'por_ubicar')::int = 2, 'una unidad sin puntos cuenta como uno: ' || (j - 'unidades')::text;
+
+  select id into p1 from programa_puntos where materia_id = v_m and nombre = 'Suma';
+  select id into p2 from programa_puntos where materia_id = v_m and nombre = 'Resta';
+  assert (ubicar_tema(a, array[p1, p2, p1]) ->> 'ok')::boolean and (ubicar_tema(c, '{}') ->> 'ok')::boolean, 'un tema en dos puntos y otro fuera';
+  j := programa_de(v_m);
+  assert (j ->> 'vistos')::int = 3 and (j ->> 'por_ubicar')::int = 0 and jsonb_array_length(j -> 'fuera') = 1, 'suma, resta y division: ' || j::text;
+  -- a (casi 100) cuenta una vez aunque cubra dos puntos; b, sin tarjetas, cuenta cero.
+  assert (j #>> '{unidades,0,dominio}')::numeric between 48 and 50, 'dominio de la unidad: ' || (j #>> '{unidades,0,dominio}');
+  assert jsonb_array_length(j #> '{unidades,0,temas}') = 2 and j #>> '{unidades,1,dominio}' is null, 'cada tema una vez por unidad';
+
+  -- Corregirlo: los puntos que siguen conservan sus temas aunque cambien de sitio.
+  perform guardar_programa(v_m, '{"a_mano": true, "unidades": [{"nombre": "Geometria"},
+            {"nombre": "Operaciones", "puntos": ["Division entera", "RESTA", "Suma"]}]}');
+  assert (select unidad = 2 and orden = 3 from programa_puntos where id = p1), 'Suma conserva su id';
+  assert (select unidad = 2 and orden = 2 and nombre = 'RESTA' from programa_puntos where id = p2), 'Resta tambien';
+  assert (select count(*) from tema_puntos where tema_id = a) = 2, 'y el tema sigue en los dos';
+  assert not exists (select 1 from tema_puntos where tema_id = b) and (select not ubicado from temas where id = b),
+    'el que quedo sin punto se vuelve a buscar';
+  assert jsonb_array_length((select evaluaciones from programas where materia_id = v_m)) = 3, 'sin evaluaciones nuevas, quedan las que habia';
+
+  -- Un punto de otra materia no vale, y no deja nada a medias.
+  perform guardar_programa(v_o, '{"unidades": [{"nombre": "Ajena"}]}');
+  select id into v_id from programa_puntos where materia_id = v_o;
+  assert not (ubicar_tema(a, array[p1, v_id]) ->> 'ok')::boolean and (select count(*) from tema_puntos where tema_id = a) = 2, 'de otra materia, no';
+
+  -- Las evaluaciones: cuando caen y si ya estan en la lista.
+  select date_trunc('week', s.fecha_inicio)::date into v_lunes from semestres s join materias m on m.semestre_id = s.id where m.id = v_m;
+  insert into tareas (titulo, tipo, materia_id, peso_nota, fecha_limite) values ('Primer parcial (1)', 'parcial', v_m, 25, now() + interval '5 days');
+  e := programa_de(v_m) -> 'evaluaciones';
+  assert (e #>> '{0,desde}')::date = v_lunes + 14 and e #>> '{2,desde}' is null, 'la semana 3 empieza dos semanas despues: ' || e::text;
+  assert (e #>> '{0,registrada}')::boolean and not (e #>> '{1,registrada}')::boolean and not (e #>> '{2,registrada}')::boolean,
+    'el parcial 1 ya esta; el 2 pesa igual pero es otro: ' || e::text;
+  assert numeros_en('I Parcial') = '{1}' and numeros_en('Taller I') = '{1}' and numeros_en('Parcial II') = '{2}'
+     and numeros_en('Estructura del computador I') = '{}', 'la i romana, solo donde numera';
+  -- Un titulo sin numero se reconoce por la semana en que cae.
+  insert into tareas (titulo, tipo, materia_id, fecha_limite) values ('Parcial de la otra', 'parcial', v_m, (v_lunes + 7 * 8 + 2)::timestamp at time zone tz_local());
+  e := programa_de(v_m) -> 'evaluaciones';
+  assert (e #>> '{1,registrada}')::boolean and not (e #>> '{2,registrada}')::boolean, 'semana 9, el parcial 2: ' || e::text;
+
+  delete from programas where materia_id = v_m;
+  assert not exists (select 1 from programa_puntos where materia_id = v_m) and exists (select 1 from temas where id = a), 'quitarlo deja los temas';
+
+  -- Que archivo se lee: el que habla como un programa, y si cambia, otra vez.
+  insert into materiales (materia_id, titulo, tipo, ruta_archivo) values (v_m, 'Curso zz', 'documento', 'zz/curso.pdf') returning id into p1;
+  insert into materiales (materia_id, titulo, tipo, ruta_archivo) values (v_m, 'Taller zz', 'taller', 'zz/taller.pdf') returning id into p2;
+  insert into material_lecturas (material_id, estado, version, tamano_bytes, palabras, modificado_en)
+  values (p1, 'lista', 1, 1, 900, now() - interval '3 days'), (p2, 'lista', 1, 1, 900, now());
+  insert into material_chunks (material_id, orden, texto, embedding)
+  select x.m, x.n, x.t, array_fill(0.1::real, array[384])::vector from (values
+    (p1, 1, 'Objetivos. Justificación. Competencias. Metodología. Contenido por unidad, horas y semana'),
+    (p1, 2, 'Evaluación: parcial 30 %. Créditos: 3. Bibliografía. Requisitos'),
+    (p2, 1, 'Evaluación del taller: unidad 2, semana 4')) as x(m, n, t);
+  assert (select array_agg(material_id) from posibles_programas() where materia_id = v_m) = array[p1], 'el programa, no el taller';
+  update material_lecturas set no_programa_en = modificado_en where material_id = p1;
+  assert not exists (select 1 from posibles_programas() where materia_id = v_m), 'el que ya se miro y no era, no se repite';
+  update material_lecturas set modificado_en = now() where material_id = p1;
+  assert exists (select 1 from posibles_programas() where materia_id = v_m), 'pero si cambia, si';
+  perform guardar_programa(v_m, jsonb_build_object('material_id', p1, 'archivo_en', (select modificado_en from material_lecturas where material_id = p1),
+    'unidades', '[{"nombre": "Unica"}]'::jsonb));
+  assert not exists (select 1 from posibles_programas() where materia_id = v_m), 'leido y sin cambios';
+  update material_lecturas set modificado_en = now() + interval '1 hour' where material_id = p1;
+  assert exists (select 1 from posibles_programas() where materia_id = v_m), 'el archivo cambio: se relee';
+  update programas set a_mano = true where materia_id = v_m;
+  assert not exists (select 1 from posibles_programas() where materia_id = v_m), 'lo que corrigio el estudiante no se pisa';
+end $$;
+
 \echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

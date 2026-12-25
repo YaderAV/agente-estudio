@@ -294,7 +294,7 @@ def generar_quiz(llm: ClienteLLM, paciencia: int = 60, **pedido) -> dict:
 
 
 def _generar(llm: ClienteLLM, contexto: int, tipo: str = "quiz", clase=None, tarea=None, tema=None,
-                 materia=None) -> dict:
+             punto=None, materia=None) -> dict:
     t0 = time.time()
     n_op, n_ab = MEZCLA[tipo]
     pide_op, pide_ab = n_op + 2, n_ab + 1          # de mas: la revision bota algunas
@@ -302,7 +302,7 @@ def _generar(llm: ClienteLLM, contexto: int, tipo: str = "quiz", clase=None, tar
     if contexto < 16_000:                          # modelo local: menos preguntas y menos material
         n_op, n_ab, pide_op, pide_ab, salida = 4, 0, 5, 0, 2200
     caben = int((contexto / 1.15 - salida - 1500) / TOKENS_POR_PALABRA)
-    mat = H._get("/interno/practica/material", clase=clase, tarea=tarea, tema=tema, materia=materia,
+    mat = H._get("/interno/practica/material", clase=clase, tarea=tarea, tema=tema, punto=punto, materia=materia,
                  flojos=tipo == "flojos", max_palabras=max(500, min(9000, int(caben * 0.75))))
     if not isinstance(mat, dict) or "fragmentos" not in mat:
         raise QuizInvalido((H._es_error(mat) or "no pude leer el material").removeprefix("ERROR: "))

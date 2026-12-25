@@ -15,6 +15,7 @@ import { h, ico, api, enviar, boton, vacio, vaciar, cuando, minTexto, avisar, ca
 import { nuevaTarea, verTarea, casillaTarea, campoParte } from "./acciones.js";
 import { filaEntrega } from "./hoy.js";
 import { tarjetaNotas, botonNota } from "./notas.js";
+import { segunPrograma } from "./programa.js";
 
 const abierta = (t) => t.estado === "pendiente" || t.estado === "en_progreso";
 const GRUPOS = [["vencida", "Vencidas"], ["semana", "Esta semana"], ["despues", "Más adelante"], ["sin_fecha", "Sin fecha"]];
@@ -181,7 +182,8 @@ export async function pestanaPendientes(c) {
 // ---------- evaluaciones: lo que cuenta para la nota ----------
 
 export async function pestanaEvaluaciones(c) {
-  const [todas, n] = await Promise.all([api(`/cursos/${c.codigo}/tareas`), api(`/notas/${encodeURIComponent(c.codigo)}`)]);
+  const [todas, n, { programa }] = await Promise.all([api(`/cursos/${c.codigo}/tareas`), api(`/notas/${encodeURIComponent(c.codigo)}`),
+    api(`/cursos/${c.codigo}/programa`)]);
   const notas = new Map(n.evaluaciones.map((e) => [e.id, e.nota]));
   const filas = todas.filter((t) => notas.has(t.id) || (t.nivel === 0 && (CALIFICABLES.has(t.tipo) || t.peso_nota)));
   const abiertas = filas.filter(abierta), hechas = filas.filter((t) => t.estado === "hecha");
@@ -197,5 +199,6 @@ export async function pestanaEvaluaciones(c) {
     filas.length ? tarjetaNotas(n) : null,
     filas.length ? h("div", { class: "tarjeta" }, h("div", { class: "lista" }, [...abiertas, ...hechas].map(fila)))
       : vacio("Sin evaluaciones", "Parciales, quices, talleres y entregas de esta materia, con su peso en la nota. Lo demás que tengas que hacer va en Pendientes."),
+    segunPrograma(c, programa?.evaluaciones),
   ];
 }

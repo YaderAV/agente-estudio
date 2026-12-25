@@ -121,6 +121,13 @@ TOOLS = [
          "materia": _s("Nombre de la materia como lo dijo el usuario. Omitir para todas.")},
          "required": []}},
 
+    {"name": "programa_materia",
+     "description": "El programa de una materia: unidades y puntos, cuales se han visto en clase, "
+                    "que falta por ver y como se evalua (porcentajes y semanas).",
+     "parameters": {"type": "object", "properties": {
+         "materia": _s("Nombre de la materia como lo dijo el usuario")},
+         "required": ["materia"]}},
+
     {"name": "mi_semana",
      "description": "Balance de la semana: cuanto estudio, sesiones cumplidas, preguntas acertadas, "
                     "que le falla y que conviene cambiar. Para 'como me fue esta semana'.",
@@ -440,6 +447,24 @@ def fmt_notas(r: Any) -> str:
     if sin:
         out.append("Sin notas todavia: " + ", ".join(sin) + ".")
     return "\n".join(out) or "No hay materias en el semestre activo."
+
+
+def fmt_programa(r: Any) -> str:
+    p = r.get("programa") if isinstance(r, dict) else None
+    if not p:
+        return _es_error(r) or ("Esa materia no tiene programa. Se lee solo si el PDF esta en su carpeta, o se "
+                                "escribe en el panel (Cursos, la materia, Temas).")
+    out = [f"{p['materia']} ({p['codigo']}): {p['vistos']} de {p['puntos']} puntos del programa vistos en clase."]
+    for u in p["unidades"]:
+        faltan = [x["nombre"] for x in u["puntos"] if not x["visto"]]
+        out.append(f"{u['unidad']}. {u['nombre']}: {u['vistos']} de {u['total']}"
+                   + (f", dominio {u['dominio']}%" if u["dominio"] is not None else "")
+                   + (". Sin ver: " + "; ".join(faltan) if faltan else ""))
+    if p["evaluaciones"]:
+        out.append("Se evalua con: " + "; ".join(
+            f"{e['nombre']} {e['peso']:g}%" + (f" (semana {e['semana']}, desde {e['desde']})" if e["semana"] else "")
+            for e in p["evaluaciones"]) + ".")
+    return "\n".join(out)
 
 
 def fmt_semana(r: Any) -> str:
@@ -788,6 +813,8 @@ def _despachar(nombre: str, a: dict) -> str:
             return _accion(_post(f"/tareas/{tid}/nota", {"nota": a["nota"], "peso": a.get("peso_nota")}))
         case "mis_notas":
             return fmt_notas(_get(f"/notas/{quote(a['materia'], safe='')}") if a.get("materia") else _get("/notas"))
+        case "programa_materia":
+            return fmt_programa(_get(f"/cursos/{quote(a['materia'], safe='')}/programa"))
         case "mi_semana":
             return fmt_semana(_get("/revision", semana=a.get("fecha")))
         case "crear_evento":

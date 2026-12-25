@@ -785,6 +785,24 @@ El planificador evita los festivos de Colombia. Para marcar otros:
 insert into dias_libres values ('2027-03-29', 'Receso');
 ```
 
+## El programa de cada materia
+
+Pon el PDF del programa en la carpeta de la materia. La carga automática lo reconoce por lo que dice (el nombre da igual),
+saca las unidades y sus puntos, y ubica ahí los temas de tus clases. Para no esperar: `docker compose run --rm cli programa`.
+
+En **Cursos → la materia → Temas** ves cuántos puntos se han visto, cuáles faltan y cómo va cada unidad:
+
+- **Quiz de la unidad** pregunta sobre todos sus temas.
+- **Puntos**, junto a un tema, corrige qué puntos del programa cubre.
+- **Ya lo vimos** marca un punto que se vio en clase y no quedó grabado.
+- **Corregir** cambia las unidades. Sin PDF, **Escribir el programa** hace lo mismo desde cero: puedes pegarlo numerado.
+  Lo que corriges a mano no se vuelve a leer del archivo.
+
+En **Evaluaciones** aparecen las que anuncia el programa y aún no tienes, con su peso y su semana. **Agregar** las crea;
+revisa el día, porque el programa solo dice la semana.
+
+Al agente: "¿qué me falta por ver de redes?", "¿cómo evalúan bases de datos?".
+
 ## Practicar con quices y simulacros
 
 En **Estudio → Practicar** eliges la materia y el tipo. También hay un botón de quiz en cada clase y en

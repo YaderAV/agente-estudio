@@ -444,6 +444,19 @@ details.hechas > summary {
   letter-spacing: .05em; margin-bottom: 8px;
 }
 .partes-dialogo .lista > .item { padding: 7px 2px; }
+details.unidad { margin-top: 10px; }
+details.unidad > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; cursor: pointer; font-weight: 600; list-style: none; }
+details.unidad > summary::-webkit-details-marker { display: none; }
+details.unidad > summary::before { content: "›"; width: 10px; color: var(--tenue); transition: transform .15s; }
+details.unidad[open] > summary::before { transform: rotate(90deg); }
+.puntos { list-style: none; margin: 12px 0 14px; padding: 0; columns: 2 340px; column-gap: 28px; }
+.puntos li { display: flex; align-items: baseline; gap: 8px; min-height: 30px; padding: 3px 0; color: var(--suave); break-inside: avoid; }
+.puntos li.visto { color: var(--texto); }
+.puntos .marca { width: 14px; flex: none; color: var(--tenue); }
+.puntos .visto .marca { color: var(--ok); font-weight: 700; }
+.elegir-puntos { max-height: 55vh; overflow-y: auto; }
+.elegir-puntos label { display: flex; align-items: baseline; gap: 8px; padding: 4px 0 4px 20px; cursor: pointer; }
+.elegir-puntos label.titulo { padding-left: 0; margin-top: 10px; font-weight: 650; }
 .barra-nota { display: flex; height: 10px; border-radius: 6px; background: var(--hundido); overflow: hidden; margin: 10px 0 8px; }
 .barra-nota > i { display: block; height: 100%; }
 .barra-nota .presentado, .muestra.presentado { background: var(--ok); }

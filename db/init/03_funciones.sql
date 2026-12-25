@@ -43,7 +43,8 @@ end $$;
 
 
 -- Numeros que aparecen en un titulo, con los ordinales normalizados:
--- "Segundo Parcial" -> {2}, "Taller 3" -> {3}, "Parcial II" -> {2}.
+-- "Segundo Parcial" -> {2}, "Taller 3" -> {3}, "Parcial II" -> {2}. La "i"
+-- sola es un 1 solo junto a lo que se numera: "I Parcial", "Taller I".
 -- La similitud de trigramas entre "Parcial 1" y "Parcial 2" es 0.67:
 -- sin comparar esto, el segundo parcial se descartaba como duplicado
 -- del primero.
@@ -54,8 +55,9 @@ set search_path = public
 as $$
   with t as (
     select regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
-           regexp_replace(regexp_replace(regexp_replace(
+           regexp_replace(regexp_replace(regexp_replace(regexp_replace(
              unaccent(lower(coalesce(p_texto, ''))),
+             '\mi\M(?= (parcial|corte|examen))|(?<=\m(parcial|corte|examen|quiz|taller|parte|fase|unidad) )i\M', '1', 'g'),
              '\mprimer[oa]?\M', '1', 'g'),
              '\msegund[oa]\M',  '2', 'g'),
              '\mtercer[oa]?\M', '3', 'g'),

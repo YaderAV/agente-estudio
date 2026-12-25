@@ -8,23 +8,16 @@ import {
   h, ico, api, enviar, boton, botonAccion, chipMateria, vacio, seccion, diaCorto, diaLargo,
   cuando, duracion, reloj, tamano, miles, resaltar, archivoDe, avisar, estado, recargarVista,
 } from "./nucleo.js";
-import { botonPalacio, botonQuiz, estudiarAhora } from "./acciones.js";
+import { botonPalacio, botonQuiz } from "./acciones.js";
 import { formClase, formSubirMaterial, formEnlace, eliminarMaterial, formMateria, eliminarClase } from "./carga.js";
 import { seguimiento, transcribirClase, formGrabacion } from "./transcripcion.js";
 
 const abrir = (p) => p.catch((e) => avisar(e.message, true));
 import { pestanaPendientes, pestanaEvaluaciones } from "./pendientes.js";
 import { pestanaPrerrequisitos } from "./grafo.js";
+import { pestanaTemas, barraDominio, pctDominio } from "./programa.js";
 
 const enlaceTarjeta = { color: "inherit", textDecoration: "none" };
-
-// El dominio llega de la base ya en porcentaje (0 a 100; v_dominio_temas, v_cursos).
-const pctDominio = (x) => (x == null ? "—" : Math.round(x) + "%");
-
-function barraDominio(x, ancho = "100%") {
-  return h("div", { class: "barra", style: { width: ancho }, title: x == null ? "Sin tarjetas todavía" : `Dominio estimado: ${pctDominio(x)}` },
-    h("i", { style: { width: Math.min(100, Number(x) || 0) + "%" } }));
-}
 
 // ---------- todos los cursos ----------
 
@@ -88,33 +81,6 @@ async function pestanaClases(c) {
       k.palacio_id
         ? h("a", { class: "boton chico", href: `#/palacio/${k.palacio_id}` }, ico("palacio"), `Palacio · ${k.estaciones}`)
         : (k.palabras ? botonPalacio(k.id) : null))))).flat()];
-}
-
-async function pestanaTemas(c) {
-  const [temas, puentes] = await Promise.all([api(`/cursos/${c.codigo}/temas`), api("/puentes")]);
-  if (!temas.length) return vacio("Sin temas", "Los temas salen de las clases ingeridas.");
-  const mios = puentes.filter((p) => p.materia_a === c.codigo || p.materia_b === c.codigo);
-  return [
-    h("p", { class: "suave" }, "El dominio de un tema es qué tan probable es que hoy recuerdes sus tarjetas (repaso espaciado). Sube al repasar y baja con los días."),
-    h("div", { class: "tabla-desliza" }, h("table", { class: "datos" },
-      h("thead", h("tr", h("th", "Tema"), h("th", { class: "num" }, "Clases"), h("th", "Visto"), h("th", { class: "num" }, "Tarjetas"), h("th", { style: { width: "130px" } }, "Dominio"), h("th"))),
-      h("tbody", temas.map((t) => h("tr",
-        h("td", h("div", { style: { fontWeight: 600 } }, t.tema), t.descripcion && h("div", { class: "pequeno suave" }, t.descripcion)),
-        h("td", { class: "num" }, t.clases),
-        h("td", { class: "pequeno suave", style: { whiteSpace: "nowrap" } }, t.ultima_clase ? diaCorto(t.ultima_clase) : "—"),
-        h("td", { class: "num" }, t.tarjetas ? `${t.vistas}/${t.tarjetas}` : "—"),
-        h("td", t.tarjetas ? [barraDominio(t.dominio), h("div", { class: "pequeno tenue" }, pctDominio(t.dominio))] : h("span", { class: "tenue pequeno" }, "sin tarjetas")),
-        h("td", { style: { whiteSpace: "nowrap" } }, botonQuiz({ tema: t.tema_id }, "Quiz", "chico fantasma"),
-          botonAccion("Estudiar", () => estudiarAhora({ tema_id: t.tema_id }), "chico fantasma", "play"))))))),
-    mios.length ? seccion("Puentes con otras materias", null,
-      h("p", { class: "suave pequeno" }, "Temas de materias distintas que tratan la misma idea: estudiar uno refuerza el otro."),
-      h("div", { class: "lista" }, mios.map((p) => {
-        const [aqui, alla, otra] = p.materia_a === c.codigo ? [p.tema_a, p.tema_b, p.materia_b] : [p.tema_b, p.tema_a, p.materia_a];
-        return h("div", { class: "item" }, h("div", { class: "crece" },
-          h("div", { class: "titulo" }, aqui, h("span", { class: "tenue" }, "  ↔  "), alla, " ", chipMateria(otra, estado.porCodigo[otra]?.color)),
-          h("div", { class: "meta" }, p.explicacion)));
-      }))) : null,
-  ];
 }
 
 const UNIDAD = { pptx: "diapositiva", ppt: "diapositiva", xlsx: "hoja" };

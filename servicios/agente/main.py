@@ -421,6 +421,7 @@ class PedidoQuiz(BaseModel):
     clase: str | None = Field(None, pattern=PATRON_ID)
     tarea: str | None = Field(None, pattern=PATRON_ID)
     tema: str | None = Field(None, pattern=PATRON_ID)
+    punto: str | None = Field(None, pattern=PATRON_ID)       # del programa: un punto o una unidad
     materia: str | None = Field(None, max_length=80)
 
 
@@ -430,7 +431,7 @@ def generar_quiz(p: PedidoQuiz):
     if not llm.configurado():
         return JSONResponse(status_code=503, content={
             "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
-    if not (p.clase or p.tarea or p.tema or p.materia):
+    if not (p.clase or p.tarea or p.tema or p.punto or p.materia):
         return JSONResponse(status_code=400, content={"detail": "Di de que es el quiz."})
     return _publico(practica.lanzar(llm, **p.model_dump()))
 

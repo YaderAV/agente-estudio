@@ -68,7 +68,7 @@ def terminar(quiz_id: UUID):
 # Solo para el agente
 # =============================================================
 
-def _alcance(clase, tarea, tema, materia, flojos) -> dict:
+def _alcance(clase, tarea, tema, materia, flojos, punto=None) -> dict:
     """De que va el quiz: materia, titulo y temas."""
     if clase:
         a = una("""select sc.materia_id, sc.id as sesion_clase_id, m.nombre as materia, m.codigo,
@@ -85,6 +85,16 @@ def _alcance(clase, tarea, tema, materia, flojos) -> dict:
         a = una("""select te.materia_id, te.id as tema_id, m.nombre as materia, m.codigo, te.nombre as titulo
                    from temas te join materias m on m.id = te.materia_id where te.id = %s""", (tema,))
         temas = [{"id": tema, "nombre": a["titulo"]}] if a else []
+    elif punto:                                  # del programa: un punto, o el titulo de una unidad
+        a = una("""select p.materia_id, m.nombre as materia, m.codigo, p.nombre as titulo
+                   from programa_puntos p join materias m on m.id = p.materia_id where p.id = %s""", (punto,))
+        temas = filas("""select te.id, te.nombre from programa_puntos p
+                         join programa_puntos x on x.materia_id = p.materia_id and x.unidad = p.unidad
+                                               and (p.orden = 0 or x.id = p.id)
+                         join tema_puntos tp on tp.punto_id = x.id join temas te on te.id = tp.tema_id
+                         where p.id = %s group by te.id, te.nombre order by min(x.orden), te.nombre""", (punto,))
+        if a and not temas:
+            raise HTTPException(404, f'De "{a["titulo"]}" todavía no hay clases: no hay de dónde preguntar.')
     else:
         a = una("""select id as materia_id, nombre as materia, codigo, nombre as titulo
                    from materias where id = %s""", (resolver_materia(materia),))
@@ -100,8 +110,8 @@ def _alcance(clase, tarea, tema, materia, flojos) -> dict:
                              order by coalesce(dominio, 0), random()""", (a["materia_id"],))
     if not a:
         raise HTTPException(404, "No encontre de que hacer el quiz: revisa la clase, el tema o la materia.")
-    if tarea and len(temas) > MAX_TEMAS:
-        # Un examen cubre todo su alcance: temas repartidos, no solo los primeros.
+    if (tarea or punto) and len(temas) > MAX_TEMAS:
+        # Un examen o una unidad cubren todo su alcance: temas repartidos, no solo los primeros.
         paso = len(temas) / MAX_TEMAS
         inicio = random.random() * paso
         temas = [temas[int(inicio + k * paso)] for k in range(MAX_TEMAS)]
@@ -110,14 +120,14 @@ def _alcance(clase, tarea, tema, materia, flojos) -> dict:
 
 @router.get("/interno/practica/material", tags=["practica"])
 def material(clase: Optional[UUID] = None, tarea: Optional[UUID] = None, tema: Optional[UUID] = None,
-             materia: Optional[str] = None, flojos: bool = False,
+             materia: Optional[str] = None, punto: Optional[UUID] = None, flojos: bool = False,
              max_palabras: int = Query(6000, ge=500, le=30000)):
     """
     De donde salen las preguntas: los fragmentos de clase y de materiales
     mas cercanos a cada tema, por turnos para que ninguno se quede sin
     material, y aparte los parciales viejos como muestra de formato.
     """
-    a = _alcance(clase, tarea, tema, materia, flojos)
+    a = _alcance(clase, tarea, tema, materia, flojos, punto)
     ids = [t["id"] for t in a["temas"]]
     p = {"ids": ids, "m": a["materia_id"], "clase": clase}
     candidatos = filas("""

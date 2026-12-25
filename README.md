@@ -293,6 +293,7 @@ docker compose run --rm cli inspeccionar                 # qué encontró, sin t
 docker compose run --rm cli materiales                   # registra diapositivas, parciales, talleres...
 docker compose run --rm cli leer                         # lee su contenido (OCR local si son imagen)
 docker compose run --rm cli ingestar --sin-extraccion    # chunks y embeddings: ya se puede buscar
+docker compose run --rm cli programa                     # lee el programa de cada materia y ubica ahí los temas
 docker compose run --rm cli extraer                      # resumen, temas y compromisos con el LLM
 docker compose run --rm cli revisar                      # aprobar lo que el LLM detectó (parciales, talleres)
 docker compose run --rm cli buscar "qué es la persistencia" --materia IST7111
@@ -338,7 +339,7 @@ tuya y `docker compose up -d web`).
 |---|---|
 | **Hoy** | agenda del día, entregas, "¿estudiaste?" para las sesiones que pasaron, racha, cómo vas en cada materia y mapa de calor. *Cerrar el día*: qué hiciste, qué no (se vuelve a repartir) y qué aprendiste |
 | **Calendario** | semana, 3 días o mes: clases, eventos, entregas y sesiones de estudio (propuestas y confirmadas). Clic en un hueco = evento nuevo; *Planear* arma el plan |
-| **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), pendientes con sus partes (árbol de `tareas_del_curso`, `WITH RECURSIVE`), temas y puentes entre materias, materiales, evaluaciones con su peso, su nota y cuánto necesitas en lo que falta, y palacios |
+| **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), pendientes con sus partes (árbol de `tareas_del_curso`, `WITH RECURSIVE`), temas según el programa (qué se ha visto, qué falta y cómo va cada unidad) y puentes entre materias, materiales, evaluaciones con su peso, su nota y cuánto necesitas en lo que falta, y palacios |
 | **Estudio** | palacios mentales por clase (recorrido guiado, "ponerme a prueba", imprimir), recorridos propios y repaso espaciado FSRS |
 | **Bandeja** | lo que el agente oyó en clase (talleres, parciales) esperando tu visto bueno |
 | **Semestre** | crear y editar el semestre, sus materias y el horario; activar un semestre archivado |
@@ -416,6 +417,23 @@ Por HTTP:
 ```powershell
 curl -X POST http://localhost:8002/chat -H "content-type: application/json" `
      -d '{\"texto\": \"qué tengo esta semana?\"}'
+```
+
+## Programa de la materia
+
+Los temas salen de las clases; el programa dice cuáles faltan. `cli programa` (y cada carga
+automática) busca en la carpeta de la materia el archivo que parece el programa, por su
+contenido y no por su nombre, y un modelo saca las unidades, sus puntos y cómo se evalúa. Lo
+que el documento no dice se bota. Después cada tema se enlaza con los puntos que cubre:
+*Diseño y Normalización* cubre las cuatro formas normales.
+
+Con eso el panel muestra cuántos puntos se han visto, cuáles faltan y el dominio de cada unidad;
+hay quiz por unidad, y las evaluaciones que anuncia el programa se agregan con un clic. Las
+clases nuevas reciben la lista de puntos, para que un tema se llame igual que en el programa.
+Todo se corrige en el panel, y lo corregido a mano no se vuelve a leer del archivo.
+
+```sql
+select jsonb_pretty(programa_de(resolver_materia('bases de datos')));
 ```
 
 ## Mapa de temas y puentes entre materias
@@ -572,16 +590,18 @@ agente/
 │   ├── 17_practica.sql      → quices, simulacros, conceptos flojos y calibración
 │   ├── 18_calendario_google.sql → la agenda que se publica en un calendario aparte de Google
 │   ├── 19_notas_y_cierre.sql → cuánto necesitas en cada materia y el cierre del día
-│   └── 20_revision_semanal.sql → la semana en datos, sugerencias y el cambio para la siguiente
+│   ├── 20_revision_semanal.sql → la semana en datos, sugerencias y el cambio para la siguiente
+│   └── 21_programa.sql      → el programa de cada materia, lo visto y lo que falta
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
-│   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices)
+│   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices;
+│   │                          rutas_programa.py: el programa de cada materia)
 │   ├── agente/              → cadena de modelos + herramientas + evaluar.py
 │   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py y grafo.py (Neo4j)
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
 │   ├── embeddings/          → sentence-transformers (CPU)
 │   ├── transcriptor/        → faster-whisper en la GPU, para lo que se pide desde el panel
-│   └── cli/                 → configurar / ingestar / extraer / revisar / puentes / grafo
+│   └── cli/                 → configurar / ingestar / extraer / programa / revisar / puentes / grafo
 ├── docs/                    → proyecto_final.tex/.pdf (documento de 5 páginas), anexo_diccionario
 │                              (diccionario completo), Diagrama_ER.png (Workbench), diagrama_arquitectura.png
 ├── grafo/                   → prerrequisitos.json: la semilla del grafo
@@ -593,11 +613,6 @@ agente/
 
 ## Próximos pasos
 
-- **Automatizar la carga.** Hoy las clases y los materiales se cargan a mano desde
-  el panel, o por lotes con la cli; las grabaciones ya se transcriben desde el
-  panel. Falta revisar qué más conviene automatizar: detectar solos los archivos
-  nuevos de la carpeta y extraer resumen, temas y entregas con el modelo desde el
-  panel.
 - **Una página con el chatbot integrado.** El canal por Telegram se retiró; el chat
   vivirá en el panel web.
 
