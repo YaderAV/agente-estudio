@@ -309,8 +309,8 @@ comment on function temas_para_ubicar is 'Los temas que mas dicen de lo que ya s
 -- Temas que parecen el mismo con dos nombres. No basta con que se parezcan:
 -- "2FN" y "3FN" difieren en el numero, y dos que salieron de una misma
 -- clase el modelo los vio juntos y los separo. En los datos de 2026-30
--- quedan 35 pares de 251 temas; leidos uno por uno, 16 son el mismo tema,
--- 8 son una parte del otro y 11 son distintos. Por eso no se unen solos.
+-- quedan 35 pares de 251 temas; leidos uno por uno, unos 14 son el mismo
+-- tema y el resto es una parte del otro u otra cosa. Por eso no se unen solos.
 create or replace function temas_parecidos(p_materia_id uuid)
 returns table (a uuid, tema_a text, sobre_a text, clases_a int, b uuid, tema_b text, sobre_b text, clases_b int, necesita text)
 language sql stable
