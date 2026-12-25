@@ -417,23 +417,50 @@ def generar_palacio(p: PedidoPalacio):
 
 
 class PedidoQuiz(BaseModel):
-    tipo: Literal["quiz", "flojos", "simulacro"] = "quiz"
+    tipo: Literal["quiz", "flojos", "simulacro", "ubicacion", "reto"] = "quiz"
     clase: str | None = Field(None, pattern=PATRON_ID)
     tarea: str | None = Field(None, pattern=PATRON_ID)
     tema: str | None = Field(None, pattern=PATRON_ID)
     punto: str | None = Field(None, pattern=PATRON_ID)       # del programa: un punto o una unidad
+    nivel: str | None = Field(None, pattern=PATRON_ID)       # del mapa
     materia: str | None = Field(None, max_length=80)
 
 
 @app.post("/generar/quiz")
 def generar_quiz(p: PedidoQuiz):
-    """Encola un quiz o simulacro de una clase, una tarea, un tema o una materia."""
+    """Encola un quiz, simulacro, reto o prueba de ubicacion de una clase, una tarea, un tema, un nivel o una materia."""
     if not llm.configurado():
         return JSONResponse(status_code=503, content={
             "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
-    if not (p.clase or p.tarea or p.tema or p.punto or p.materia):
+    if not (p.clase or p.tarea or p.tema or p.punto or p.nivel or p.materia):
         return JSONResponse(status_code=400, content={"detail": "Di de que es el quiz."})
     return _publico(practica.lanzar(llm, **p.model_dump()))
+
+
+class PedidoExplicacion(BaseModel):
+    tema: str = Field(..., pattern=PATRON_ID)
+
+
+@app.post("/generar/explicacion")
+def generar_explicacion(p: PedidoExplicacion):
+    """Encola "Explicamelo" de un tema: que ideas debe traer la explicacion, sacadas de la clase."""
+    if not llm.configurado():
+        return JSONResponse(status_code=503, content={
+            "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
+    return _publico(practica.lanzar_explicacion(llm, p.tema))
+
+
+class PedidoNombres(BaseModel):
+    materia: str = Field(..., min_length=2, max_length=20)
+
+
+@app.post("/generar/niveles")
+def nombrar_niveles(p: PedidoNombres):
+    """Encola los nombres de los niveles del mapa que aun no tienen uno propio."""
+    if not llm.configurado():
+        return JSONResponse(status_code=503, content={
+            "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
+    return _publico(practica.lanzar_nombres(llm, p.materia))
 
 
 class PedidoCorreccion(BaseModel):

@@ -72,7 +72,7 @@ comment on function guardar_resumen_sesion is 'Guarda el resumen y el tema princ
 comment on function registrar_tema is 'Crea un tema en una materia, o lo une a uno de nombre casi igual, y lo enlaza a la clase donde se vio (sesion_temas).';
 comment on function candidatos_puente is 'Pares de temas de materias distintas parecidos por vector y por terminos poco comunes: candidatos a puente para que los valide el modelo.';
 comment on function registrar_puente is 'Guarda el veredicto del modelo (valido o no) y la explicacion de un par de temas.';
-comment on function podar_temas_huerfanos is 'Al rehacer la extraccion de una materia, los temas de la pasada anterior que ya ninguna clase cubre quedan sueltos. Se borran solo si nada mas los usa (tareas, sesiones de estudio, tarjetas, materiales).';
+comment on function podar_temas_huerfanos is 'Al rehacer la extraccion de una materia, los temas de la pasada anterior que ya ninguna clase cubre quedan sueltos. Se borran solo si nada mas los usa (tareas, sesiones de estudio, tarjetas, materiales, preguntas respondidas).';
 comment on function registrar_propuesta is 'Guarda lo que el modelo detecto en una clase como propuesta pendiente, con la cita y el fragmento de origen; descarta duplicados.';
 comment on function purgar_propuestas_vencidas is 'Descarta propuestas cuya fecha ya paso. Util tras el backfill.';
 comment on function registrar_material is 'Registra un archivo de la carpeta del semestre como material, con su tipo y corte.';

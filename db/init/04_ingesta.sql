@@ -269,27 +269,29 @@ $$;
 
 
 -- Al rehacer la extraccion de una materia, los temas de la pasada
--- anterior que ya ninguna clase cubre quedan sueltos. Se borran solo
--- si nada mas los usa (tareas, sesiones de estudio, tarjetas, materiales).
+-- anterior que ya ninguna clase cubre quedan sueltos. Se borran solo si
+-- nada mas los usa (tareas, sesiones de estudio, tarjetas, materiales,
+-- preguntas respondidas).
 create or replace function podar_temas_huerfanos(p_codigo text)
 returns int
-language sql
+language plpgsql                      -- preguntas se crea despues, en 17
 set search_path = public
 as $$
-  with borrados as (
-    delete from temas te
-    using materias m, semestres s
-    where m.id = te.materia_id and s.id = m.semestre_id and s.activo
-      and m.codigo = upper(btrim(p_codigo))
-      and not exists (select 1 from sesion_temas     x where x.tema_id = te.id)
-      and not exists (select 1 from tareas           x where x.tema_id = te.id)
-      and not exists (select 1 from sesiones_estudio x where x.tema_id = te.id)
-      and not exists (select 1 from tarjetas         x where x.tema_id = te.id)
-      and not exists (select 1 from materiales       x where x.tema_id = te.id)
-    returning te.id
-  )
-  select count(*)::int from borrados;
-$$;
+declare v_n int;
+begin
+  delete from temas te
+  using materias m, semestres s
+  where m.id = te.materia_id and s.id = m.semestre_id and s.activo
+    and m.codigo = upper(btrim(p_codigo))
+    and not exists (select 1 from sesion_temas     x where x.tema_id = te.id)
+    and not exists (select 1 from tareas           x where x.tema_id = te.id)
+    and not exists (select 1 from sesiones_estudio x where x.tema_id = te.id)
+    and not exists (select 1 from tarjetas         x where x.tema_id = te.id)
+    and not exists (select 1 from materiales       x where x.tema_id = te.id)
+    and not exists (select 1 from preguntas        x where x.tema_id = te.id and x.respondida_en is not null);
+  get diagnostics v_n = row_count;
+  return v_n;
+end $$;
 
 
 -- =============================================================

@@ -1102,7 +1102,6 @@ begin
   assert not exists (select 1 from posibles_programas() where materia_id = v_m), 'lo que corrigio el estudiante no se pisa';
 end $$;
 
-\echo
 \echo '40. Brightspace: propone lo nuevo, sigue sus fechas y respeta las tuyas'
 do $$
 declare
@@ -1201,6 +1200,307 @@ begin
   assert (r->>'conectado')::boolean and r->>'error' = 'el enlace ya no sirve' and r->>'bien_en' is not null, r::text;
   perform guardar_brightspace('[]', '[{"titulo": "Algo"}]');
   assert estado_brightspace()->>'error' is null and estado_brightspace() #>> '{resto,0,titulo}' = 'Algo', 'al volver a leer, se quita';
+end $$;
+
+\echo '41. MAPA: un tema se gana con pruebas'
+-- agente_app no puede crear funciones, ni temporales: lo que repiten los
+-- bloques 41 a 45 va como texto y se corre con EXECUTE.
+-- responde: una respuesta cerrada. Tema, que (opcion, trampa, abierta o
+-- explicacion), si acerto, confianza, hace cuantos dias y tipo de quiz.
+do $d$ begin
+perform set_config('pruebas.responde', $q$ do $r$
+declare v_que text := %2$L; v_q uuid; v_p uuid;
+begin
+  v_q := (guardar_quiz(jsonb_build_object(
+    'materia_id', (select materia_id from temas where id = %1$L), 'tipo', case v_que when 'explicacion' then v_que else %6$L end,
+    'preguntas', jsonb_build_array(jsonb_build_object('tipo', case when v_que in ('opcion', 'trampa') then 'opcion' else 'abierta' end,
+      'tema_id', %1$L, 'concepto', 'c' || random(), 'enunciado', 'e' || random(), 'solucion', 's', 'opciones', '["bien", "casi", "no", "nunca"]'::jsonb,
+      'trampa', case v_que when 'trampa' then 'eso es de otra cosa' end, 'gemela', case v_que when 'trampa' then 'g' || random() end)))) ->> 'id')::uuid;
+  select id into v_p from preguntas where quiz_id = v_q;
+  perform cerrar_pregunta(v_p, %3$L, %4$L);
+  update preguntas set respondida_en = now() - make_interval(days => %5$L) where id = v_p;
+  perform set_config('pruebas.pregunta', v_p::text, true);
+end $r$ $q$, true);
+-- va: como esta un tema.
+perform set_config('pruebas.va', 'select to_jsonb(e) from temas t, estado_temas(t.materia_id) e where t.id = $1 and e.tema_id = t.id', true);
+end $d$;
+
+do $$
+declare
+  v_m uuid := resolver_materia('TST1001'); a uuid; b uuid; c uuid; v_t uuid; j jsonb;
+  resp text := current_setting('pruebas.responde'); va text := current_setting('pruebas.va');
+begin
+  insert into temas (materia_id, nombre) values (v_m, 'Mapa uno') returning id into a;
+  insert into temas (materia_id, nombre) values (v_m, 'Mapa dos') returning id into b;
+  insert into temas (materia_id, nombre) values (v_m, 'Mapa tres') returning id into c;
+  execute format(resp, a, 'opcion', true, 1, 40, 'quiz');
+  execute va into j using a;
+  assert j ->> 'recuerda' is null and not (j ->> 'fallo')::boolean, 'adivinar no prueba nada, ni a favor ni en contra: ' || j;
+  execute format(resp, a, 'opcion', true, 3, 30, 'quiz');
+  execute va into j using a;
+  assert j ->> 'recuerda' is not null and j ->> 'aplica' is null and j ->> 'explica' is null, 'una de memoria: ' || j;
+  execute format(resp, a, 'trampa', true, 2, 29, 'quiz');
+  execute format(resp, a, 'explicacion', true, 2, 28, 'quiz');
+  execute va into j using a;
+  assert j ->> 'aplica' is not null and j ->> 'explica' is not null and j ->> 'corona' is null, 'las tres, pero en la misma semana: ' || j;
+  assert tema_en_mapa(a) ->> 'vuelve' = (current_date - 23)::text, 'la corona se puede ganar a los 7 dias del primer acierto';
+
+  execute format(resp, a, 'opcion', true, 2, 20, 'quiz');
+  execute va into j using a;
+  assert (j ->> 'corona')::timestamptz::date = current_date - 20 and not (j ->> 'agrietada')::boolean, 'diez dias despues: ' || j;
+  assert (j ->> 'vence')::date = current_date - 20 + 40, 'dura cuatro veces lo que va del primer acierto al ultimo: ' || j;
+  execute format(resp, a, 'opcion', false, 2, 3, 'quiz');
+  execute va into j using a;
+  assert (j ->> 'agrietada')::boolean, 'fallar la agrieta';
+  execute format(resp, a, 'opcion', true, 2, 0, 'quiz');
+  execute va into j using a;
+  assert not (j ->> 'agrietada')::boolean and (j ->> 'corona')::timestamptz::date = current_date - 20, 'un acierto la repara, con la fecha en que se gano: ' || j;
+
+  -- Dejarla vencer: las pruebas siguen, la corona no.
+  execute format(resp, b, 'trampa', true, 3, 90, 'quiz');
+  execute format(resp, b, 'explicacion', true, 3, 89, 'quiz');
+  execute format(resp, b, 'opcion', true, 3, 82, 'quiz');
+  execute va into j using b;
+  assert (j ->> 'vence')::date = current_date - 82 + 32 and (j ->> 'agrietada')::boolean and j ->> 'recuerda' is not null, 'vencida: ' || j;
+
+  -- Una tarjeta cuenta otro dia, y fallarla no agrieta nada.
+  insert into tarjetas (tema_id, materia_id, frente, reverso, creado_en)
+  values (c, (select materia_id from temas where id = c), 'f mapa', 'r', now() - interval '5 days') returning id into v_t;
+  insert into repasos (tarjeta_id, calificacion, revisado_en) values (v_t, 3, now() - interval '5 days');
+  execute va into j using c;
+  assert j ->> 'recuerda' is null, 'el mismo dia que se creo no dice nada';
+  insert into repasos (tarjeta_id, calificacion, revisado_en) values (v_t, 3, now() - interval '3 days'), (v_t, 1, now());
+  execute va into j using c;
+  assert j ->> 'recuerda' is not null and not (j ->> 'fallo')::boolean, 'otro dia, si';
+
+  -- Explicar se logra puliendo: vale el intento que queda completo, y cada
+  -- uno guarda cuantas ideas traia.
+  v_t := (guardar_quiz(jsonb_build_object('materia_id', (select materia_id from temas where id = c), 'tipo', 'explicacion', 'tema_id', c,
+    'preguntas', '[{"tipo": "abierta", "concepto": "Explicar", "enunciado": "Explica", "solucion": "a, b", "rubrica": [{"idea": "a"}, {"idea": "b"}]}]'::jsonb)) ->> 'id')::uuid;
+  assert ver_quiz(v_t) #> '{preguntas,0,rubrica}' is null, 'las ideas no se ven antes';
+  select registrar_intento(id, 'solo a', false, 'y lo otro?', 2, '{"cubre": 1, "de": 2}') -> 'quiz' into j from preguntas where quiz_id = v_t;
+  assert jsonb_array_length(j #> '{preguntas,0,intentos}') = 1 and j #>> '{preguntas,0,intentos,0,cubre}' = '1', 'el detalle va dentro del intento: ' || (j #> '{preguntas,0,intentos}')::text;
+  execute va into j using c;
+  assert j ->> 'explica' is null and not (j ->> 'fallo')::boolean, 'a medias no es un fallo';
+  select registrar_intento(id, 'a y b', true, 'ya', 2) -> 'quiz' into j from preguntas where quiz_id = v_t;
+  assert (j #>> '{preguntas,0,acierto}')::boolean and jsonb_array_length(j #> '{preguntas,0,rubrica}') = 2, 'al lograrlo se ven';
+  execute va into j using c;
+  assert j ->> 'explica' is not null, 'y cuenta';
+
+  -- Lo de un simulacro cuenta al entregarlo: antes, el mapa diria como va.
+  execute format(resp, c, 'trampa', true, 3, 0, 'simulacro');
+  v_t := current_setting('pruebas.pregunta');
+  update quices set terminado_en = null where id = (select quiz_id from preguntas where id = v_t);
+  execute va into j using c;
+  assert j ->> 'aplica' is null, 'sin entregar no se ve';
+  update quices set terminado_en = now() where id = (select quiz_id from preguntas where id = v_t);
+  execute va into j using c;
+  assert j ->> 'aplica' is not null, 'entregado, si';
+end $$;
+
+\echo '42. CREIAS SABERLO: vuelve a los 3 dias, y en su version gemela a la semana'
+do $$
+declare
+  v_m uuid := resolver_materia('TST1001'); a uuid; p uuid; q uuid; x preguntas; r preguntas; j jsonb;
+  resp text := current_setting('pruebas.responde'); va text := current_setting('pruebas.va');
+begin
+  insert into temas (materia_id, nombre) values (v_m, 'Creias uno') returning id into a;
+  execute format(resp, a, 'trampa', false, 2, 5, 'quiz');
+  p := current_setting('pruebas.pregunta');
+  assert not exists (select 1 from v_creias where pregunta_id = p), 'dudando no cuenta';
+  execute format(resp, a, 'trampa', false, 3, 2, 'quiz');
+  p := current_setting('pruebas.pregunta');
+  assert (select vuelve = current_date + 1 and van = 0 from v_creias where pregunta_id = p), 'a los tres dias';
+  update preguntas set respondida_en = now() - interval '10 days' where id = p;
+  select * into r from preguntas where id = p;
+
+  j := repetir_preguntas(array[p]);
+  assert (j ->> 'ok')::boolean and (j ->> 'preguntas')::int = 1, j::text;
+  q := (j ->> 'id')::uuid;
+  assert repetir_preguntas(array[p]) ->> 'id' = q::text, 'si ya esta abierto se sigue ese';
+  select * into x from preguntas where quiz_id = q;
+  assert x.repite_id = p and x.enunciado = r.enunciado and x.opciones[x.correcta] = 'bien' and x.opciones[x.trampa_opcion] = 'casi',
+    'la fallaste: vuelve la misma, con la misma trampa';
+  perform responder_pregunta(x.id, x.correcta, 3);
+  update preguntas set respondida_en = now() - interval '7 days' where id = x.id;
+  execute va into j using a;
+  assert j ->> 'recuerda' is not null and j ->> 'aplica' is null, 'repetir la misma es recordar, no aplicar';
+  assert (select vuelve = current_date and van = 1 from v_creias where pregunta_id = p), 'una semana mas';
+
+  q := (repetir_preguntas(array[x.id]) ->> 'id')::uuid;
+  select * into x from preguntas where quiz_id = q;
+  assert x.repite_id = p and x.enunciado = r.gemela and x.opciones[x.correcta] = 'casi' and x.opciones[x.trampa_opcion] = 'bien',
+    'la acertaste: sale la gemela, donde la trampa es la buena';
+  assert ver_quiz(q) #>> '{preguntas,0,antes}' is null, 'antes de responder no se dice que ya la fallo';
+  perform responder_pregunta(x.id, x.correcta, 3);
+  assert ver_quiz(q) #>> '{preguntas,0,antes,en}' is null, 'la primera se cerro sin elegir opcion';
+  assert not exists (select 1 from v_creias where pregunta_id = p), 'dos seguidas: sale de la lista';
+  execute va into j using a;
+  assert j ->> 'aplica' is not null, 'la gemela no la habias visto';
+
+  -- Lo que queda sin responder de un repaso no se acumula.
+  execute format(resp, a, 'opcion', false, 3, 9, 'quiz');
+  p := current_setting('pruebas.pregunta');
+  q := (repetir_preguntas(array[p]) ->> 'id')::uuid;
+  execute format(resp, a, 'opcion', false, 3, 9, 'quiz');
+  perform repetir_preguntas(array[p, current_setting('pruebas.pregunta')::uuid]);
+  assert not exists (select 1 from quices where id = q), 'el que no se empezo desaparece';
+  assert (select count(*) from quices where materia_id = v_m and tipo = 'otra_vez' and terminado_en is null) = 1, 'queda uno abierto';
+  -- Una por tema para las coronas; y de cual no hay.
+  insert into temas (materia_id, nombre) values (v_m, 'Creias dos') returning id into q;
+  j := repasar_temas(array[a, q]);
+  assert (j ->> 'preguntas')::int = 1 and jsonb_array_length(j -> 'sin_preguntas') = 1, j::text;
+end $$;
+
+\echo '43. PRUEBA DE UBICACION: pocas preguntas que digan mucho'
+do $$
+declare
+  v_m uuid; t uuid[]; v_c uuid; v_x uuid; v_q uuid; j jsonb;
+  resp text := current_setting('pruebas.responde'); va text := current_setting('pruebas.va');
+begin
+  call sp_registrar_materia('Semestre de prueba', 'TST1003', '9993', 'Ubicar', null, null, null, null, v_m);
+  insert into sesiones_clase (materia_id, fecha) values (v_m, current_date - 20) returning id into v_c;
+  -- 1 <- 2 <- 3 <- 4 (cada uno necesita el anterior); 5 y 6 sueltos
+  for i in 1 .. 6 loop
+    insert into temas (materia_id, nombre) values (v_m, 'Ubicar ' || i) returning id into v_x;
+    t[i] := v_x;
+    insert into sesion_temas values (v_c, v_x);
+  end loop;
+  insert into tema_requiere values (t[2], t[1]), (t[3], t[2]), (t[4], t[3]);
+  assert (select array_agg(tema_id) from temas_para_ubicar(v_m, null, 1)) = array[t[4]], 'primero el que mas dice';
+  assert (select count(*) from temas_para_ubicar(v_m)) = 3, 'lo que sostiene al 4 no se pregunta aparte';
+  assert mapa_de(v_m) #>> '{siguiente,tipo}' = 'ubicar', 'sin ninguna respuesta, se empieza por ubicarse';
+
+  execute format(resp, t[4], 'trampa', true, 3, 0, 'ubicacion');
+  assert (select count(*) from estado_temas(v_m) where por = t[4] and tema_id = any (t[1:3])) = 3, 'acertar el 4 deja los otros como probables';
+  assert (select array_agg(tema_id order by tema_id) from temas_para_ubicar(v_m)) = (select array_agg(x order by x) from unnest(t[5:6]) x), 'y ya no se preguntan';
+  -- Fallar el 2 pesa mas que haber acertado el 4: el 2 ya no es probable.
+  execute format(resp, t[2], 'opcion', false, null, 0, 'ubicacion');
+  execute va into j using t[2];
+  assert j ->> 'por' is null and (j ->> 'fallo')::boolean, j::text;
+  assert not exists (select 1 from tarjetas where tema_id = t[2]) and not exists (select 1 from v_conceptos where tema_id = t[2]),
+    'dejarla en blanco al ubicarse no crea tarjeta ni concepto flojo';
+
+  -- A ciegas: hasta entregar no se ve nada.
+  v_q := (guardar_quiz(jsonb_build_object('materia_id', v_m, 'tipo', 'ubicacion', 'preguntas', jsonb_build_array(
+    jsonb_build_object('tema_id', t[5], 'concepto', 'x', 'enunciado', 'x', 'solucion', 'x', 'opciones', '["a","b","c","d"]'::jsonb),
+    jsonb_build_object('tema_id', t[6], 'concepto', 'y', 'enunciado', 'y', 'solucion', 'y', 'opciones', '["a","b","c","d"]'::jsonb)))) ->> 'id')::uuid;
+  select id into v_x from preguntas where quiz_id = v_q and orden = 1;
+  j := responder_pregunta(v_x, 1, 3) -> 'quiz';
+  assert (j ->> 'a_ciegas')::boolean and j ->> 'aciertos' is null and j #>> '{preguntas,0,correcta}' is null, 'no dice como va: ' || j;
+  assert mapa_de(v_m) ->> 'ubicacion' = v_q::text, 'el mapa recuerda la que quedo a medias';
+  j := terminar_quiz(v_q) -> 'quiz';
+  assert j #>> '{preguntas,0,correcta}' is not null and j ->> 'aciertos' is not null, 'al entregar, si';
+end $$;
+
+\echo '44. NIVELES: orden, reto y siguiente paso'
+do $$
+declare
+  v_m uuid; a uuid; b uuid; c uuid; d uuid; n1 uuid; n2 uuid; v_c1 uuid; v_c2 uuid; v_q uuid; v_x uuid; j jsonb;
+  resp text := current_setting('pruebas.responde');
+begin
+  call sp_registrar_materia('Semestre de prueba', 'TST1004', '9992', 'Niveles', null, null, null, null, v_m);
+  perform guardar_programa(v_m, '{"unidades": [{"nombre": "PRIMERA UNIDAD", "puntos": ["Uno", "Dos", "Por ver"]}, {"nombre": "SQL"}]}');
+  insert into niveles (materia_id, unidad_id) select v_m, id from programa_puntos where materia_id = v_m and unidad = 2 and orden = 0 returning id into n2;
+  insert into niveles (materia_id, unidad_id) select v_m, id from programa_puntos where materia_id = v_m and unidad = 1 and orden = 0 returning id into n1;
+  assert (select array_agg(nombre order by numero) from niveles_de(v_m)) = '{Primera unidad,SQL}', 'en el orden del programa y sin gritar';
+  assert not exists (select 1 from niveles_de(v_m) where sin_nombre), 'el nombre de la unidad basta';
+
+  insert into sesiones_clase (materia_id, fecha) values (v_m, current_date - 60) returning id into v_c1;
+  insert into sesiones_clase (materia_id, fecha) values (v_m, current_date - 50) returning id into v_c2;
+  insert into temas (materia_id, nombre, nivel_id) values (v_m, 'Uno', n1) returning id into a;
+  insert into temas (materia_id, nombre, nivel_id) values (v_m, 'Dos', n1) returning id into b;
+  insert into temas (materia_id, nombre, nivel_id) values (v_m, 'Tres', n2) returning id into c;
+  insert into sesion_temas values (v_c2, a), (v_c1, b), (v_c1, c);
+  perform ubicar_temas(v_m);
+  j := mapa_de(v_m);
+  assert j #>> '{niveles,0,por_ver,0,nombre}' = 'Por ver' and jsonb_array_length(j #> '{niveles,0,por_ver}') = 1, 'lo que falta del programa: ' || (j #> '{niveles,0,por_ver}')::text;
+  assert j #>> '{siguiente,tema}' = 'Dos', 'primero lo que se vio primero: ' || (j -> 'siguiente')::text;
+  -- Dos necesita Tres, que esta en el segundo nivel: primero la base.
+  insert into tema_requiere values (b, c), (a, b);
+  j := mapa_de(v_m);
+  assert j #>> '{siguiente,tema}' = 'Tres' and j #>> '{siguiente,para}' = 'Dos', 'la base primero: ' || (j -> 'siguiente')::text;
+  assert j #>> '{niveles,0,temas,0,tema}' = 'Dos' and (j #>> '{niveles,0,temas,0,falta}')::boolean, 'en el camino, cada tema despues de lo que necesita';
+
+  -- Coronar los dos del primer nivel abre su reto.
+  foreach v_x in array array[a, b] loop
+    execute format(resp, v_x, 'abierta', true, 3, 30, 'quiz');
+    execute format(resp, v_x, 'explicacion', true, 3, 29, 'quiz');
+  end loop;
+  j := mapa_de(v_m);
+  assert j #>> '{siguiente,tipo}' = 'corona' and (j #>> '{siguiente,n}')::int = 2, 'ya paso la semana: ' || (j -> 'siguiente')::text;
+  assert not (j #>> '{niveles,0,reto,abre}')::boolean, 'todavia no';
+  execute format(resp, a, 'opcion', true, 3, 10, 'quiz');
+  execute format(resp, b, 'opcion', true, 3, 10, 'quiz');
+  j := mapa_de(v_m);
+  assert (j #>> '{niveles,0,reto,abre}')::boolean and j #>> '{siguiente,tipo}' = 'reto' and j #>> '{siguiente,nivel_id}' = n1::text, (j -> 'siguiente')::text;
+
+  v_q := (guardar_quiz(jsonb_build_object('materia_id', v_m, 'nivel_id', n1, 'tipo', 'reto', 'preguntas', (
+    select jsonb_agg(jsonb_build_object('tema_id', case when i % 2 = 0 then a else b end, 'concepto', 'r' || i, 'enunciado', 'r' || i,
+      'solucion', 's', 'opciones', '["a","b","c","d"]'::jsonb)) from generate_series(1, 5) i))) ->> 'id')::uuid;
+  assert mapa_de(v_m) #>> '{niveles,0,reto,quiz_id}' = v_q::text, 'el reto a medias se retoma';
+  perform cerrar_pregunta(id, orden <= 3, 3) from preguntas where quiz_id = v_q;
+  assert (select reto_en is null and reto_mejor = 60 from niveles_de(v_m) where nivel_id = n1), '60 % no alcanza';
+  update preguntas set acierto = true where quiz_id = v_q and orden = 4;
+  assert (select reto_en is not null and reto_mejor = 80 from niveles_de(v_m) where nivel_id = n1), 'con 80 % se supera';
+  -- Un tema nuevo no quita lo ganado.
+  insert into temas (materia_id, nombre, nivel_id) values (v_m, 'Recien visto', n1) returning id into d;
+  insert into sesion_temas values (v_c2, d);
+  j := mapa_de(v_m);
+  assert j #>> '{niveles,0,reto,en}' is not null and (j #>> '{niveles,0,coronas}')::int = 2 and jsonb_array_length(j #> '{niveles,0,temas}') = 3, 'sigue superado';
+  -- Lo del parcial que viene va primero.
+  insert into tareas (titulo, tipo, materia_id, fecha_limite) values ('Parcial zz', 'parcial', v_m, now() + interval '5 days');
+  j := mapa_de(v_m);
+  assert (j #>> '{examen,dias}')::int = 5 and (j #>> '{siguiente,examen}')::boolean, j - 'niveles' || '{}';
+  assert (select jsonb_array_length(w -> 'tramos') >= 2 and jsonb_path_query_array(w, '$.tramos[*] ? (@.superado == true)') #>> '{0,coronas}' is not null
+          from jsonb_array_elements(mundos()) w where w ->> 'codigo' = 'TST1004'), 'y en la portada';
+end $$;
+
+\echo '45. MAPA: nombres, mover, unir repetidos y no perder lo respondido'
+do $$
+declare
+  v_m uuid := resolver_materia('TST1001'); n uuid; o uuid; t1 uuid; t2 uuid; t3 uuid; v_c uuid; p uuid; j jsonb;
+  resp text := current_setting('pruebas.responde');
+begin
+  insert into temas (materia_id, nombre) values (v_m, 'Unir uno') returning id into t1;
+  insert into temas (materia_id, nombre) values (v_m, 'Unir dos') returning id into t2;
+  insert into temas (materia_id, nombre) values (v_m, 'Unir tres') returning id into t3;
+  insert into niveles (materia_id) values (v_m) returning id into n;
+  update temas set nivel_id = n where id = t1;
+  assert (select sin_nombre and nombre like 'Nivel %' from niveles_de(v_m) where nivel_id = n), 'sin programa, espera un nombre';
+  perform nombrar_nivel(n, '  Lo   basico ', false);
+  assert (select nombre from niveles where id = n) = 'Lo basico', 'lo nombra el modelo';
+  perform nombrar_nivel(n, 'El mio');
+  j := nombrar_nivel(n, 'Otro', false);
+  assert not (j ->> 'ok')::boolean and (select nombre from niveles where id = n) = 'El mio', 'y no pisa el del estudiante';
+  perform mover_de_nivel(t2, n);
+  assert (select nivel_fijo and nivel_id = n from temas where id = t2), 'mover lo deja fijo';
+  insert into niveles (materia_id) select id from materias where codigo = 'TST1004' returning id into o;
+  assert not (mover_de_nivel(t2, o) ->> 'ok')::boolean, 'a otra materia no';
+
+  -- Parecidos: casi iguales y de clases distintas. El numero distingue.
+  update temas set embedding = array_fill(0.1::real, array[384])::vector where id in (t1, t2, t3);
+  update temas set nombre = 'Unir 3' where id = t3;
+  assert (select count(*) from temas_parecidos(v_m) x where x.a in (t1, t2, t3) or x.b in (t1, t2, t3)) = 1, 'uno y dos; el 3 es otro';
+  insert into temas_distintos values (least(t1, t2), greatest(t1, t2));
+  assert not exists (select 1 from temas_parecidos(v_m) x where x.a in (t1, t2) and x.b in (t1, t2)), 'si dices que son distintos no se insiste';
+
+  insert into sesiones_clase (materia_id, fecha, hora_inicio) values (v_m, current_date - 3, '06:00') returning id into v_c;
+  insert into sesion_temas values (v_c, t1), (v_c, t2);
+  insert into tema_requiere values (t2, t3), (t1, t2);
+  execute format(resp, t2, 'trampa', false, 3, 1, 'quiz');
+  p := current_setting('pruebas.pregunta');
+  j := fusionar_temas(t1, t2);
+  assert (j ->> 'ok')::boolean and not exists (select 1 from temas where id = t2), j::text;
+  assert (select tema_id = t1 from preguntas where id = p) and exists (select 1 from tarjetas where tema_id = t1), 'las preguntas y tarjetas pasan';
+  assert (select array_agg(requiere_id) from tema_requiere where tema_id = t1) = array[t3], 'y lo que necesitaba, sin quedar necesitandose a si mismo';
+  assert not (fusionar_temas(t1, t1) ->> 'ok')::boolean, 'uno consigo mismo no';
+
+  -- Al rehacer la extraccion, un tema que ya respondiste no se borra.
+  delete from sesion_temas where tema_id in (t1, t3);
+  delete from tarjetas where tema_id = t1;
+  perform podar_temas_huerfanos('TST1001');
+  assert exists (select 1 from temas where id = t1) and not exists (select 1 from temas where id = t3), 'el respondido queda; el suelto no';
 end $$;
 
 \echo

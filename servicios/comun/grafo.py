@@ -203,6 +203,27 @@ def borrar_relacion(a: str, b: str) -> int:
         WITH q, 1 AS uno DELETE q RETURN count(uno) AS n""", a=a, b=b)[0]["n"]
 
 
+def unir(queda: str, sobra: str) -> int:
+    """
+    Pasa a un tema las relaciones de otro que va a desaparecer. Si A ya
+    llegaba a B por otro camino, unirlos cerraria un ciclo: esa relacion
+    no pasa. El nodo que sobra lo borra despues la cola de cambios.
+    """
+    todas = cypher("""
+        MATCH (a:Tema)-[q:REQUIERE]->(b:Tema)
+        RETURN a.id AS a, b.id AS b, q.por_que AS por_que, q.fuente AS fuente, q.modelo AS modelo""")
+    quedan = [(r["a"], r["b"]) for r in todas if sobra not in (r["a"], r["b"])]
+    pasan = []
+    for r in todas:
+        if sobra in (r["a"], r["b"]):
+            r = {**r, "a": queda if r["a"] == sobra else r["a"], "b": queda if r["b"] == sobra else r["b"]}
+            par = (r["a"], r["b"])
+            if par[0] != par[1] and par not in quedan and not _ciclo(quedan + [par]):
+                quedan.append(par)
+                pasan.append(r)
+    return guardar_relaciones(pasan)
+
+
 def copiar_relaciones(conn) -> int:
     """Deja tema_requiere igual a lo que hay en el grafo. Va despues de cada cambio."""
     rels = cypher("MATCH (a:Tema)-[:REQUIERE]->(b:Tema) RETURN a.id AS a, b.id AS b")

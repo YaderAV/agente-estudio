@@ -68,9 +68,26 @@ def terminar(quiz_id: UUID):
 # Solo para el agente
 # =============================================================
 
-def _alcance(clase, tarea, tema, materia, flojos, punto=None) -> dict:
+def _alcance(clase, tarea, tema, materia, flojos, punto=None, nivel=None, ubicar=False) -> dict:
     """De que va el quiz: materia, titulo y temas."""
-    if clase:
+    if ubicar or nivel:                          # del mapa: un nivel, o los temas que mas dicen de lo que ya sabes
+        a = una("""select m.id as materia_id, n.nivel_id, m.nombre as materia, m.codigo,
+                          coalesce(n.nombre, m.nombre) as titulo
+                   from materias m left join niveles_de(m.id) n on n.nivel_id = %(n)s
+                   where m.id = coalesce((select materia_id from niveles where id = %(n)s),
+                     -- El mapa tambien muestra materias de otros semestres, que resolver_materia no mira.
+                     (select x.id from materias x join semestres s on s.id = x.semestre_id
+                      where x.codigo = upper(btrim(%(m)s)) order by s.activo desc, s.fecha_inicio desc limit 1),
+                     resolver_materia(%(m)s))""",
+                {"n": nivel, "m": materia})
+        temas = [] if not a else filas(
+            "select tema_id as id, tema as nombre from temas_para_ubicar(%s, %s)", (a["materia_id"], nivel)) if ubicar else filas(
+            """select t.id, t.nombre from temas t join estado_temas(t.materia_id) e on e.tema_id = t.id
+               where t.nivel_id = %s order by (e.recuerda is not null)::int + (e.aplica is not null)::int, random()""", (nivel,))
+        if a and not temas:
+            raise HTTPException(404, "Ya tienes respuestas de todos los temas: no hay nada que ubicar." if ubicar
+                                else "Ese nivel todavía no tiene temas.")
+    elif clase:
         a = una("""select sc.materia_id, sc.id as sesion_clase_id, m.nombre as materia, m.codigo,
                           coalesce(sc.tema_principal, 'Clase') || ' (' || to_char(sc.fecha, 'DD/MM') || ')' as titulo
                    from sesiones_clase sc join materias m on m.id = sc.materia_id
@@ -120,16 +137,20 @@ def _alcance(clase, tarea, tema, materia, flojos, punto=None) -> dict:
 
 @router.get("/interno/practica/material", tags=["practica"])
 def material(clase: Optional[UUID] = None, tarea: Optional[UUID] = None, tema: Optional[UUID] = None,
-             materia: Optional[str] = None, punto: Optional[UUID] = None, flojos: bool = False,
+             materia: Optional[str] = None, punto: Optional[UUID] = None, nivel: Optional[UUID] = None,
+             flojos: bool = False, ubicar: bool = False, max_temas: int = Query(MAX_TEMAS, ge=1, le=MAX_TEMAS),
              max_palabras: int = Query(6000, ge=500, le=30000)):
     """
     De donde salen las preguntas: los fragmentos de clase y de materiales
     mas cercanos a cada tema, por turnos para que ninguno se quede sin
     material, y aparte los parciales viejos como muestra de formato.
     """
-    a = _alcance(clase, tarea, tema, materia, flojos, punto)
+    a = _alcance(clase, tarea, tema, materia, flojos, punto, nivel, ubicar)
+    a["temas"] = a["temas"][:max_temas]
     ids = [t["id"] for t in a["temas"]]
-    p = {"ids": ids, "m": a["materia_id"], "clase": clase}
+    # Con uno o dos temas caben mas fragmentos: los mas cercanos suelen ser la introduccion.
+    pocos = len(ids) <= 2
+    p = {"ids": ids, "m": a["materia_id"], "clase": clase, "de_clase": 16 if pocos else 8, "de_material": 14 if pocos else 5}
     candidatos = filas("""
         select * from (
           select te.id as tema, 'clase' as de, k.id, k.texto, k.fecha::text as nombre, k.clase as clase,
@@ -141,7 +162,7 @@ def material(clase: Optional[UUID] = None, tarea: Optional[UUID] = None, tema: O
             join transcripciones t on t.id = c.transcripcion_id
             join sesiones_clase sc on sc.id = t.sesion_clase_id
             where sc.materia_id = %(m)s and (%(clase)s::uuid is null or sc.id = %(clase)s)
-            order by d limit 8) k
+            order by d limit %(de_clase)s) k
           where te.id = any(%(ids)s) and te.embedding is not null
           union all
           select te.id, 'material', k.id, k.texto, k.titulo, null, null, k.material_id, k.pagina, k.extension,
@@ -151,7 +172,7 @@ def material(clase: Optional[UUID] = None, tarea: Optional[UUID] = None, tema: O
                    c.embedding <=> te.embedding as d
             from material_chunks c join materiales mt on mt.id = c.material_id
             where mt.materia_id = %(m)s and mt.tipo in ('diapositivas', 'taller', 'documento', 'libro', 'articulo')
-            order by d limit 5) k
+            order by d limit %(de_material)s) k
           where te.id = any(%(ids)s) and te.embedding is not null) x
         order by rk, de, tema""", p) if ids else []
     if not candidatos and clase:             # clase sin temas extraidos: repartidos por toda la clase
@@ -214,10 +235,10 @@ def guardar(q: dict):
 
 @router.get("/interno/practica/preguntas/{pregunta_id}", tags=["practica"])
 def pregunta_completa(pregunta_id: UUID):
-    p = una("""select p.id, p.tipo, p.enunciado, p.solucion, p.concepto, p.intentos,
+    p = una("""select p.id, p.tipo, p.enunciado, p.solucion, p.concepto, p.intentos, p.rubrica, te.nombre as tema,
                       p.respondida_en is not null as cerrada, m.nombre as materia
                from preguntas p join quices q on q.id = p.quiz_id
-               join materias m on m.id = q.materia_id where p.id = %s""", (pregunta_id,))
+               join materias m on m.id = q.materia_id left join temas te on te.id = p.tema_id where p.id = %s""", (pregunta_id,))
     if not p:
         raise HTTPException(404, "No existe esa pregunta.")
     return p
@@ -228,9 +249,10 @@ class Intento(BaseModel):
     ok: bool
     comentario: str
     confianza: Optional[int] = None
+    detalle: Optional[dict] = None         # de una explicacion: cuantas ideas trae y donde se vio la que falta
 
 
 @router.post("/interno/practica/preguntas/{pregunta_id}/intento", tags=["practica"])
 def intento(pregunta_id: UUID, i: Intento):
-    return una("select registrar_intento(%s, %s, %s, %s, %s) as r",
-               (pregunta_id, i.texto, i.ok, i.comentario, i.confianza))["r"]
+    return una("select registrar_intento(%s, %s, %s, %s, %s, %s) as r",
+               (pregunta_id, i.texto, i.ok, i.comentario, i.confianza, Jsonb(i.detalle) if i.detalle else None))["r"]
