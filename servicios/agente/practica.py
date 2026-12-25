@@ -3,6 +3,7 @@ El tutor: escribe quices y simulacros y corrige tus intentos.
 
 Reglas (las del tutor que ya usabas):
   - preguntas sin pistas y con distractores que sean errores reales
+  - trampas de examen: opciones ciertas que no responden lo que se pide
   - al corregir se senala el PRIMER error, sin dar la solucion
   - todo sale del material del curso y cita de donde
 
@@ -44,8 +45,27 @@ Reglas:
   digas "segun el fragmento", "segun el profesor" ni "en la clase".
 - Sin pistas: el enunciado no delata la respuesta, y la correcta no es mas larga ni mas
   detallada que las otras.
-- Las 3 incorrectas son errores que un estudiante cometeria de verdad, y son claramente
-  falsas. Solo una opcion puede ser correcta. Prohibido "todas las anteriores" o "ninguna".
+- Las 3 incorrectas son errores que un estudiante cometeria de verdad. Solo UNA opcion responde
+  bien lo que se pregunta. Prohibido "todas las anteriores" o "ninguna".
+- TRAMPAS: cada pregunta de opcion multiple se hace con una GEMELA: otra pregunta que se le parece
+  mucho pero tiene OTRA respuesta. La respuesta de la gemela sera una opcion de la principal: es
+  cierta y suena a clase, pero no es lo que piden. Cae quien reconoce la frase y no lee bien.
+  Se diferencian en una sola cosa; reparte las tres formas:
+  a) UNA CONDICION: principal "Que produce ATP en una celula sin mitocondrias?" -> "La glucolisis, en
+     el citoplasma". Gemela "Que produce la mayor parte del ATP en una celula con mitocondrias?" ->
+     "La respiracion celular, en la mitocondria".
+  b) EL CONCEPTO, por otro que se confunde con el: principal "Que indica que un instrumento sea
+     preciso?" -> "Que repite casi el mismo valor al medir de nuevo". Gemela "... sea exacto?" ->
+     "Que da un valor cercano al real".
+  c) UN PASO MAS: principal "Va a 20 m/s por 5 s y luego recorre 30 m. Cuanto recorrio en total?" ->
+     "130 m". Gemela "... Cuanto recorrio en los primeros 5 s?" -> "100 m".
+  Las dos respuestas salen del material, son correctas para SU pregunta y tienen forma y largo
+  parecidos. Ninguna dice de que concepto habla ("es la exactitud, que..."): se delataria. La de la
+  gemela NO puede servir para la principal: lo que la descarta esta escrito en el enunciado.
+- "por_que_no": al estudiante, que no sabe que hay una gemela, en 1 o 2 frases con esta forma: "Eso
+  es cierto de ..., pero aqui piden ...", nombrando la palabra del enunciado o el paso que la descarta.
+- "otras": tres incorrectas, distintas entre si y de las dos respuestas.
+- Las opciones se barajan: nunca digas "la segunda opcion", "la opcion B" ni "la trampa" en "solucion".
 - Las abiertas son un ejercicio corto para resolver paso a paso (un calculo, una consulta, un
   diseno, una explicacion), con datos concretos y una respuesta que se pueda comprobar.
 - "solucion": en opcion multiple, por que esa es la correcta y cual es la confusion tipica, en
@@ -57,14 +77,19 @@ Reglas:
 Responde SOLO con este JSON:
 {{"preguntas": [
   {{"tipo": "opcion", "tema": "uno de TEMAS, tal cual", "concepto": "...", "fuente": "F3",
-    "enunciado": "...", "opciones": ["la correcta", "incorrecta", "incorrecta", "incorrecta"], "solucion": "..."}},
+    "enunciado": "...", "respuesta": "...",
+    "gemela": {{"enunciado": "...", "respuesta": "..."}}, "por_que_no": "...",
+    "otras": ["incorrecta", "incorrecta", "incorrecta"], "solucion": "..."}},
   {{"tipo": "abierta", "tema": "...", "concepto": "...", "fuente": "F1", "enunciado": "...", "solucion": "..."}}
 ]}}"""
 
 PROMPT_REVISION = """Revisas un examen de {materia} antes de darselo a los estudiantes. Se exigente.
 
-1. OPCION MULTIPLE: resuelve cada una por tu cuenta, paso a paso, y di la letra correcta. Si hay
-   dos correctas, ninguna, o faltan datos, pon "X".
+1. OPCION MULTIPLE: resuelve cada una por tu cuenta, paso a paso, y di la letra correcta. Puede
+   haber opciones que son ciertas pero no responden lo que se pregunta (hablan de otro concepto,
+   incumplen una condicion del enunciado o se quedan en un paso intermedio): esas son incorrectas.
+   Si dos responden de verdad lo que se pide, ninguna lo hace, o faltan datos, pon "X".
+   Hay preguntas parecidas con las mismas opciones: resuelve cada una por separado.
 2. ABIERTAS: resuelve el ejercicio por tu cuenta y compara con la solucion propuesta. "bien" es
    true solo si la solucion es correcta y el enunciado trae todos los datos.
 
@@ -110,6 +135,14 @@ def _texto(v, tope: int) -> str:
     return re.sub(r"\n{3,}", "\n\n", str(v).replace("\r", "")).strip()[:tope]
 
 
+def _explicacion(v) -> str | None:
+    """Sin lo que el estudiante no ve: marcas de fragmento, "la gemela"."""
+    t = re.sub(r"\s*\((?:ver )?F\d+(?:, ?F\d+)*\)", "", _texto(v, 600))
+    t = re.sub(r"\b(?:la (?:respuesta|opcion|opción) de )?la (?:pregunta )?gemela\b",
+               lambda m: "Esa opción" if m.group()[0] == "L" else "esa opción", t, flags=re.I)
+    return t or None
+
+
 RE_OPCION_SUELTA = re.compile(r"^\s*\(?[A-Da-d][).:]\s+\S")
 
 
@@ -126,6 +159,18 @@ def _sin_opciones(enunciado: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", texto).strip()
 
 
+# Nombrar una opcion por su lugar confunde: al guardar se barajan.
+RE_POSICION = re.compile(r"\b(primera|segunda|tercera|cuarta|ultima|última) (opci|alternativa)"
+                         r"|\bopci[oó]n [A-D1-4]\b|\bla trampa\b", re.I)
+
+
+def _sin_posiciones(texto: str) -> str:
+    """Quita de la solucion las frases que hablan de "la segunda opcion"."""
+    if not RE_POSICION.search(texto):
+        return texto
+    return " ".join(f for f in re.split(r"(?<=[.!?])\s+", texto) if not RE_POSICION.search(f)).strip()
+
+
 RE_COMODIN = re.compile(r"(todas|ninguna|ambas).{0,12}(anterior|opcion|respuesta)", re.I)
 
 
@@ -139,19 +184,31 @@ def validar(d, fragmentos: list[dict]) -> list[dict]:
             continue
         q = {"tipo": "abierta" if p.get("tipo") == "abierta" else "opcion",
              "tema": _texto(p.get("tema"), 160), "concepto": _texto(p.get("concepto"), 160),
-             "enunciado": _texto(p.get("enunciado"), 2500), "solucion": _texto(p.get("solucion"), 4000)}
+             "enunciado": _texto(p.get("enunciado"), 2500), "solucion": _texto(p.get("solucion"), 4000), "trampa": None}
         if not q["concepto"] or len(q["enunciado"]) < 12 or not q["solucion"] or q["enunciado"] in vistos:
             continue
         if q["tipo"] == "opcion":
             q["enunciado"] = _sin_opciones(q["enunciado"])
-            ops = [_texto(o, 500) for o in p.get("opciones") or [] if _texto(o, 500)]
-            ops = [re.sub(r"^\(?[A-Da-d][).]\s+", "", o) for o in ops]
-            if len(ops) != 4 or len({o.lower() for o in ops}) != 4 or any(RE_COMODIN.search(o) for o in ops):
+            gemela = p.get("gemela") if isinstance(p.get("gemela"), dict) else {}
+            otras = p.get("otras") if isinstance(p.get("otras"), list) else []
+            ops = []
+            for o in (p.get("respuesta"), gemela.get("respuesta"), *otras):
+                o = re.sub(r"^\(?[A-Da-d][).]\s+", "", _texto(o, 500))
+                if len(ops) < 2 or o and o.lower() not in {x.lower() for x in ops}:
+                    ops.append(o)
+            ops = ops[:4]
+            if len(ops) != 4 or not all(ops) or len({o.lower() for o in ops}) != 4 or any(RE_COMODIN.search(o) for o in ops):
                 continue
             # La correcta mucho mas larga que todas las demas se adivina sin saber.
             if len(ops[0]) > 40 and len(ops[0]) > 1.7 * max(len(o) for o in ops[1:]):
                 continue
             q["opciones"] = ops
+            # La trampa es la segunda: la base la sigue al barajar.
+            q["trampa"] = _explicacion(p.get("por_que_no"))
+            q["gemela"] = _texto(gemela.get("enunciado"), 2000)
+            q["solucion"] = _sin_posiciones(q["solucion"])
+            if not q["solucion"]:
+                continue
         m = re.search(r"\d+", str(p.get("fuente") or ""))
         if m and 1 <= int(m.group()) <= len(fragmentos):
             f = fragmentos[int(m.group()) - 1]
@@ -162,26 +219,39 @@ def validar(d, fragmentos: list[dict]) -> list[dict]:
 
 
 def _json(llm: ClienteLLM, prompt: str, proposito: str, salida: int, temperatura: float,
-          clase: str = "crear") -> tuple[dict, dict]:
+          piensa: str = "medium", clase: str = "crear") -> tuple[dict, dict]:
     tokens = int(len(prompt.split()) * TOKENS_POR_PALABRA) + salida
     data = llm.chat([{"role": "user", "content": prompt}], json_mode=True, temperatura=temperatura,
-                    clase=clase, proposito=proposito, tokens_aprox=tokens, max_tokens=salida, paciencia=45)
+                    clase=clase, proposito=proposito, tokens_aprox=tokens, max_tokens=salida, paciencia=45, piensa=piensa)
     return json_de_respuesta(data), data["_proveedor"]
 
 
 def revisar(llm: ClienteLLM, materia: str, preguntas: list[dict]) -> list[dict]:
-    """Otra pasada resuelve todo a ciegas; se queda lo que coincide."""
-    bloques, claves = [], {}
+    """
+    Otra pasada resuelve todo a ciegas; se queda lo que coincide. Las
+    gemelas van al final como preguntas sueltas: si la trampa no responde
+    bien a la suya, no es cierta y queda como un distractor comun.
+    """
+    bloques, claves, gemelas = [], {}, []
+
+    def de_opcion(n, enunciado, opciones, buena):
+        orden = random.sample(range(4), 4)
+        claves[n] = LETRAS[orden.index(buena)]
+        bloques.append(f"--- {n} (opcion multiple)\n{enunciado}\n"
+                       + "\n".join(f"{LETRAS[i]}) {opciones[k]}" for i, k in enumerate(orden)))
+
     for n, q in enumerate(preguntas, 1):
         if q["tipo"] == "opcion":
-            orden = random.sample(range(4), 4)
-            claves[n] = LETRAS[orden.index(0)]
-            bloques.append(f"--- {n} (opcion multiple)\n{q['enunciado']}\n"
-                           + "\n".join(f"{LETRAS[i]}) {q['opciones'][k]}" for i, k in enumerate(orden)))
+            de_opcion(n, q["enunciado"], q["opciones"], 0)
+            if q["trampa"] and q["gemela"]:
+                gemelas.append(q)
         else:
             bloques.append(f"--- {n} (abierta)\n{q['enunciado']}\nSOLUCION PROPUESTA:\n{q['solucion']}")
+    for n, q in enumerate(gemelas, len(preguntas) + 1):
+        de_opcion(n, q["gemela"], q["opciones"], 1)
+
     d, _ = _json(llm, PROMPT_REVISION.format(materia=materia, preguntas="\n\n".join(bloques)),
-                 "quiz-revision", 400 + 350 * len(preguntas), 0.0)
+                 "quiz-revision", 400 + 350 * len(bloques), 0.0)
     # Segun el dia, el modelo devuelve la lista sola o con otro nombre.
     filas = d if isinstance(d, list) else next(
         (v for v in d.values() if isinstance(v, list)), None) if isinstance(d, dict) else None
@@ -194,11 +264,11 @@ def revisar(llm: ClienteLLM, materia: str, preguntas: list[dict]) -> list[dict]:
             n = int(r["n"])
         except (KeyError, TypeError, ValueError):
             continue
-        if n in claves and str(r.get("letra") or "").strip().upper()[:1] == claves[n]:
+        if (str(r.get("letra") or "").strip().upper()[:1] == claves[n]) if n in claves else r.get("bien") is True:
             buenas.add(n)
-        elif 1 <= n <= len(preguntas) and n not in claves and r.get("bien") is True:
-            buenas.add(n)
-    return [q for n, q in enumerate(preguntas, 1) if n in buenas]
+    ciertas = [q for n, q in enumerate(gemelas, len(preguntas) + 1) if n in buenas]
+    return [q if any(q is c for c in ciertas) else {**q, "trampa": None}
+            for n, q in enumerate(preguntas, 1) if n in buenas]
 
 
 def _esperar_al_grande(llm: ClienteLLM, segundos: int) -> int:
@@ -228,7 +298,7 @@ def _generar(llm: ClienteLLM, contexto: int, tipo: str = "quiz", clase=None, tar
     t0 = time.time()
     n_op, n_ab = MEZCLA[tipo]
     pide_op, pide_ab = n_op + 2, n_ab + 1          # de mas: la revision bota algunas
-    salida = 700 + 330 * pide_op + 550 * pide_ab
+    salida = 700 + 450 * pide_op + 550 * pide_ab
     if contexto < 16_000:                          # modelo local: menos preguntas y menos material
         n_op, n_ab, pide_op, pide_ab, salida = 4, 0, 5, 0, 2200
     caben = int((contexto / 1.15 - salida - 1500) / TOKENS_POR_PALABRA)
@@ -265,12 +335,21 @@ def _generar(llm: ClienteLLM, contexto: int, tipo: str = "quiz", clase=None, tar
             buenas += [q for q in ok if q["enunciado"] not in ya]
         except ValueError as e:                    # JSON roto o QuizInvalido
             ultimo = e
-        if len(buenas) >= MINIMO:
+        except LLMNoDisponible:
+            if len(buenas) < MINIMO:
+                raise
+            break
+        hay = [q["tipo"] for q in buenas]
+        if hay.count("opcion") >= n_op and hay.count("abierta") >= n_ab or contexto < 16_000 and len(buenas) >= MINIMO:
             break
     if len(buenas) < MINIMO:
         raise QuizInvalido("no salieron suficientes preguntas confiables"
                            + (f" ({ultimo})" if ultimo else "") + ". Prueba de nuevo o con otro tema")
-    elegidas = ([q for q in buenas if q["tipo"] == "opcion"][:n_op]
+    # Al menos la mitad con trampa, si las hay; el resto, en el orden en que salieron.
+    opcion = [q for q in buenas if q["tipo"] == "opcion"]
+    con = [q for q in opcion if q["trampa"]][:(n_op + 1) // 2]
+    opcion = con + [q for q in opcion if q not in con]
+    elegidas = (random.sample(opcion[:n_op], len(opcion[:n_op]))
                 + [q for q in buenas if q["tipo"] == "abierta"][:n_ab])
 
     r = H._post("/interno/practica/quices", {
@@ -278,7 +357,7 @@ def _generar(llm: ClienteLLM, contexto: int, tipo: str = "quiz", clase=None, tar
         "tarea_id": mat.get("tarea_id"), "tema_id": mat.get("tema_id"), "tipo": tipo,
         "titulo": ("Simulacro: " if tipo == "simulacro" else "") + mat["titulo"],
         "modelo": prov["modelo"], "minutos": MINUTOS_SIMULACRO if tipo == "simulacro" else None,
-        "preguntas": elegidas})
+        "preguntas": [{k: v for k, v in q.items() if k != "gemela"} for q in elegidas]})
     if not isinstance(r, dict) or not r.get("ok"):
         raise QuizInvalido((H._es_error(r) or str(r)).removeprefix("ERROR: "))
     return {**r, "titulo": mat["titulo"], "materia": mat["materia"], "modelo": prov["modelo"],
@@ -301,7 +380,7 @@ def corregir(llm: ClienteLLM, pregunta_id: str, texto: str, confianza: int) -> d
                                       solucion=p["solucion"], anteriores=anteriores, texto=texto)
     for _ in (1, 2):
         try:
-            d, _prov = _json(llm, prompt, "correccion", 700, 0.1)
+            d, _prov = _json(llm, prompt, "correccion", 700, 0.1, piensa="low")
             comentario = _texto(d.get("comentario"), 1200)
             if isinstance(d.get("ok"), bool) and comentario:
                 return H._post(f"/interno/practica/preguntas/{pregunta_id}/intento",

@@ -63,6 +63,15 @@ create table if not exists preguntas (
 );
 create index if not exists preguntas_tema_idx on preguntas (tema_id) where respondida_en is not null;
 
+-- La opcion que es cierta pero no responde lo que se pide, y que la descarta.
+alter table preguntas add column if not exists trampa text;
+alter table preguntas add column if not exists trampa_opcion smallint;
+alter table preguntas drop constraint if exists pregunta_trampa_valida;
+alter table preguntas add constraint pregunta_trampa_valida check (
+  (trampa is null and trampa_opcion is null)
+  or (tipo = 'opcion' and trampa_opcion between 1 and 4 and trampa_opcion <> correcta and trampa is not null));
+comment on column preguntas.trampa is 'Por que suena bien la opcion trampa y que palabra o paso la descarta.';
+
 alter table tarjetas drop constraint if exists tarjeta_origen_valido;
 alter table tarjetas add constraint tarjeta_origen_valido
   check (origen in ('manual', 'palacio', 'agente', 'error'));
@@ -70,8 +79,8 @@ alter table tarjetas add constraint tarjeta_origen_valido
 
 -- Guarda un quiz completo o nada. p = { materia_id, sesion_clase_id,
 -- tarea_id, tema_id, tipo, titulo, modelo, minutos, preguntas: [ {
--- tipo, concepto, tema, enunciado, opciones (la correcta va PRIMERO),
--- solucion, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina } ] }
+-- tipo, concepto, tema, enunciado, opciones (la correcta va PRIMERO y, si
+-- hay trampa, la opcion trampa de SEGUNDA), trampa, solucion, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina } ] }
 -- El orden de las opciones se baraja aqui: un modelo casi siempre pone
 -- la correcta en el mismo lugar.
 create or replace function guardar_quiz(p jsonb) returns jsonb
@@ -79,7 +88,7 @@ language plpgsql
 set search_path = public
 as $$
 declare
-  v_id uuid; v_tema uuid; v_ops text[]; v_ok smallint; e jsonb; n int := 0;
+  v_id uuid; v_tema uuid; v_ops text[]; v_ok smallint; v_tr smallint; e jsonb; n int := 0;
   v_materia uuid := nullif(p ->> 'materia_id', '')::uuid;
 begin
   insert into quices (materia_id, sesion_clase_id, tarea_id, tema_id, tipo, titulo, modelo, minutos)
@@ -91,7 +100,7 @@ begin
 
   for e in select * from jsonb_array_elements(p -> 'preguntas') loop
     n := n + 1;
-    v_tema := null; v_ops := null; v_ok := null;
+    v_tema := null; v_ops := null; v_ok := null; v_tr := null;
     select t.id into v_tema from temas t
     where t.materia_id = v_materia
       and similarity(unaccent(lower(t.nombre)), unaccent(lower(coalesce(e ->> 'tema', '')))) > 0.45
@@ -102,17 +111,20 @@ begin
       with b as (
         select o.t, o.i, row_number() over (order by random()) as pos
         from jsonb_array_elements_text(e -> 'opciones') with ordinality as o(t, i))
-      select array_agg(b.t order by b.pos), max(b.pos) filter (where b.i = 1)
-        into v_ops, v_ok from b;
+      select array_agg(b.t order by b.pos), max(b.pos) filter (where b.i = 1),
+             max(b.pos) filter (where b.i = 2 and btrim(e ->> 'trampa') <> '')
+        into v_ops, v_ok, v_tr from b;
     end if;
 
     insert into preguntas (quiz_id, orden, tipo, tema_id, concepto, enunciado, opciones, correcta,
-                           solucion, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina)
+                           solucion, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina,
+                           trampa, trampa_opcion)
     values (v_id, n, coalesce(e ->> 'tipo', 'opcion'), coalesce(v_tema, nullif(p ->> 'tema_id', '')::uuid),
             left(btrim(e ->> 'concepto'), 160), btrim(e ->> 'enunciado'), v_ops, v_ok,
             btrim(e ->> 'solucion'), nullif(e ->> 'fuente', ''),
             nullif(e ->> 'fuente_clase', '')::uuid, (e ->> 'fuente_seg')::int,
-            nullif(e ->> 'fuente_material', '')::uuid, (e ->> 'fuente_pagina')::int);
+            nullif(e ->> 'fuente_material', '')::uuid, (e ->> 'fuente_pagina')::int,
+            case when v_tr is not null then btrim(e ->> 'trampa') end, v_tr);
   end loop;
   if n = 0 then
     raise exception 'El quiz no trae preguntas.' using errcode = 'P0001';
@@ -150,7 +162,8 @@ as $$
                'concepto', x.concepto, 'correcta', x.correcta, 'acierto', x.acierto,
                'solucion', x.solucion, 'fuente', x.fuente, 'fuente_clase', x.fuente_clase,
                'fuente_seg', x.fuente_seg, 'fuente_material', x.fuente_material,
-               'fuente_pagina', x.fuente_pagina, 'tarjeta', x.tarjeta_id is not null)
+               'fuente_pagina', x.fuente_pagina, 'trampa', x.trampa, 'trampa_opcion', x.trampa_opcion,
+               'tarjeta', x.tarjeta_id is not null)
              else '{}' end order by x.orden)
       from (select pr.*, (q.tipo <> 'simulacro' or q.terminado_en is not null) as ver
             from preguntas pr where pr.quiz_id = q.id) x
@@ -179,7 +192,8 @@ begin
     if v_tarjeta is null then
       insert into tarjetas (tema_id, materia_id, frente, reverso, sesion_clase_id, origen)
       values (v_p.tema_id, v_q.materia_id, v_p.enunciado,
-              concat_ws(E'\n', v_p.opciones[v_p.correcta], v_p.solucion), v_q.sesion_clase_id, 'error')
+              concat_ws(E'\n', v_p.opciones[v_p.correcta], v_p.solucion,
+                case when v_p.respuesta = v_p.trampa_opcion then 'Trampa: ' || v_p.trampa end), v_q.sesion_clase_id, 'error')
       returning id into v_tarjeta;
     end if;
     update preguntas set tarjeta_id = v_tarjeta where id = p_id;
@@ -326,6 +340,8 @@ as $$
     'calibracion', (select coalesce(jsonb_agg(c order by c.confianza), '[]') from (
         select confianza, count(*) as total, count(*) filter (where acierto) as aciertos
         from pr where confianza is not null group by confianza) c),
+    'trampas', (select jsonb_build_object('total', count(*), 'caidas', count(*) filter (where respuesta = trampa_opcion))
+                from pr where trampa_opcion is not null),
     'flojos', (select coalesce(jsonb_agg(f), '[]') from (
         select codigo, concepto, tema, tema_id, veces, aciertos, ultima_vez from v_conceptos
         where flojo and (p_materia_id is null or materia_id = p_materia_id)

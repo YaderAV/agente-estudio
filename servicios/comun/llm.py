@@ -396,8 +396,10 @@ class ClienteLLM:
              temperatura: float = 0.2, proposito: str = "chat", max_tokens: int | None = None,
              tokens_aprox: int = 0, paciencia: float = 20, clase: str | None = None,
              carrera: float | None = None,
-             confiable: Callable[[dict], bool] | None = None) -> dict:
+             confiable: Callable[[dict], bool] | None = None, piensa: str | None = None) -> dict:
         """
+        piensa: "low", "medium" o "high" para que el modelo de la nube
+          razone antes de responder. Mejor y mas lento; el local lo ignora.
         tokens_aprox: tamano estimado del pedido; se saltan los
           proveedores cuya ventana de contexto no alcanza.
         paciencia: segundos que vale la pena esperar a que un proveedor
@@ -416,7 +418,7 @@ class ClienteLLM:
             raise LLMNoDisponible(
                 f"El pedido (~{tokens_aprox} tokens) no cabe en la ventana de ningun modelo.")
 
-        pedido = (list(mensajes), tools, json_mode, temperatura, proposito, max_tokens, paciencia)
+        pedido = (list(mensajes), tools, json_mode, temperatura, proposito, max_tokens, piensa, paciencia)
         ventaja = self.carrera if carrera is None else carrera
         if ventaja and ventaja > 0 and len(candidatos) > 1:
             return self._carrera(candidatos, ventaja, confiable, pedido)
@@ -463,7 +465,7 @@ class ClienteLLM:
             hilos.shutdown(wait=False)      # el que pierde termina solo, en segundo plano
 
     def _en_orden(self, candidatos: list[Proveedor], mensajes: list[dict], tools, json_mode,
-                  temperatura, proposito, max_tokens, paciencia) -> dict:
+                  temperatura, proposito, max_tokens, piensa, paciencia) -> dict:
         """Prueba los candidatos en orden hasta que uno responda."""
         limite = time.time() + paciencia
         descartados: dict[str, str] = {}
@@ -483,7 +485,7 @@ class ClienteLLM:
                         continue
                     p.ventana.append(time.time())
                 resp, error, fatal = self._intentar(p, mensajes, tools, json_mode,
-                                                    temperatura, proposito, max_tokens)
+                                                    temperatura, proposito, max_tokens, piensa)
                 if resp is not None:
                     return resp
                 if fatal:
@@ -529,7 +531,7 @@ class ClienteLLM:
         return out
 
     def _intentar(self, p: Proveedor, mensajes, tools, json_mode, temperatura,
-                  proposito, max_tokens) -> tuple[dict | None, str, bool]:
+                  proposito, max_tokens, piensa=None) -> tuple[dict | None, str, bool]:
         """Devuelve (respuesta, error, fatal). fatal = no reintentar en esta llamada."""
         cuerpo: dict[str, Any] = {"model": p.modelo, "messages": self._salientes(p, mensajes),
                                   "temperature": temperatura}
@@ -537,10 +539,11 @@ class ClienteLLM:
             cuerpo["tools"] = tools
         if json_mode:
             cuerpo["response_format"] = {"type": "json_object"}
-        if p.razonamiento:
-            cuerpo["reasoning_effort"] = p.razonamiento
-        if max_tokens:
-            cuerpo["max_tokens"] = max_tokens
+        piensa = piensa if p.es_gemini() else None
+        if piensa or p.razonamiento:
+            cuerpo["reasoning_effort"] = piensa or p.razonamiento
+        if max_tokens:                                 # lo que piensa gasta de este mismo tope
+            cuerpo["max_tokens"] = max_tokens + (8000 if piensa else 0)
         cabeceras = {"Authorization": f"Bearer {p.key}"} if p.key else {}
 
         for intento in (1, 2):

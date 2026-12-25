@@ -28,6 +28,14 @@ function calibracion(p) {
     x < 0.8 ? "Hay cosas que crees saber y no: por eso conviene practicar y no solo releer." : "Buena señal: sabes lo que sabes.");
 }
 
+function trampas(p) {
+  const t = p.trampas;
+  if (!t || t.total < 4 || !t.caidas) return null;
+  return h("p", { class: "pequeno suave", style: { marginTop: "6px" } },
+    `Caíste en ${t.caidas} de ${t.total} preguntas con trampa: opciones ciertas que no respondían lo que pedían. `,
+    "Antes de mirar las opciones, di con tus palabras qué te preguntan.");
+}
+
 export function portada(p) {
   const materia = h("select", { class: "campo", style: { maxWidth: "280px" }, "aria-label": "Materia" },
     estado.cursos.map((c) => h("option", { value: c.codigo }, c.materia)));
@@ -42,6 +50,7 @@ export function portada(p) {
       ? h("p", { class: "pequeno suave", style: { marginTop: "10px" } }, `${p.respondidas} preguntas respondidas · ${pct(p.aciertos, p.respondidas)} de aciertos`)
       : h("p", { class: "pequeno suave", style: { marginTop: "10px" } }, "Preguntas nuevas sacadas de tus clases, diapositivas y parciales viejos. Lo que falles queda en tu repaso."),
     calibracion(p),
+    trampas(p),
     flojos.length ? h("div", { style: { marginTop: "12px" } }, h("div", { class: "pequeno tenue" }, "Por reforzar"),
       h("div", { class: "temas-chips" }, flojos.map((f) => h("span", { class: "chip aviso", title: `${f.codigo} · ${f.tema || ""}` }, f.concepto)))) : null,
     p.quices.length ? h("div", { class: "lista", style: { marginTop: "12px" } }, p.quices.slice(0, 6).map((q) =>
@@ -182,7 +191,12 @@ export async function quiz(lienzo, r) {
         p.tipo === "opcion" ? opciones(p) : abierta(p),
         revelada ? h("div", { class: "respuesta" },
           h("b", p.acierto ? "Correcto" : p.tipo === "abierta" ? "Solución" : p.respuesta ? "No era esa" : "Quedó en blanco"),
-          md(p.solucion), fuente(p),
+          p.trampa && p.respuesta === p.trampa_opcion
+            ? h("div", { class: "correccion mal" }, h("b", "Caíste en la trampa. "), md(p.trampa)) : null,
+          md(p.solucion),
+          p.trampa && p.respuesta !== p.trampa_opcion
+            ? h("div", { class: "pequeno suave" }, h("b", `La trampa era la ${LETRAS[p.trampa_opcion - 1]}. `), md(p.trampa)) : null,
+          fuente(p),
           p.tarjeta ? h("p", { class: "pequeno tenue" }, p.acierto ? "Acertaste adivinando: queda en tu repaso." : "Queda en tu repaso.") : null) : null),
       p.respondida ? null : confianza(p),
       h("div", { class: "fila entre", style: { marginTop: "14px" } },
