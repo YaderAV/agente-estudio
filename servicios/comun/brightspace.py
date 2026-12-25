@@ -2,11 +2,11 @@
 El calendario de Brightspace: de un feed iCal a una lista de entregas.
 
 Si la universidad lo permite, Brightspace da un enlace privado con las
-fechas de todos los cursos. No documenta como escribe el titulo ni donde
-pone el curso, asi que aqui no se supone: la materia se busca por codigo,
-NRC o nombre, y al titulo se le quita el aviso del final solo si es uno
-conocido ("- Due", "- Fecha de vencimiento"). Lo que no se reconoce se
-devuelve aparte, para verlo con "cli brightspace --ver".
+fechas de todos los cursos. Uninorte pone el curso en LOCATION como
+NOMBRE_202630_NRC y termina el titulo en "- Vencimiento", pero eso no esta
+documentado y puede cambiar: la materia se busca por codigo, NRC o nombre,
+y al titulo se le quita el aviso del final solo si es uno conocido. Lo que
+no se reconoce se devuelve aparte, para verlo con "cli brightspace --ver".
 
 Sin red ni base de datos: recibe texto y devuelve datos.
 """
@@ -31,7 +31,7 @@ AVISOS = {
             r"|fecha (de )?(inicio|apertura)",
 }
 TIPOS = (
-    ("parcial", r"parcial|examen|exam|midterm"),
+    ("parcial", r"parcial|examen|exam|midterm|[1-4]p|ef"),      # "2P | Componente Teorico", "EF": asi los nombran
     ("quiz", r"quiz|quizz?es|quices|cuestionario|test"),
     ("exposicion", r"exposicion|sustentacion|presentacion|presentation"),
     ("proyecto", r"proyecto|project"),
@@ -110,6 +110,7 @@ def _aviso(texto: str) -> str | None:
 def titulo_y_aviso(titulo: str) -> tuple[str, str | None]:
     """"Taller 2 - Due" -> ("Taller 2", "vence"). Solo quita un aviso que conoce."""
     titulo = re.sub(r"\s+", " ", titulo or "").strip()
+    titulo = re.sub(r"\s*-?\s*Requires Respondus LockDown Browser", "", titulo, flags=re.I)
     m = re.match(r"^(.+?)(?:\s+[-–—|]\s*|:\s+|\s+\()([^-–—|:()]{2,45})\)?$", titulo)
     if m and (a := _aviso(m[2])):
         return m[1].strip(), a

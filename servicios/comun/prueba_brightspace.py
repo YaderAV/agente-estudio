@@ -65,9 +65,13 @@ def revisar():
         ev("o", "Resumen - Due", "DTSTART:20270318T045900Z", "Seminario de Lectura"),                                # cual de los dos
         ev("p", "Reporte - Due", "DTSTART:20270318T045900Z", "Otro curso", "Desde el 10/03/2027"),                   # un ano no es un NRC
         ev("q", "Taller 5 - Due", "DTSTART:20270318T045900Z", "ABC1234", "https://campus.ejemplo.edu/d2l/feed?token=abc"),
+        # Tal como llega de Uninorte: nombre_periodo_NRC, y un parcial que por el enlace pareceria un quiz.
+        ev("r", "2P | Componente Teorico- Requires Respondus LockDown Browser - Vencimiento", "DTSTART:20270401T160000Z",
+           "HISTORIA DEL ARTE_202710_5503", "https://campus.ejemplo.edu/d2l/lms/quizzing/x.d2l?qi=1"),
     ), MATERIAS)
     por = {x["uid"]: x for x in si}
-    assert set(por) == set("acefhjknq"), sorted(por)
+    assert set(por) == set("acefhjknqr"), sorted(por)
+    assert (por["r"]["materia"], por["r"]["tipo"], por["r"]["titulo"]) == ("XYZ2000", "parcial", "2P | Componente Teorico"), por["r"]
     assert por["n"]["materia"] == "HIS3002" and por["q"]["url"] is None, (por["n"], por["q"])
     assert por["a"] == {"uid": "a", "materia": "ABC1234", "titulo": "Taller 2", "tipo": "taller", "fecha": dt(2027, 3, 9, 23, 59), "url": None}, por["a"]
     assert por["c"]["fecha"] == dt(2027, 3, 4, 23, 59) and por["c"]["tipo"] == "quiz", por["c"]
