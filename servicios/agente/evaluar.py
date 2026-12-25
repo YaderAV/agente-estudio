@@ -86,6 +86,9 @@ def casos() -> list[tuple[str, str, object]]:
          lambda a: float(a.get("nota") or 0) == 4.2 and contiene(a.get("evaluacion"), "parcial")),
         ("cuanto necesito para pasar redes?", "mis_notas",
          lambda a: contiene(a.get("materia"), "red", "7191")),
+        ("como me fue esta semana con el estudio?", "mi_semana", lambda a: True),
+        ("anota un taller de redes para el viernes", "crear_tarea",
+         lambda a: a.get("tipo") == "taller" and not a.get("esfuerzo_est_min")),
         ("que temas debo repasar de bases de datos?", "temas_a_repasar",
          lambda a: contiene(a.get("materia"), "base", "7111", "bd")),
     ]

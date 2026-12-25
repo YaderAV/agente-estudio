@@ -13,6 +13,7 @@ import {
   terminarSesion, abrirDelCalendario,
 } from "./acciones.js";
 import { filaNotas } from "./notas.js";
+import { huboAlgo } from "./revision.js";
 
 const mayuscula = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -74,7 +75,9 @@ function calor(actividad) {
 }
 
 export async function ver(lienzo) {
-  const [t, notas] = await Promise.all([tablero(), api("/notas").catch(() => [])]);
+  const tocaRevision = [0, 1, 2].includes(new Date().getDay());       // domingo, lunes o martes
+  const [t, notas, rev] = await Promise.all([tablero(), api("/notas").catch(() => []),
+    tocaRevision ? api("/revision").catch(() => null) : null]);
   const ahora = new Date();
   const { semestre: s, repaso: r, estudio: e } = t;
   let tic = null;
@@ -101,6 +104,12 @@ export async function ver(lienzo) {
         h("div", { style: { fontWeight: 650, fontSize: "17px" } }, se.titulo),
         se.fin_previsto && h("div", { class: "pequeno tenue" }, `previsto hasta las ${hora(se.fin_previsto)}`)),
       crono, botonAccion("Terminar", () => terminarSesion(se.id), "primario", "alto")));
+  }
+
+  if (rev && !rev.hecha_en && huboAlgo(rev)) {
+    lienzo.append(h("a", { class: "tarjeta clic fila", href: "#/revision", style: { color: "inherit", textDecoration: "none", marginBottom: "14px" } },
+      h("div", { class: "crece" }, h("b", "Revisa tu semana"), h("div", { class: "pequeno suave" }, "Diez minutos: qué funcionó y un cambio para la que viene.")),
+      h("span", { class: "chip" }, "pendiente")));
   }
 
   const pc = t.proxima_clase;
@@ -163,7 +172,7 @@ export async function ver(lienzo) {
       : h("div", { class: "pequeno tenue" }, "Sin entregas pendientes"))))));
 
   // Actividad
-  lienzo.append(seccion("Actividad de estudio", null,
+  lienzo.append(seccion("Actividad de estudio", h("a", { class: "boton chico fantasma", href: "#/revision" }, "Revisar la semana"),
     h("div", { class: "tarjeta" }, calor(e.actividad),
       h("div", { class: "leyenda" }, h("span", "Últimas 12 semanas · cada cuadro es un día; más oscuro, más minutos de estudio.")))));
 

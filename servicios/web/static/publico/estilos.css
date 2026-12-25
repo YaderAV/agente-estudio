@@ -290,6 +290,10 @@ mark { background: var(--aviso-suave); color: inherit; border-radius: 3px; paddi
 .notas .n1 { border-color: var(--alerta); color: var(--alerta); } .notas .n3 { border-color: var(--ok); color: var(--ok); }
 
 /* ---------- actividad ---------- */
+.semana-barras { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.semana-barras > div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; text-align: center; }
+.semana-barras i { width: 100%; max-width: 38px; border-radius: 5px; background: var(--acento); }
+.semana-barras i.nada { background: var(--hundido); }
 .calor { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 13px); gap: 3px; justify-content: start; }
 .calor i { width: 13px; height: 13px; border-radius: 3px; background: var(--hundido); }
 .calor i.n1 { background: color-mix(in srgb, var(--acento) 30%, var(--hundido)); }

@@ -675,6 +675,21 @@ begin
   select count(*) into v_n from preguntas where quiz_id = v_q and acierto is null;
   assert v_n = 37, 'las demas siguen abiertas';
 
+  -- Trampa: sigue a su opcion al barajar, no se delata antes y cuenta si caes.
+  v_q := (guardar_quiz(jsonb_build_object('materia_id', v_mat, 'preguntas', (
+    select jsonb_agg(jsonb_build_object('concepto', 'Trampa ' || i, 'enunciado', 'Trampa zz ' || i,
+      'opciones', jsonb_build_array('buena', 'cierta pero no', 'c', 'd'), 'solucion', 's',
+      'trampa', case when i < 20 then 'pide otra cosa' end)) from generate_series(1, 20) i))) ->> 'id')::uuid;
+  assert not exists (select 1 from preguntas where quiz_id = v_q and opciones[trampa_opcion] <> 'cierta pero no')
+     and (select count(trampa_opcion) from preguntas where quiz_id = v_q) = 19, 'la trampa se perdio al barajar';
+  assert not (ver_quiz(v_q) -> 'preguntas' -> 0 ?| array['trampa', 'trampa_opcion']), 'delata la trampa';
+  select id, trampa_opcion into v_id, v_ok from preguntas where quiz_id = v_q and orden = 1;
+  v_x := responder_pregunta(v_id, v_ok, 3) -> 'quiz' -> 'preguntas' -> 0;
+  assert v_x ->> 'trampa' = 'pide otra cosa', 'al fallar la explica';
+  assert (select reverso like '%Trampa: pide otra cosa' from tarjetas t join preguntas p on p.tarjeta_id = t.id where p.id = v_id),
+    'la tarjeta recuerda la trampa';
+  assert resumen_practica(v_mat) -> 'trampas' = '{"total": 1, "caidas": 1}', resumen_practica(v_mat) ->> 'trampas';
+
   -- Abierta: la solucion solo despues de un intento, y cuenta el primero.
   v_q := (guardar_quiz(jsonb_build_object('materia_id', v_mat, 'preguntas', jsonb_build_array(
     jsonb_build_object('tipo', 'abierta', 'concepto', 'Sindrome', 'enunciado', 'Calcula zz', 'solucion', '42')))) ->> 'id')::uuid;
@@ -817,6 +832,71 @@ begin
   j := cerrar_dia(jsonb_build_object('sesiones', jsonb_build_array(jsonb_build_object('id', s1, 'estado', 'omitida'))));
   assert (j ->> 'ok')::boolean and (j ->> 'omitidas')::int = 0, 'repetir no cambia lo marcado';
   assert (select esfuerzo_real_min from tareas where id = v_t) = 40 and (select texto from cierres) = 'Aprendí joins', 'ni suma dos veces';
+end $$;
+
+\echo '35. tiempos: aprende de los minutos reales, sin que un caso raro mande'
+do $$
+declare v_m uuid := resolver_materia('TST1001'); v_t uuid; j jsonb; i int;
+begin
+  delete from preferencias;
+  delete from tareas where tipo = 'taller';
+  assert estimar_tiempo('taller', null, v_m) @> '{"minutos": 120, "tareas": 0}', 'sin historial, el valor por defecto';
+  for i in 1..2 loop
+    insert into tareas (titulo, tipo, materia_id, estado, esfuerzo_real_min, origen) values ('zz' || i, 'taller', v_m, 'hecha', 240, 'importado');
+  end loop;
+  assert (estimar_tiempo('taller', null, v_m) ->> 'minutos')::int = 120, 'con dos aun no opina';
+  insert into tareas (titulo, tipo, materia_id, estado, esfuerzo_real_min, origen) values ('zz3', 'taller', v_m, 'hecha', 240, 'importado');
+  -- mediana 2; con 3 tareas corrige 3/5: 120 * 1,6
+  assert estimar_tiempo('taller', null, v_m) @> '{"minutos": 190, "tareas": 3, "de_la_materia": true}', estimar_tiempo('taller', null, v_m)::text;
+  assert estimar_tiempo('taller') @> '{"minutos": 190, "de_la_materia": false}', 'vale para las demas materias';
+  insert into tareas (titulo, tipo, materia_id, estado, esfuerzo_real_min, origen) values ('zz4', 'taller', v_m, 'hecha', 6000, 'importado');
+  assert (estimar_tiempo('taller', null, v_m) ->> 'minutos')::int = 200, 'un caso raro no manda';
+  assert (estimar_tiempo('quiz') ->> 'tareas')::int = 0, 'cada tipo aparte';
+
+  delete from sesiones_estudio;
+  v_t := (crear_tarea('Taller aprende zz', 'TST1001', 'taller',
+            a_timestamp_local(((now() at time zone tz_local())::date + 12)::text)) ->> 'id')::uuid;
+  perform planificar((now() at time zone tz_local())::date, (now() at time zone tz_local())::date + 13);
+  select sum(extract(epoch from fin_programado - inicio_programado) / 60) into i from sesiones_estudio where tarea_id = v_t;
+  assert i between 200 and 215, 'el plan usa lo aprendido: ' || i;
+  update tareas set esfuerzo_est_min = 60 where id = v_t;
+  perform planificar((now() at time zone tz_local())::date, (now() at time zone tz_local())::date + 13);
+  select sum(extract(epoch from fin_programado - inicio_programado) / 60) into i from sesiones_estudio where tarea_id = v_t;
+  assert i = 60, 'lo que diga el estudiante manda: ' || i;
+end $$;
+
+\echo '36. revision semanal: cuenta la semana y recuerda el cambio'
+do $$
+declare d date := semana_de_revision() - 7; v_t uuid; v_c timestamptz; j jsonb; i int;
+begin
+  assert extract(isodow from semana_de_revision()) = 1 and dia_de_cierre() - semana_de_revision() between 2 and 8, 'la semana que toca';
+  delete from sesiones_estudio; delete from cierres; delete from revisiones; delete from repasos;
+  v_t := (crear_tarea('Taller semana zz', 'TST1001', 'taller', null, 100) ->> 'id')::uuid;
+  for i in 0..3 loop
+    v_c := (d + i + time '15:00') at time zone tz_local();
+    insert into sesiones_estudio (tarea_id, inicio_programado, fin_programado, estado)
+    values (v_t, v_c, v_c + interval '1 hour', case i when 0 then 'completada' when 1 then 'omitida' when 2 then 'agendada' else 'propuesta' end);
+  end loop;
+  -- el domingo a las 23 es de esta semana; el lunes siguiente, no
+  insert into sesiones_estudio (tarea_id, inicio_programado, fin_programado, estado) values
+    (v_t, (d + 6 + time '22:00') at time zone tz_local(), (d + 6 + time '22:30') at time zone tz_local(), 'omitida'),
+    (v_t, (d - 1 + time '22:00') at time zone tz_local(), (d - 1 + time '22:20') at time zone tz_local(), 'completada');
+  insert into cierres (fecha, texto) values (d + 6, 'dentro'), (d + 7, 'fuera');
+  update tareas set estado = 'hecha', esfuerzo_real_min = 150 where id = v_t;
+  update tareas set completada_en = (d + 1)::timestamp at time zone tz_local() where id = v_t;
+
+  j := revision_semanal(d + 3);
+  assert j ->> 'desde' = d::text and j ->> 'hasta' = (d + 6)::text and not (j ->> 'en_curso')::boolean, 'cualquier dia lleva a su semana';
+  assert j -> 'sesiones' = '{"total": 4, "hechas": 1, "omitidas": 2, "sin_marcar": 1}', j ->> 'sesiones';
+  assert (j ->> 'minutos')::int = 60 and (j ->> 'minutos_antes')::int = 20 and jsonb_array_length(j -> 'dias') = 7, 'minutos';
+  assert jsonb_array_length(j -> 'aprendido') = 1 and j -> 'aprendido' -> 0 ->> 'texto' = 'dentro', 'solo los cierres de la semana';
+  assert j -> 'hechas' @> '[{"titulo": "Taller semana zz", "estimado": 100, "real": 150}]', j ->> 'hechas';
+  assert j ->> 'sugerencias' like '%Hiciste 1 de 4 sesiones%' and jsonb_array_length(j -> 'sugerencias') <= 3, j ->> 'sugerencias';
+
+  assert (guardar_revision(d, ' menos horas ') ->> 'ok')::boolean, 'se puede revisar';
+  assert revision_semanal(d) ->> 'ajuste' = 'menos horas', 'guarda el cambio';
+  assert revision_semanal(d + 7) ->> 'ajuste_anterior' = 'menos horas', 'y lo recuerda en la siguiente';
+  assert not (guardar_revision(d + 1) ->> 'ok')::boolean and not (guardar_revision(d + 70) ->> 'ok')::boolean, 'solo semanas que ya empezaron';
 end $$;
 
 \echo

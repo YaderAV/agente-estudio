@@ -793,6 +793,10 @@ cada tema, y uno de simulacro en cada parcial pendiente. O se lo pides al agente
 Al responder dices qué tan seguro estás. Lo que fallas o adivinas queda como tarjeta en tu repaso. En los
 ejercicios, el tutor señala tu primer error sin darte la solución; cuenta el resultado del primer intento.
 
+Al menos la mitad de las de opciones intentan llevar **trampa**, como en los parciales: una opción cierta, con palabras
+de clase, que no responde esa pregunta. La descarta una condición del enunciado, es de un concepto parecido o le falta un
+paso. Al responder te explica por qué no era, y en Practicar ves en cuántas caes.
+
 Las preguntas salen de tus clases y materiales, y cada una dice de dónde. Un segundo pase las resuelve sin
 ver la respuesta y bota las que no coinciden. Aun así puede colarse un error: si algo no te cuadra,
 abre la fuente.
@@ -829,3 +833,11 @@ redes", "¿cuánto necesito para pasar redes?".
 **Cierre.** En **Hoy → Cerrar el día** marcas qué sesiones hiciste (con los minutos de verdad) y cuáles no, y
 escribes de memoria qué aprendiste. Lo que faltó se vuelve a repartir en las dos semanas siguientes, y ahí mismo lo
 confirmas. Hasta las 4 a. m. se cierra el día anterior.
+
+**Revisión de la semana.** De domingo a martes sale en **Hoy**; el resto de días, en **Hoy → Actividad de estudio →
+Revisar la semana**. Muestra cuánto estudiaste, qué cumpliste, qué te falla y como mucho tres sugerencias. Escribes un
+solo cambio para la semana que viene y la siguiente revisión te lo recuerda. Por el chat: "¿cómo me fue esta semana?".
+
+**Tiempos.** Si no escribes cuánto te toma una entrega, el plan usa lo que tardaste en las de ese tipo: por eso importan
+los minutos reales del cierre. Necesita al menos tres terminadas; antes usa valores generales (un taller, 2 horas). Si
+escribes un tiempo, manda el tuyo.

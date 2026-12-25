@@ -24,7 +24,18 @@ const hecho = (r, omision) => {
 // ---------- entregas y tareas ----------
 
 export function nuevaTarea({ materia = "", fecha = "" } = {}) {
+  const ayuda = h("div", { class: "pequeno tenue" });
+  let pedido = 0;
   return formulario({
+    // Sin un tiempo tuyo, el plan usa lo que sueles tardar: aqui se ve cuanto es.
+    alCambiar: async (v, e) => {
+      const este = ++pedido;
+      const q = new URLSearchParams({ tipo: v.tipo, ...(v.materia && { materia: v.materia }), ...(v.peso_nota != null && { peso: v.peso_nota }) });
+      const r = await api(`/estimacion?${q}`).catch(() => null);
+      if (!r || este !== pedido) return;
+      e.esfuerzo_est_min.placeholder = `${r.minutos}`;
+      ayuda.textContent = `Vacío: el plan reserva ${minTexto(r.minutos)}${r.tareas ? `, según tus últimas ${r.tareas} de este tipo` : ""}.`;
+    },
     titulo: "Nueva entrega",
     campos: [
       { n: "titulo", rotulo: "Qué hay que entregar", requerido: true },
@@ -33,7 +44,7 @@ export function nuevaTarea({ materia = "", fecha = "" } = {}) {
       [{ n: "fecha", rotulo: "Fecha límite", tipo: "fecha", valor: fecha },
         { n: "hora", rotulo: "Hora", tipo: "hora", valor: "23:59" }],
       [{ n: "esfuerzo_est_min", rotulo: "Tiempo que calculas (min)", tipo: "numero", min: 5, paso: 5,
-        ayuda: "Con esto el planificador reserva las sesiones." },
+        ayuda },
       { n: "peso_nota", rotulo: "Peso en la nota (%)", tipo: "numero", min: 0, max: 100, paso: "any" }],
       { n: "nota", rotulo: "Nota, si ya la tienes (0 a 5)", tipo: "numero", min: 0, max: 5, paso: "any" },
     ],

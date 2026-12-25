@@ -551,7 +551,7 @@ Responde SOLO con un objeto JSON con esta forma exacta:
       "titulo": "nombre corto del compromiso",
       "tipo": "parcial | quiz | taller | proyecto | lectura | entrega | exposicion",
       "fecha_limite": "YYYY-MM-DD o null",
-      "esfuerzo_est_min": 120,
+      "esfuerzo_est_min": "minutos, SOLO si el profesor dice cuanto toma; si no, null",
       "peso_nota": null,
       "cita": "frase LITERAL de la transcripcion donde el profesor lo dice",
       "confianza": 0.8

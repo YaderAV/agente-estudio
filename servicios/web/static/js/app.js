@@ -19,6 +19,7 @@ import * as cursos from "./cursos.js";
 import * as estudio from "./estudio.js";
 import * as practica from "./practica.js";
 import * as cierre from "./cierre.js";
+import * as revision from "./revision.js";
 import * as bandeja from "./bandeja.js";
 import * as semestre from "./semestre.js";
 import * as sistema from "./sistema.js";
@@ -34,6 +35,7 @@ const VISTAS = {
   palacio: estudio.palacio,
   quiz: practica.quiz,
   cierre: cierre.ver,
+  revision: revision.ver,
   bandeja: bandeja.ver,
   semestre: semestre.ver,
   sistema: sistema.ver,
@@ -43,7 +45,7 @@ const SECCIONES = [
   ["estudio", "Estudio", "estudio"], ["bandeja", "Bandeja", "bandeja"], ["semestre", "Semestre", "semestre"],
   ["sistema", "Sistema", "sistema"],
 ];
-const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio", quiz: "estudio", cierre: "hoy" };
+const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio", quiz: "estudio", cierre: "hoy", revision: "hoy" };
 
 let actual = { salir: null, fijo: false };
 let turno = 0;

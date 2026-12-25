@@ -359,7 +359,7 @@ export const confirmar = (titulo, sub, si = "Sí", peligro = false) =>
 // ayuda, filas, min, max, paso, acepta}; un arreglo de dos campos va en una fila.
 // tipos: texto, area, fecha, hora, numero, select, casilla, color, archivo.
 // Un campo "archivo" devuelve el File elegido (o null).
-export function formulario({ titulo, sub, campos, guardar = "Guardar", al, extra = [] }) {
+export function formulario({ titulo, sub, campos, guardar = "Guardar", al, extra = [], alCambiar }) {
   const entradas = {};
   function campo(c) {
     if (Array.isArray(c)) return h("div", { class: "dos" }, c.map(campo));
@@ -400,6 +400,10 @@ export function formulario({ titulo, sub, campos, guardar = "Guardar", al, extra
     }
     return v;
   };
+  if (alCambiar) {
+    form.addEventListener("change", () => alCambiar(valores(), entradas));
+    alCambiar(valores(), entradas);
+  }
   const p = dialogo({ titulo, sub, cuerpo: form, acciones: [...extra, { texto: "Cancelar" }, {
     texto: guardar, clase: "primario",
     al: async () => {

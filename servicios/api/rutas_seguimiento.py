@@ -1,5 +1,6 @@
-"""Notas y cierre del dia (db/init/19_notas_y_cierre.sql)."""
+"""Notas, cierre del dia (19_notas_y_cierre.sql), revision semanal (20) y tiempos (15)."""
 
+from datetime import date
 from typing import Literal, Optional
 from uuid import UUID
 
@@ -68,3 +69,26 @@ class Cierre(BaseModel):
 @router.post("/cierre", tags=["cierre"])
 def cerrar(c: Cierre):
     return una("select cerrar_dia(%s) as r", (Jsonb(c.model_dump(mode="json")),))["r"]
+
+
+@router.get("/revision", tags=["cierre"])
+def revision(semana: Optional[date] = None):
+    """La semana de esa fecha; sin fecha, la que toca revisar."""
+    return una("select revision_semanal(%s::date) as r", (semana,))["r"]
+
+
+class Revision(BaseModel):
+    semana: date
+    ajuste: Optional[str] = Field(None, max_length=300)
+
+
+@router.post("/revision", tags=["cierre"])
+def guardar_revision(r: Revision):
+    return una("select guardar_revision(%s::date, %s) as r", (r.semana, r.ajuste))["r"]
+
+
+@router.get("/estimacion", tags=["agenda"])
+def estimacion(tipo: str, peso: Optional[float] = None, materia: Optional[str] = None):
+    """Minutos que pide una tarea, segun lo que tardaste en las parecidas."""
+    m = resolver_materia(materia) if materia else None
+    return una("select estimar_tiempo(%s, %s::numeric, %s::uuid) as r", (tipo, peso, m))["r"]

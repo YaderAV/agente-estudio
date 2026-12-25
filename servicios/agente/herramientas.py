@@ -70,14 +70,14 @@ TOOLS = [
          "required": []}},
 
     {"name": "crear_tarea",
-     "description": "Registra un pendiente, parcial, taller, proyecto o entrega. Si el usuario "
-                    "no dice cuanto tarda, estima esfuerzo_est_min.",
+     "description": "Registra un pendiente, parcial, taller, proyecto o entrega.",
      "parameters": {"type": "object", "properties": {
          "titulo": _s(),
          "materia": _s("Nombre de la materia como lo dijo el usuario. Omitir si es personal."),
          "tipo": {"type": "string", "enum": TIPOS_TAREA},
          "fecha_limite": _s(f"{FECHA} o {HORA}"),
-         "esfuerzo_est_min": _i("Minutos de trabajo estimados"),
+         "esfuerzo_est_min": _i("Minutos, SOLO si el usuario dice cuanto le toma. Si no, omitir: "
+                                "se calcula con su historial."),
          "prioridad": _i("1 baja a 5 critica"),
          "peso_nota": {"type": "number", "description": "Porcentaje de la nota"},
          "descripcion": _s(),
@@ -119,6 +119,13 @@ TOOLS = [
                     "pasar y para su meta, y cual esta en riesgo.",
      "parameters": {"type": "object", "properties": {
          "materia": _s("Nombre de la materia como lo dijo el usuario. Omitir para todas.")},
+         "required": []}},
+
+    {"name": "mi_semana",
+     "description": "Balance de la semana: cuanto estudio, sesiones cumplidas, preguntas acertadas, "
+                    "que le falla y que conviene cambiar. Para 'como me fue esta semana'.",
+     "parameters": {"type": "object", "properties": {
+         "fecha": _s(f"Un dia de esa semana, {FECHA}. Omitir para la actual o la que acaba de terminar.")},
          "required": []}},
 
     {"name": "crear_evento",
@@ -433,6 +440,25 @@ def fmt_notas(r: Any) -> str:
     if sin:
         out.append("Sin notas todavia: " + ", ".join(sin) + ".")
     return "\n".join(out) or "No hay materias en el semestre activo."
+
+
+def fmt_semana(r: Any) -> str:
+    if not isinstance(r, dict) or "sesiones" not in r:
+        return _es_error(r) or f"ERROR: {r}"
+    s, p = r["sesiones"], r["practica"]
+    out = [f"Semana del {r['desde']} al {r['hasta']}" + (" (en curso)" if r["en_curso"] else "") + ":",
+           f"Estudio: {r['minutos']} min en {r['dias_estudio']} dias (la anterior, {r['minutos_antes']} min). "
+           f"Tarjetas repasadas: {r['tarjetas']}."]
+    if s["total"]:
+        out.append(f"Sesiones cumplidas: {s['hechas']} de {s['total']}.")
+    if p["total"]:
+        out.append(f"Preguntas bien: {p['aciertos']} de {p['total']}. Cayo en {p['caidas']} de {p['trampas']} trampas.")
+    if r["hechas"]:
+        out.append("Termino: " + "; ".join(t["titulo"] for t in r["hechas"]) + ".")
+    if r["ajuste_anterior"]:
+        out.append(f"Lo que queria cambiar: {r['ajuste_anterior']}.")
+    out += [f"Sugerencia: {x['texto']}" for x in r["sugerencias"]]
+    return "\n".join(out)
 
 
 def fmt_huecos(filas: list[dict]) -> str:
@@ -762,6 +788,8 @@ def _despachar(nombre: str, a: dict) -> str:
             return _accion(_post(f"/tareas/{tid}/nota", {"nota": a["nota"], "peso": a.get("peso_nota")}))
         case "mis_notas":
             return fmt_notas(_get(f"/notas/{quote(a['materia'], safe='')}") if a.get("materia") else _get("/notas"))
+        case "mi_semana":
+            return fmt_semana(_get("/revision", semana=a.get("fecha")))
         case "crear_evento":
             return _accion(_post("/eventos", {k: a.get(k) for k in (
                 "titulo", "inicio", "fin", "tipo", "ubicacion", "materia")}))

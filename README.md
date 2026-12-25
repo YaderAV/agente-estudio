@@ -569,7 +569,8 @@ agente/
 │   ├── 16_contenido_materiales.sql → lo que dicen los materiales, por página, y su búsqueda
 │   ├── 17_practica.sql      → quices, simulacros, conceptos flojos y calibración
 │   ├── 18_calendario_google.sql → la agenda que se publica en un calendario aparte de Google
-│   └── 19_notas_y_cierre.sql → cuánto necesitas en cada materia y el cierre del día
+│   ├── 19_notas_y_cierre.sql → cuánto necesitas en cada materia y el cierre del día
+│   └── 20_revision_semanal.sql → la semana en datos, sugerencias y el cambio para la siguiente
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
 │   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices)

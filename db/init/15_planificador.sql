@@ -9,6 +9,7 @@
 --   festivos_colombia()   los festivos de un anio (se calculan)
 --   dias_libres           dias que el estudiante marca sin estudio
 --   esfuerzo_por_defecto  cuanto pide una tarea sin estimar
+--   estimar_tiempo        lo mismo, corregido con lo que tardas de verdad
 --   temas_del_examen()    que entra en un parcial y en que orden
 --   planificar()          el reparto
 -- =============================================================
@@ -102,6 +103,39 @@ as $$
           * case when p_tipo in ('parcial', 'quiz') and p_peso is not null
                  then least(greatest(p_peso / 20.0, 0.75), 1.5) else 1 end)::int;
 $$;
+
+
+-- Cuanto tardas TU en ese tipo de tarea. Compara los minutos reales de
+-- tus ultimas tareas terminadas con el valor por defecto y lo corrige.
+-- Hacen falta tres; con pocas corrige a medias, para que un caso raro no
+-- mande. Primero mira la misma materia; si no alcanza, todas.
+create or replace function estimar_tiempo(p_tipo text, p_peso numeric default null, p_materia_id uuid default null)
+returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with h as (
+    select t.esfuerzo_real_min::numeric / esfuerzo_por_defecto(t.tipo, t.peso_nota) as r,
+           t.materia_id = p_materia_id as misma,
+           row_number() over (partition by t.materia_id = p_materia_id order by t.completada_en desc) as n_misma,
+           row_number() over (order by t.completada_en desc) as n
+    from tareas t
+    where t.tipo = p_tipo and t.estado = 'hecha' and t.esfuerzo_real_min >= 5
+  ), g as (
+    select 1 as orden, count(*) as n, percentile_cont(0.5) within group (order by r) as med from h where misma and n_misma <= 12
+    union all
+    select 2, count(*), percentile_cont(0.5) within group (order by r) from h where n <= 12
+  ), e as (
+    select n, orden, least(greatest(1 + (med - 1) * n / (n + 2.0), 0.5), 2.5) as factor
+    from g where n >= 3 order by orden limit 1
+  )
+  select jsonb_build_object(
+    'minutos', (round(esfuerzo_por_defecto(p_tipo, p_peso) * coalesce((select factor from e), 1) / 5) * 5)::int,
+    'base', esfuerzo_por_defecto(p_tipo, p_peso),
+    'tareas', coalesce((select n from e), 0),
+    'de_la_materia', coalesce((select orden = 1 from e), false));
+$$;
+comment on function estimar_tiempo is 'Minutos que pide una tarea segun lo que tardaste en las parecidas; sin historial, el valor por defecto.';
 
 
 -- Los temas que entran en un parcial o quiz: los vistos desde el parcial
@@ -238,7 +272,7 @@ begin
 
   for v_tarea in
     select t.id, t.titulo, t.tipo, t.materia_id, t.tema_id, t.fecha_limite,
-           coalesce(t.esfuerzo_est_min, esfuerzo_por_defecto(t.tipo, t.peso_nota))
+           coalesce(t.esfuerzo_est_min, (estimar_tiempo(t.tipo, t.peso_nota, t.materia_id) ->> 'minutos')::int)
              - coalesce(t.esfuerzo_real_min, 0)
              - coalesce((select sum(extract(epoch from se.fin_programado
                                                       - se.inicio_programado) / 60)::int
