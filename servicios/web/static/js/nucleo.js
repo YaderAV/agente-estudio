@@ -73,6 +73,7 @@ const TRAZOS = {
   reloj: "M12 4a8 8 0 100 16 8 8 0 000-16zM12 8v4l3 2",
   enviar: "M4 12l16-8-6 16-3-7z",
   rayo: "M13 3L5 13h6l-1 8 8-10h-6z",
+  microfono: "M12 3a3 3 0 00-3 3v5a3 3 0 006 0V6a3 3 0 00-3-3zM5.5 11a6.5 6.5 0 0013 0M12 17.5V21M9 21h6",
   recargar: "M20 11a8 8 0 10-2.3 5.7M20 4v7h-7",
   ojo: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z",
   imprimir: "M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z",

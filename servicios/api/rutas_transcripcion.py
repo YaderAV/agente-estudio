@@ -8,18 +8,22 @@ avisa su avance y al final entrega el texto. Esta API lo trocea y lo
 vectoriza igual que la carga manual (carga.preparar_texto) y lo guarda
 como la transcripcion de la clase en una sola transaccion.
 
+Tambien pasa a texto lo que dictas en "Explicamelo". Eso no va a la
+base: el audio vive en memoria lo que tarda en convertirse.
+
 Dos grupos de rutas:
-  /clases/{id}/transcribir, /transcripciones/...   las usa el panel
+  /clases/{id}/transcribir, /transcripciones/..., /dictados/...   las usa el panel
   /transcriptor/...                                 solo el transcriptor;
       el servicio web NO las reenvia (API_PROHIBIDO en servicios/web),
       asi que nadie puede entregar un texto falso desde el navegador.
 """
 
+import threading
 import time
 from typing import Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from bd import filas, fn_escalar, pool, una
@@ -29,8 +33,15 @@ router = APIRouter()
 
 # Lo ultimo que se supo del transcriptor. Vive en memoria: la API corre
 # en un solo proceso y basta con saber si pregunto hace poco.
-_transcriptor = {"visto": 0.0, "modelo": None, "dispositivo": None}
+_transcriptor = {"visto": 0.0, "modelo": None, "dispositivo": None, "dicta": False}
 VIVO_SEG = 45
+
+# Los dictados que esperan texto: id -> {audio, pistas, estado, texto, error, en}.
+_dictados: dict[str, dict] = {}
+_cambio = threading.Condition()     # llego un dictado, o ya esta su texto
+_hablando = 0.0                     # hasta cuando es probable que llegue uno
+MAX_DICTADO = 15 * 1024 * 1024
+OLVIDAR_SEG = 600
 
 
 def _estado_transcriptor() -> dict:
@@ -91,6 +102,58 @@ def cancelar(trabajo_id: UUID):
     return fn_escalar("cancelar_transcripcion", {"id": "uuid"}, id=trabajo_id)
 
 
+# ---------- dictados ----------
+
+def _olvidar() -> None:
+    """Los que nadie vino a buscar: cerraron la pagina, o el transcriptor se cayo."""
+    for n in [k for k, d in _dictados.items() if time.time() - d["en"] > OLVIDAR_SEG]:
+        del _dictados[n]
+
+
+@router.post("/dictados/preparar", tags=["transcripcion"])
+def preparar_dictado():
+    """Vas a hablar: que el modelo se cargue mientras tanto. Dice tambien si hay quien escuche."""
+    global _hablando
+    _hablando = time.time() + 360           # lo que dura el dictado mas largo, con margen
+    return {"activo": _estado_transcriptor()["activo"], "dicta": _transcriptor["dicta"]}
+
+
+@router.post("/dictados", tags=["transcripcion"])
+def dictar(audio: bytes = Body(..., media_type="audio/webm"), pregunta: Optional[UUID] = None):
+    """
+    El audio tal como lo grabo el navegador. De la pregunta salen las
+    pistas: los nombres de los temas de ese nivel, que Whisper no
+    escribiria bien ("ley join"). Nunca las ideas que se van a evaluar.
+    Terminan en punto porque Whisper imita su puntuacion.
+    """
+    if len(audio) > MAX_DICTADO:
+        raise HTTPException(413, "Ese audio es demasiado largo.")
+    if len(audio) < 500:
+        return {"ok": False, "error": "La grabación llegó vacía. Revisa el micrófono."}
+    pistas = una("""select left(string_agg(x.nombre, ', ' order by x.id <> t.id, x.nombre), 600) || '.' as t
+                    from preguntas p join temas t on t.id = p.tema_id
+                    join temas x on x.materia_id = t.materia_id and (x.id = t.id or x.nivel_id = t.nivel_id)
+                    where p.id = %s""", (pregunta,))["t"] if pregunta else None
+    n = str(uuid4())
+    with _cambio:
+        _olvidar()
+        _dictados[n] = {"audio": audio, "pistas": pistas, "estado": "en_cola", "texto": None, "error": None, "en": time.time()}
+        _cambio.notify_all()
+    return {"ok": True, "id": n}
+
+
+@router.get("/dictados/{dictado_id}", tags=["transcripcion"])
+def texto_dictado(dictado_id: UUID):
+    """Espera hasta 20 s a que este el texto. Al entregarlo se olvida."""
+    with _cambio:
+        d = _dictados.get(str(dictado_id))
+        if not d:
+            raise HTTPException(404, "Ese dictado ya no está.")
+        if _cambio.wait_for(lambda: d["estado"] in ("listo", "error"), timeout=20):
+            _dictados.pop(str(dictado_id), None)
+        return {k: d[k] for k in ("estado", "texto", "error")}
+
+
 # =============================================================
 # Lo que usa el transcriptor (no se reenvia desde el panel)
 # =============================================================
@@ -98,13 +161,58 @@ def cancelar(trabajo_id: UUID):
 class Tomar(BaseModel):
     modelo: Optional[str] = Field(None, max_length=80)
     dispositivo: Optional[str] = Field(None, max_length=20)
+    dicta: bool = False          # sabe de dictados; uno sin actualizar no los recibe
+    cargado: bool = False
 
 
 @router.post("/transcriptor/tomar", tags=["transcriptor"])
 def tomar(t: Tomar = Tomar()):
-    """El siguiente trabajo de la cola, o null si no hay ninguno."""
+    """
+    El siguiente trabajo de la cola, o null si no hay ninguno. Antes que
+    las clases van los dictados ({"dictado": ...}): alguien los espera.
+    {"pronto": true} pide cargar el modelo porque estan hablando; con el
+    ya cargado, la respuesta aguarda el dictado unos segundos.
+    """
     _visto(t.modelo, t.dispositivo)
-    return fn_escalar("tomar_transcripcion", {"modelo": "text"}, modelo=t.modelo)
+    _transcriptor["dicta"] = t.dicta
+    if t.dicta:
+        with _cambio:
+            _olvidar()
+            en_cola = lambda: next((k for k, d in _dictados.items() if d["estado"] == "en_cola"), None)
+            n = _cambio.wait_for(en_cola, timeout=5 if t.cargado and time.time() < _hablando else 0)
+            if n:
+                _dictados[n]["estado"] = "oyendo"
+                return {"dictado": {"id": n, "pistas": _dictados[n]["pistas"]}}
+    trabajo = fn_escalar("tomar_transcripcion", {"modelo": "text"}, modelo=t.modelo)
+    if trabajo is None and t.dicta and time.time() < _hablando:
+        return {"pronto": True}
+    return trabajo
+
+
+@router.get("/transcriptor/dictados/{dictado_id}/audio", tags=["transcriptor"])
+def audio_dictado(dictado_id: UUID):
+    d = _dictados.get(str(dictado_id))
+    if not d or d["audio"] is None:
+        raise HTTPException(404, "Ese dictado ya no está.")
+    return Response(d["audio"], media_type="application/octet-stream")
+
+
+class Dictado(BaseModel):
+    texto: Optional[str] = Field(None, max_length=60_000)
+    error: Optional[str] = Field(None, max_length=1000)
+
+
+@router.post("/transcriptor/dictados/{dictado_id}/listo", tags=["transcriptor"])
+def dictado_listo(dictado_id: UUID, r: Dictado):
+    _visto()
+    with _cambio:
+        d = _dictados.get(str(dictado_id))
+        if not d:
+            return {"ok": False}
+        error = r.error or (None if (r.texto or "").strip() else "No oí ninguna voz. Revisa el micrófono y vuelve a intentarlo.")
+        d.update(estado="error" if error else "listo", texto=None if error else r.texto.strip(), error=error, audio=None)
+        _cambio.notify_all()
+    return {"ok": True}
 
 
 class Avance(BaseModel):

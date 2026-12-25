@@ -14,6 +14,7 @@ import {
   avisar, confirmar, ir, estado, archivoDe, guardado, vaciar,
 } from "./nucleo.js";
 import { generarQuiz, vueltaDe } from "./acciones.js";
+import { dictado } from "./dictado.js";
 
 const CONFIANZA = [[1, "Adiviné", "no estoy seguro"], [2, "Dudo", "creo que sí"], [3, "Seguro", "lo sé"]];
 const LETRAS = ["A", "B", "C", "D"];
@@ -142,12 +143,16 @@ export async function quiz(lienzo, r) {
   }
 
   function abierta(p) {
+    let dictando = false;              // mientras hablas no se puede enviar: se perderia lo que vas diciendo
+    const botones = () => {
+      if (area.isConnected) for (const b of caja.querySelectorAll(".notas button")) b.disabled = dictando || !area.value.trim();
+    };
     const area = h("textarea", { class: "campo", rows: explicacion ? 10 : 7, disabled: ocupado,
-      placeholder: explicacion ? "Escríbelo como se lo contarías: no hace falta que quede bonito." : "Escribe tu solución, con los pasos.",
+      placeholder: explicacion ? "Escríbelo o díctalo como se lo contarías: no hace falta que quede bonito." : "Escribe tu solución, con los pasos.",
       oninput: (e) => {
         const antes = !!(borradores[p.id] || "").trim(), ahora = !!e.target.value.trim();
         borradores[p.id] = e.target.value;
-        for (const b of caja.querySelectorAll(".notas button")) b.disabled = !ahora;
+        botones();
         if (antes !== ahora) caja.querySelector(".pide-confianza")?.classList.toggle("tenue", !ahora);
       } });
     area.value = borradores[p.id] ?? p.intentos.at(-1)?.texto ?? "";
@@ -158,7 +163,8 @@ export async function quiz(lienzo, r) {
         p.respondida ? h("div", { style: { whiteSpace: "pre-wrap" } }, t.texto) : null,
         t.comentario ? h("div", { class: "correccion " + (t.ok ? "bien" : explicacion ? "duda" : "mal") }, md(t.comentario),
           t.hueco ? fuente(t.hueco, "Se explicó en: ") : null) : null)),
-      p.respondida ? null : area];
+      p.respondida ? null : area,
+      explicacion && !p.respondida && !ocupado ? dictado(area, p.id, (si) => { dictando = si; botones(); }) : null];
   }
 
   function confianza(p) {
@@ -180,16 +186,17 @@ export async function quiz(lienzo, r) {
 
   function final() {
     const total = q.preguntas.length, bien = q.aciertos;
-    const mal = q.preguntas.filter((p) => p.tarjeta).length;
-    const alRepaso = mal ? `${mal === 1 ? "Una pregunta quedó" : mal + " preguntas quedaron"} en tu repaso.` : null;
+    const mal = explicacion ? q.preguntas[0].rubrica?.filter((x) => x.tarjeta).length : q.preguntas.filter((p) => p.tarjeta).length;
+    const que = explicacion ? ["Una idea que te costó quedó", "ideas que te costaron quedaron"] : ["Una pregunta quedó", "preguntas quedaron"];
+    const alRepaso = mal ? `${mal === 1 ? que[0] : `${mal} ${que[1]}`} en tu repaso.` : null;
     const temas = [...new Set(q.preguntas.filter((p) => !p.acierto).map((p) => p.tema))].filter(Boolean).join(", ");
     const [titulo, texto] = {
       ubicacion: () => [`Ya sabes ${bien} de ${total}`, bien ? "Quedaron ganadas en el mapa, y lo que esos temas necesitan aparece como “quizá ya lo sabes”. Con otra ronda se afina."
         : "Entonces el camino empieza por el principio. Lo que no sabías no cuenta en contra."],
       reto: () => (bien >= 0.8 * total ? ["¡Nivel superado!", `Acertaste ${bien} de ${total} casos nuevos.`]
         : [`${bien} de ${total}`, `Para superar el nivel hacen falta ${Math.ceil(0.8 * total)}. Flojeó: ${temas}.`]),
-      explicacion: () => (bien ? ["Lo explicaste completo", q.preguntas[0].intentos.at(-1)?.comentario]
-        : ["Todavía hay un hueco", "Las ideas quedaron en tu repaso. Mira dónde se explicaron y vuelve a contarlo otro día."]),
+      explicacion: () => (bien ? ["Lo explicaste completo", [q.preguntas[0].intentos.at(-1)?.comentario, alRepaso].filter(Boolean).join(" ")]
+        : ["Todavía hay un hueco", [alRepaso, "Mira dónde se explicó y vuelve a contarlo otro día."].filter(Boolean).join(" ")]),
       otra_vez: () => [`${bien} de ${total}`, bien === total ? "Las recordaste con días de por medio: así se fijan." : alRepaso],
     }[q.tipo]?.() || [`${bien} de ${total}`, alRepaso || "Nada para repasar de este quiz."];
     return h("div", { class: "naipe", color: q.color, style: { textAlign: "center", justifyItems: "center" } },
@@ -227,11 +234,11 @@ export async function quiz(lienzo, r) {
             ? h("div", { class: "correccion mal" }, h("b", "Caíste en la trampa. "), md(p.trampa)) : null,
           p.rubrica ? h("div", { class: "lista" }, p.rubrica.map((x, k) => h("div", { class: "item" },
             h("span", { class: "chip" + (p.intentos.at(-1)?.ideas?.includes(k + 1) ? " ok" : "") }, p.intentos.at(-1)?.ideas?.includes(k + 1) ? "✓" : "○"),
-            h("div", { class: "crece" }, x.idea, fuente(x))))) : md(p.solucion),
+            h("div", { class: "crece" }, x.idea, fuente(x), x.tarjeta ? h("span", { class: "chip" }, "en tu repaso") : null)))) : md(p.solucion),
           p.trampa && p.respuesta !== p.trampa_opcion
             ? h("div", { class: "pequeno suave" }, h("b", `La trampa era la ${LETRAS[p.trampa_opcion - 1]}. `), md(p.trampa)) : null,
           fuente(p),
-          p.tarjeta ? h("p", { class: "pequeno tenue" }, p.acierto ? "Acertaste adivinando: queda en tu repaso." : "Queda en tu repaso.") : null) : null),
+          p.tarjeta && !explicacion ? h("p", { class: "pequeno tenue" }, p.acierto ? "Acertaste adivinando: queda en tu repaso." : "Queda en tu repaso.") : null) : null),
       p.respondida ? null : confianza(p),
       h("div", { class: "fila entre", style: { marginTop: "14px" } },
         !p.respondida && p.tipo === "abierta" && p.intentos.length

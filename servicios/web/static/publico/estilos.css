@@ -574,6 +574,18 @@ main#vista.esperando { opacity: .45; pointer-events: none; }
 .notas.una { grid-template-columns: 1fr; }
 .respuesta .lista { font-size: 15px; }
 .correccion.duda { border-color: var(--aviso); background: color-mix(in srgb, var(--aviso) 8%, var(--panel)); }
+/* Dictar (dictado.js) */
+.dictado { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 40px; margin-top: 8px; }
+.dictado .crece { flex: 1 1 160px; } .dictado b { font-variant-numeric: tabular-nums; }
+.dictado .falla { flex: 1 1 100%; order: -1; color: var(--alerta); overflow-wrap: anywhere; }
+.grabando, .girando { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.grabando { background: var(--alerta); animation: late 1.4s ease-in-out infinite; }
+.girando { border: 2px solid var(--borde); border-top-color: var(--acento); animation: gira .8s linear infinite; }
+.nivel { width: 64px; height: 6px; border-radius: 3px; background: var(--hundido); overflow: hidden; flex: none; }
+.nivel i { display: block; height: 100%; background: var(--acento); transform: scaleX(0); transform-origin: left; transition: transform .1s linear; }
+@keyframes late { 50% { opacity: .35; } }
+@keyframes gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .grabando { animation: none; } .girando { animation-duration: 3s; } }
 
 /* ---------- mapa por niveles (mapa.js) ---------- */
 :root { --oro: #a87a06; --oro-suave: #fbefc9; }

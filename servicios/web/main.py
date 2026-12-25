@@ -149,7 +149,7 @@ async def sesion_valida(request: Request) -> bool:
 def cabeceras_seguras(request: Request, extra: dict | None = None) -> dict:
     c = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
          "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow",
-         "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+         "Permissions-Policy": "camera=(), microphone=(self), geolocation=()"}   # microfono: dictar en "Explicamelo"
     if es_https(request):
         c["Strict-Transport-Security"] = "max-age=31536000"
     c.update(extra or {})

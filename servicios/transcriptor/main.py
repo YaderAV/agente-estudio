@@ -17,11 +17,16 @@ habla con la API.
   3. Le entrega el texto a la API, que lo trocea, lo vectoriza y lo
      guarda como la transcripcion de la clase.
 
+Tambien pasa a texto lo que se dicta en "Explicamelo": son segundos de
+audio que alguien espera, asi que van antes que las clases y no tocan
+el disco.
+
 El modelo ocupa ~1,6 GB de VRAM y se suelta tras WHISPER_SOLTAR_MIN
 minutos sin trabajo, para dejarle la GPU al modelo de lenguaje local.
 """
 
 import gc
+import io
 import os
 import re
 import shutil
@@ -42,6 +47,11 @@ SONDEO_SEG = 3          # cada cuanto se pregunta por trabajos nuevos
 LATIDO_SEG = 5          # cada cuanto se informa el avance de un trabajo
 VIVO = Path("/tmp/vivo")  # el healthcheck mira que se haya tocado hace poco
 NOMBRE_MODELO = f"whisper-{MODELO}"
+
+# Cortar los silencios largos (cuando el profesor escribe en el tablero)
+# baja el tiempo de proceso 30-50 %. Son los ajustes de transcribir.py.
+AJUSTES = dict(language=IDIOMA, vad_filter=True, vad_parameters=dict(min_silence_duration_ms=800), beam_size=5,
+               condition_on_previous_text=False)   # evita bucles de repeticion
 
 cliente = httpx.Client(base_url=API, timeout=httpx.Timeout(60, connect=5))
 
@@ -177,21 +187,10 @@ def descargar(t: Trabajo, carpeta: Path) -> Path:
 
 
 def transcribir(t: Trabajo, ruta: Path) -> tuple[str, int]:
-    """
-    Los mismos ajustes de transcribir.py: el VAD recorta los silencios
-    largos (cuando el profesor escribe en el tablero) y baja el tiempo
-    de proceso 30-50 %. Salida: [inicio_s -> fin_s]  texto, una por linea.
-    """
+    """Salida: [inicio_s -> fin_s]  texto, una por linea."""
     whisper = modelo.cargar()
     t.informar(fase="Escuchando la grabacion (quitando silencios)")
-    segmentos, info = whisper.transcribe(
-        str(ruta),
-        language=IDIOMA,
-        vad_filter=True,
-        vad_parameters=dict(min_silence_duration_ms=800),
-        beam_size=5,
-        condition_on_previous_text=False,   # evita bucles de repeticion
-    )
+    segmentos, info = whisper.transcribe(str(ruta), **AJUSTES)
     total = info.duration or 0
     t.duracion = int(total) or None
     minutos = max(1, round(total / 60))
@@ -242,10 +241,10 @@ def explicar(e: Exception) -> str:
     texto = str(e) or type(e).__name__
     bajo = texto.lower()
     if "out of memory" in bajo:
-        return ("La GPU se quedo sin memoria (quiza el modelo local de Ollama esta cargado). "
+        return ("La GPU se quedó sin memoria (quizá el modelo local de Ollama está cargado). "
                 "Vuelve a intentarlo en unos minutos, o usa WHISPER_DISPOSITIVO=cpu en .env.")
     if "invalid data" in bajo or "could not open" in bajo or "no audio" in bajo:
-        return f"No pude leer el audio de la grabacion: {texto}"
+        return f"No pude leer el audio de la grabación: {texto}"
     return texto
 
 
@@ -283,6 +282,30 @@ def procesar(datos: dict) -> None:
 
 
 # =============================================================
+# Un dictado
+# =============================================================
+
+def dictar(d: dict) -> None:
+    """Tu voz a texto. Las pistas son nombres de temas, para que escriba bien los terminos."""
+    inicio = time.time()
+    try:
+        r = cliente.get(f"/transcriptor/dictados/{d['id']}/audio")
+        if r.status_code != 200:
+            raise RuntimeError("El dictado se perdió antes de convertirlo. Vuelve a intentarlo.")
+        segmentos, info = modelo.cargar().transcribe(io.BytesIO(r.content), hotwords=d.get("pistas"), **AJUSTES)
+        cuerpo = {"texto": " ".join(s.text.strip() for s in segmentos)}
+        log(f"Dictado: {len(cuerpo['texto'].split())} palabras de {info.duration:.0f} s de audio en {time.time() - inicio:.1f} s")
+    except Exception as e:
+        traceback.print_exc()
+        cuerpo = {"error": explicar(e)[:1000]}
+    modelo.ultimo_uso = time.time()
+    try:
+        cliente.post(f"/transcriptor/dictados/{d['id']}/listo", json=cuerpo)
+    except httpx.HTTPError as e:
+        log(f"No pude entregar el dictado: {e}")
+
+
+# =============================================================
 # Bucle principal
 # =============================================================
 
@@ -294,10 +317,14 @@ def main() -> None:
     while True:
         try:
             r = cliente.post("/transcriptor/tomar",
-                             json={"modelo": NOMBRE_MODELO, "dispositivo": modelo.dispositivo})
+                             json={"modelo": NOMBRE_MODELO, "dispositivo": modelo.dispositivo,
+                                   "dicta": True, "cargado": modelo.whisper is not None})
             datos = r.json() if r.status_code == 200 else None
-            if r.status_code != 200 or (datos is not None and "id" not in datos):
+            if r.status_code != 200 or (datos is not None and not {"id", "dictado", "pronto"} & set(datos)):
                 raise RuntimeError(f"la API respondio {r.status_code}: {r.text[:300]}")
+            if datos and "pronto" in datos:         # estan hablando: que lo encuentre cargado
+                modelo.cargar()
+                modelo.ultimo_uso = time.time()
             ultimo_error = None
         except (httpx.HTTPError, ValueError, RuntimeError) as e:
             if str(e) != ultimo_error:   # el mismo error no se repite en el log cada 5 s
@@ -308,7 +335,10 @@ def main() -> None:
             continue
         vivo()
         if datos:
-            procesar(datos)
+            if "dictado" in datos:
+                dictar(datos["dictado"])
+            elif "id" in datos:
+                procesar(datos)
             continue
         if modelo.whisper is not None and time.time() - modelo.ultimo_uso > SOLTAR_MIN * 60:
             modelo.soltar()

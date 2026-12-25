@@ -50,7 +50,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | `adminer` | Ver la base desde el navegador | `adminer:4.8.1` |
 | `tunel` *(perfil `internet`)* | Abre el panel a internet sin abrir puertos | `cloudflare/cloudflared` |
 | `ollama` *(perfil `local`)* | Modelo de lenguaje en tu GPU: respaldo sin cuota y sin internet | `ollama/ollama` |
-| `transcriptor` *(perfil `transcripcion`)* | Transcribe en la GPU las grabaciones que se piden desde el panel (faster-whisper `large-v3-turbo`). Solo habla con la API | propia |
+| `transcriptor` *(perfil `transcripcion`)* | Transcribe en la GPU las grabaciones que se piden desde el panel y lo que se dicta en *Explícamelo* (faster-whisper `large-v3-turbo`). Solo habla con la API | propia |
 | `cli` | Configurar semestres, ingerir, extraer, validar puentes entre materias, cargar y ampliar el grafo (a demanda) | propia |
 | `migrar`, `respaldo`, `restaurar` | Mantenimiento de la base (a demanda) | `pgvector/pgvector:pg16` |
 
@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (45 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py` y `prueba_niveles.py` |
+| Pruebas | `scripts/pruebas.sql` (45 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py`, `prueba_niveles.py` y `prueba_dictado.py` |
 
 ## Arranque
 
@@ -258,6 +258,12 @@ compartir la cola sin transcribir dos veces lo mismo. Las rutas `/transcriptor/.
 de la API no se reenvían desde el panel: nadie puede entregar un texto falso desde
 el navegador. Whisper ocupa ~1,6 GB de VRAM mientras trabaja y la suelta tras
 `WHISPER_SOLTAR_MIN` minutos sin trabajo, para dejarle la GPU al modelo local.
+
+El mismo servicio pasa a texto lo que se dicta en *Explícamelo*. Ese audio no llega a la base
+ni al disco: la API lo tiene en memoria lo que tarda en convertirse, unos segundos, y lo olvida
+al entregar el texto. Va antes que las grabaciones en cola y solo espera a la que ya esté en
+curso. Whisper recibe como pistas los nombres de los temas de ese nivel, para que escriba
+`LEFT JOIN` y no "left viewing"; nunca las ideas con las que se va a corregir.
 
 La carga por YAML y carpeta de las dos secciones siguientes sigue disponible para
 cargar muchas clases de una vez. Las dos conviven: lo que entra por un lado se ve y
@@ -453,6 +459,10 @@ las clases y de los prerrequisitos del grafo. Un tema no se marca como sabido, s
 | Lo aplico | un problema, o una pregunta con trampa que no habías visto |
 | Dominado | las tres, y volver a acertar una semana después o más |
 
+En *Explícamelo* el modelo tiene que citar dónde dijiste cada idea y qué le faltó; si la cita no está en tu
+texto, no cuenta. Cada idea que faltó o hubo que corregir deja su propia tarjeta (`tarjetas_de_huecos`):
+la pregunta por delante y, detrás, la idea y la clase donde se explicó.
+
 La corona dura más cuanto más repartidos en el tiempo estén los aciertos. Si vence o fallas, se
 agrieta; un acierto la repara. Con todos los temas de un nivel dominados se abre su reto final,
 casos nuevos que los mezclan, y se supera con 80 %. Nada está bloqueado: el mapa dice qué
@@ -602,6 +612,9 @@ docker compose run --rm --entrypoint python cli prueba_brightspace.py
 
 # Reparto de los temas en niveles: un semestre inventado, clase por clase (ROLLBACK)
 docker compose run --rm --entrypoint python api prueba_niveles.py
+
+# Dictado: del audio del panel al texto, con un transcriptor de mentira (sin GPU ni base)
+docker compose run --rm --entrypoint python api prueba_dictado.py
 
 # Calidad de un modelo como cerebro del agente
 docker compose exec agente python evaluar.py --proveedor nube

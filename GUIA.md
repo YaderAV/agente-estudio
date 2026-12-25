@@ -468,6 +468,18 @@ solo entran los dispositivos de tu cuenta.
 El navegador puede decir "No es seguro" porque la dirección empieza por `http`; Tailscale cifra todo el camino. El PC y
 Docker tienen que estar encendidos. Para quitarlo: `tailscale serve reset`.
 
+**Para dictar desde el celular** (en *Explícamelo*) la dirección tiene que ser `https`: sin eso el navegador no presta el
+micrófono. Se suma a la anterior con otro comando, también una sola vez:
+
+```powershell
+tailscale serve --bg --https=443 http://127.0.0.1:8010
+```
+
+Si es la primera vez, responde con un enlace para activar los certificados de tu cuenta. Al hacerlo, el nombre de tu PC y
+el de tu red de Tailscale quedan en el registro público de certificados; al panel siguen entrando solo tus dispositivos.
+Después abre la misma dirección con `https`. Si no quieres activarlo, el micrófono del teclado del celular también sirve,
+aunque ese audio lo procesa el fabricante del teclado.
+
 En la barra de abajo, **Más** tiene la Bandeja, el Semestre, Sistema y la búsqueda.
 
 ### Abrir el panel desde internet (solo para quien tú digas)
@@ -525,7 +537,8 @@ primera vez lo descarga (~1,6 GB, o lo toma de `HF_CACHE_DIR`). Mientras trabaja
 la página muestra el avance; puedes cerrarla o seguir usando el panel, el trabajo
 sigue en el PC. Al terminar, el texto reemplaza la transcripción que tuviera la
 clase y ya se puede buscar. En *Sistema → Transcripciones con Whisper* están los
-últimos trabajos.
+últimos trabajos. El transcriptor también convierte en texto lo que dictas en
+*Explícamelo*.
 
 El modelo ocupa la GPU solo mientras trabaja y la suelta tras 10 minutos sin
 grabaciones (`WHISPER_SOLTAR_MIN`), así que convive con el modelo local de 4B en
@@ -875,13 +888,16 @@ En **Mapa** cada materia es un mundo. Sus niveles son las unidades del programa 
 Un tema se gana con tres pruebas, que son los tres arcos de su círculo:
 
 - **Lo recuerdo**: aciertas una pregunta sin adivinar.
-- **Lo explico**: *Explícamelo*. Se lo cuentas a alguien que faltó a clase; si te falta una idea, te pregunta por ella y
-  te dice en qué minuto se explicó. Puedes completar tu texto las veces que quieras.
+- **Lo explico**: *Explícamelo*. Se lo cuentas a alguien que faltó a clase, escrito o con el botón **Dictar**. Si te falta
+  una idea, te pregunta por ella y te dice en qué minuto se explicó. Puedes completar tu texto las veces que quieras. Cada
+  idea que te costó queda como una tarjeta en tu repaso.
 - **Lo aplico**: resuelves un problema o no caes en una pregunta con trampa.
 
 Si una semana después vuelves a acertar, ganas la **corona**. Se agrieta cuando fallas o pasa mucho tiempo, y se repara
 con un acierto. Con todas las coronas de un nivel se abre su **reto final**, que se supera con 80 %.
 
+- **Dictar** necesita el transcriptor encendido (sección 10, *Transcribir tus grabaciones*). Tu voz se convierte en texto en
+  tu PC en unos segundos y no se guarda. Revisa el texto antes de enviarlo: a veces cambia un término técnico.
 - **Ubicarme**: ocho preguntas para no empezar de cero en lo que ya sabes. Lo que no sepas, déjalo en blanco: no cuenta
   como error. Se puede repetir, y cada ronda pregunta otros temas.
 - **Creías saberlo**: lo que fallaste diciendo "seguro". Vuelve a los tres días y a la semana.
