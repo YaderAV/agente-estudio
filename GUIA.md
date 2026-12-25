@@ -278,6 +278,7 @@ la red).
 ### El panel
 
 - **Hoy**: agenda del día, entregas cercanas, sesiones de estudio y racha.
+- **Mapa**: cada materia como un camino de niveles, qué tienes ganado y qué sigue.
 - **Calendario**: semana, 3 días o mes. Clic en un hueco = evento nuevo; *Planear*
   arma un plan de estudio en tus huecos libres.
 - **Cursos**: por materia, las clases (con transcripción y resumen), los
@@ -853,6 +854,36 @@ esperar, el mismo comando sin `--ver`.
 - Lo que ya habías anotado, o se oyó en clase, no se repite: se enlaza con la fecha oficial.
 - Lo que no reconoció sale al final de la Bandeja, para que lo anotes si te toca.
 - Si el enlace deja de servir, la Bandeja lo avisa. Cópialo otra vez.
+
+## El mapa por niveles
+
+En **Mapa** cada materia es un mundo. Sus niveles son las unidades del programa y cada tema es un paso. La tarjeta
+**Sigue por aquí** dice qué hacer ahora; también puedes tocar cualquier tema, porque nada está bloqueado.
+
+Un tema se gana con tres pruebas, que son los tres arcos de su círculo:
+
+- **Lo recuerdo**: aciertas una pregunta sin adivinar.
+- **Lo explico**: *Explícamelo*. Se lo cuentas a alguien que faltó a clase; si te falta una idea, te pregunta por ella y
+  te dice en qué minuto se explicó. Puedes completar tu texto las veces que quieras.
+- **Lo aplico**: resuelves un problema o no caes en una pregunta con trampa.
+
+Si una semana después vuelves a acertar, ganas la **corona**. Se agrieta cuando fallas o pasa mucho tiempo, y se repara
+con un acierto. Con todas las coronas de un nivel se abre su **reto final**, que se supera con 80 %.
+
+- **Ubicarme**: ocho preguntas para no empezar de cero en lo que ya sabes. Lo que no sepas, déjalo en blanco: no cuenta
+  como error. Se puede repetir, y cada ronda pregunta otros temas.
+- **Creías saberlo**: lo que fallaste diciendo "seguro". Vuelve a los tres días y a la semana.
+- **Temas que se parecen**: si dos son el mismo con distinto nombre, únelos. No se puede deshacer.
+
+### Materias nuevas y temas que van llegando
+
+Pon el programa en la carpeta de la materia (o escríbelo en **Cursos → Temas**) y el mapa aparece completo desde el
+primer día, con lo que falta por ver a lápiz. Cada clase que cargues pone sus temas en el nivel que les toca, marcados
+como **nuevo** durante una semana. Si hay un parcial en menos de tres semanas, lo que entra en él va primero.
+
+Sin programa, el mapa empieza con un nivel y crece con las clases. Cuando un nivel pasa de 14 temas se parte en dos o
+más. Un tema puede cambiar de nivel, pero no pierde lo que ya ganaste; si no te gusta dónde quedó, muévelo desde su
+ficha y ahí se queda. Los mapas de semestres anteriores siguen abajo, en la misma pantalla.
 
 ## Practicar con quices y simulacros
 
