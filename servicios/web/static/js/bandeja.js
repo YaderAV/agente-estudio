@@ -31,7 +31,7 @@ function conHora(p) {
 
 function fila(p) {
   const color = estado.porCodigo[p.materia]?.color, oficial = deBrightspace(p);
-  return h("div", { class: "item", style: { alignItems: "flex-start" } },
+  return h("div", { class: "item propuesta" },
     h("span", { class: "franja", color }),
     h("div", { class: "crece" },
       h("div", { class: "titulo" }, p.titulo || "(sin título)"),

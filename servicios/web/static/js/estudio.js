@@ -206,9 +206,9 @@ export async function repaso(lienzo, r) {
       mostrada
         ? h("div", { class: "notas" },
           [[1, "Otra vez", "no la sabía"], [2, "Difícil", "con esfuerzo"], [3, "Bien", "la recordé"], [4, "Fácil", "al instante"]].map(([n, t1, t2]) =>
-            h("button", { class: `boton n${n}`, type: "button", onclick: () => calificar(n) }, h("span", t1), h("small", `${t2} · ${n}`))))
+            h("button", { class: `boton n${n}`, type: "button", onclick: () => calificar(n) }, h("span", t1), h("small", t2, h("span", { class: "con-teclado" }, ` · ${n}`)))))
         : h("button", { class: "boton primario", type: "button", style: { width: "100%", marginTop: "14px", padding: "12px" },
-          onclick: () => { mostrada = true; pintar(); } }, "Mostrar respuesta", h("small", { style: { opacity: ".7", fontWeight: 400 } }, " · espacio")));
+          onclick: () => { mostrada = true; pintar(); } }, "Mostrar respuesta", h("small", { class: "con-teclado", style: { opacity: ".7", fontWeight: 400 } }, " · espacio")));
   }
 
   const tecla = (e) => {

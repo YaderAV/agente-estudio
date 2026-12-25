@@ -448,10 +448,31 @@ La semilla `grafo/prerrequisitos.json` es la de 6to semestre (2026-30). Los tema
 la necesitan: la carga automática, o `grafo extraer`, le pide al modelo los prerrequisitos
 de cada uno y el sistema descarta los que formarían un ciclo. Puedes corregir a mano desde <http://localhost:8000/docs> (`POST`/`DELETE /grafo/relaciones`).
 
+### El panel en tu celular
+
+Con Tailscale, que es gratis para uso personal, tu celular llega al panel desde cualquier red sin abrirlo a internet:
+solo entran los dispositivos de tu cuenta.
+
+1. Instala Tailscale en el PC y en el celular (<https://tailscale.com/download>) y entra en los dos con la misma cuenta.
+2. Una sola vez, en PowerShell (si cambiaste `PANEL_PUERTO`, usa ese número):
+
+   ```powershell
+   tailscale serve --bg --http=80 http://127.0.0.1:8010
+   ```
+
+   Responde con la dirección, algo como `http://tu-pc.tail1234.ts.net`. Queda guardada aunque reinicies.
+3. Con Tailscale encendido en el celular, abre esa dirección en el navegador y entra con la clave del panel. En Chrome, el
+   menú **⋮ → Agregar a la pantalla principal** la deja como un icono.
+
+El navegador puede decir "No es seguro" porque la dirección empieza por `http`; Tailscale cifra todo el camino. El PC y
+Docker tienen que estar encendidos. Para quitarlo: `tailscale serve reset`.
+
+En la barra de abajo, **Más** tiene la Bandeja, el Semestre, Sistema y la búsqueda.
+
 ### Abrir el panel desde internet (solo para quien tú digas)
 
-Sirve para entrar desde el celular fuera de casa o para mostrárselo a alguien, sin
-abrir puertos ni crear cuentas. Solo entran las personas cuyo correo autorices.
+Sirve para mostrárselo a alguien, sin abrir puertos ni crear cuentas. Solo entran las personas cuyo correo autorices.
+Para tu propio celular es más simple la sección anterior.
 
 1. En el `.env`, escribe los correos autorizados, separados por comas:
 

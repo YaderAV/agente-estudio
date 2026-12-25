@@ -86,8 +86,6 @@ export async function ver(lienzo) {
     h("div", h("h1", mayuscula(diaLargo(t.fecha))),
       h("div", { class: "sub" }, s ? `Semana ${s.semana} de ${s.semanas} · quedan ${s.dias_restantes} días de semestre` : "Sin semestre activo")),
     h("div", { class: "acciones" },
-      h("a", { class: "boton fantasma solo-movil", href: "#/buscar" }, ico("buscar"), "Buscar"),
-      h("a", { class: "boton fantasma solo-movil", href: "#/sistema" }, ico("sistema"), "Sistema"),
       h("a", { class: "boton" + (ahora.getHours() >= 18 || ahora.getHours() < 4 ? " primario" : ""), href: "#/cierre" }, ico("ok"), "Cerrar el día"),
       botonAccion("Planear la semana", () => planear(), "", "rayo"),
       boton("Entrega", () => nuevaTarea(), "primario", "mas"))));

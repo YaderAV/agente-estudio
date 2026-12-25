@@ -109,6 +109,21 @@ def es_https(request: Request) -> bool:
             or "https" in request.headers.get("cf-visitor", ""))
 
 
+# Las direcciones que Tailscale les da a los dispositivos de una cuenta.
+TAILSCALE = [ipaddress.ip_network(r) for r in ("100.64.0.0/10", "fd7a:115c:a1e0::/48")]
+
+
+def via(request: Request) -> str:
+    """Por donde entra: https (el tunel), tailscale o local."""
+    if es_https(request):
+        return "https"
+    try:
+        ip = ipaddress.ip_address(ip_de(request))
+    except ValueError:
+        return "local"
+    return "tailscale" if any(ip in red for red in TAILSCALE) else "local"
+
+
 async def sesion_valida(request: Request) -> bool:
     token = request.cookies.get(COOKIE, "")
     if len(token) < 30:
@@ -311,7 +326,7 @@ async def seguridad(request: Request):
     h = _hash(request.cookies[COOKIE])
     sesiones = (await cliente.get(f"{API}/acceso/sesiones", params={"actual": h})).json()
     intentos = (await cliente.get(f"{API}/acceso/intentos", params={"limite": 25})).json()
-    return JSONResponse({"sesiones": sesiones, "intentos": intentos, "https": es_https(request)},
+    return JSONResponse({"sesiones": sesiones, "intentos": intentos, "via": via(request)},
                         headers=cabeceras_seguras(request, {"Cache-Control": "no-store"}))
 
 

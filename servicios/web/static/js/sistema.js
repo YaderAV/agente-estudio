@@ -102,9 +102,11 @@ function seguridad(s) {
   };
   const fallidos = s.intentos.filter((i) => !i.exito).length;
   return [
-    h("p", { class: "suave pequeno" }, s.https
-      ? "Estás entrando por una conexión cifrada (https). Solo quien tenga la clave puede abrir el panel; la clave no se guarda en la base, y de cada sesión solo se guarda una huella."
-      : "Estás entrando desde este mismo PC (http local). Desde internet el túnel cifra la conexión."),
+    h("p", { class: "suave pequeno" }, {
+      https: "Estás entrando por una conexión cifrada (https). Solo quien tenga la clave puede abrir el panel; la clave no se guarda en la base, y de cada sesión solo se guarda una huella.",
+      tailscale: "Estás entrando por Tailscale: solo tus dispositivos llegan hasta aquí y la conexión va cifrada, aunque el navegador diga que no es segura porque la dirección empieza por http.",
+      local: "Estás entrando desde este mismo PC (http local). Desde internet el túnel cifra la conexión.",
+    }[s.via]),
     h("h3", { style: { margin: "10px 0 6px" } }, `Dispositivos con sesión abierta · ${s.sesiones.length}`),
     tabla(["Dispositivo", "Dirección", "Último uso", "Vence", ""], s.sesiones.map((x) => [
       h("span", dispositivo(x.dispositivo), x.actual ? h("span", { class: "chip ok", style: { marginLeft: "6px" } }, "este") : null),

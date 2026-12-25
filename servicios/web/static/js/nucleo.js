@@ -56,6 +56,7 @@ const TRAZOS = {
   chat: "M4 5h16v11H10l-6 4z",
   buscar: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4",
   mas: "M12 5v14M5 12h14",
+  menu: "M4 7h16M4 12h16M4 17h16",
   ok: "M5 12l5 5 9-10",
   x: "M6 6l12 12M18 6L6 18",
   izq: "M15 5l-7 7 7 7",

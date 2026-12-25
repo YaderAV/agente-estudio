@@ -342,7 +342,7 @@ tuya y `docker compose up -d web`).
 | **Calendario** | semana, 3 días o mes: clases, eventos, entregas y sesiones de estudio (propuestas y confirmadas). Clic en un hueco = evento nuevo; *Planear* arma el plan |
 | **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), pendientes con sus partes (árbol de `tareas_del_curso`, `WITH RECURSIVE`), temas según el programa (qué se ha visto, qué falta y cómo va cada unidad) y puentes entre materias, materiales, evaluaciones con su peso, su nota y cuánto necesitas en lo que falta, y palacios |
 | **Estudio** | palacios mentales por clase (recorrido guiado, "ponerme a prueba", imprimir), recorridos propios y repaso espaciado FSRS |
-| **Bandeja** | lo que el agente oyó en clase (talleres, parciales) esperando tu visto bueno |
+| **Bandeja** | lo que el agente oyó en clase (talleres, parciales) y lo que llega de Brightspace, esperando tu visto bueno |
 | **Semestre** | crear y editar el semestre, sus materias y el horario; activar un semestre archivado |
 | **Sistema** | modelos, uso por clase de trabajo, preferencias, sesiones abiertas, mantenimiento y auditoría |
 
@@ -382,8 +382,11 @@ y Cloudflare lo limita a 200 peticiones simultáneas: sobra para uso personal. P
 una dirección fija:
 **Cloudflare Tunnel** con cuenta gratuita y un dominio (`CLOUDFLARE_TUNNEL_TOKEN`,
 `--profile internet-fijo`; se puede sumar Cloudflare Access para pedir además un
-código por correo) o **Tailscale** (instalarlo en el PC y en el celular: solo tus
-dispositivos ven el PC y no se expone nada a internet).
+código por correo).
+
+Para tu propio celular es más simple **Tailscale**: `tailscale serve --bg --http=80
+http://127.0.0.1:8010` deja el panel visible solo para los dispositivos de tu cuenta, con
+dirección fija y sin exponer nada a internet. Los pasos están en GUIA.md.
 
 **Todo corre en el PC.** La base, el agente y el panel viven en Docker en tu
 computador: con el PC apagado no hay panel ni agente, aunque el modelo de la nube

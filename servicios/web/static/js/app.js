@@ -39,12 +39,14 @@ const VISTAS = {
   bandeja: bandeja.ver,
   semestre: semestre.ver,
   sistema: sistema.ver,
+  mas,
 };
 const SECCIONES = [
   ["hoy", "Hoy", "hoy"], ["calendario", "Calendario", "calendario"], ["cursos", "Cursos", "cursos"],
   ["estudio", "Estudio", "estudio"], ["bandeja", "Bandeja", "bandeja"], ["semestre", "Semestre", "semestre"],
   ["sistema", "Sistema", "sistema"],
 ];
+const EN_BARRA = 4;              // en el celular, las demas secciones van en "Mas"
 const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio", quiz: "estudio", cierre: "hoy", revision: "hoy" };
 
 let actual = { salir: null, fijo: false };
@@ -135,7 +137,10 @@ async function pintar(repintado = false) {
 }
 
 function marcarMenu(seccion) {
-  for (const a of document.querySelectorAll("[data-sec]")) a.classList.toggle("activo", a.dataset.sec === seccion);
+  const enMas = !SECCIONES.slice(0, EN_BARRA).some(([id]) => id === seccion);
+  for (const a of document.querySelectorAll("[data-sec]")) {
+    a.classList.toggle("activo", a.dataset.sec === seccion || (a.dataset.sec === "mas" && enMas));
+  }
 }
 
 async function contadores() {
@@ -149,13 +154,14 @@ async function contadores() {
     };
     poner("estudio", t.repaso?.pendientes || 0);
     poner("bandeja", t.propuestas || 0);
+    poner("mas", t.propuestas || 0);
   } catch { /* los contadores no son criticos */ }
 }
 
 function buscador() {
   const campo = h("input", { class: "campo", type: "search", placeholder: "Buscar en clases…",
     "aria-label": "Buscar en clases", style: { width: "100%" } });
-  return h("form", { id: "buscador", style: { margin: "0 0 10px" }, onsubmit: (e) => {
+  return h("form", { class: "buscador", style: { margin: "0 0 10px" }, onsubmit: (e) => {
     e.preventDefault();
     if (campo.value.trim()) location.hash = "#/buscar?q=" + encodeURIComponent(campo.value.trim());
   } }, ico("buscar"), campo);
@@ -166,6 +172,21 @@ async function salirDelPanel() {
     await propio("/auth/logout", { metodo: "POST", cuerpo: {} });
   } catch { /* igual se sale */ }
   location.href = "/login";
+}
+
+// Solo en el celular: lo que no cabe en la barra de abajo.
+async function mas(lienzo) {
+  const t = await tablero().catch(() => ({}));
+  const NOTAS = { bandeja: "Entregas y fechas por aceptar", semestre: "Materias y horario", sistema: "Modelos, preferencias y accesos" };
+  const fila = (ruta, icono, texto, nota, cuenta) => h("a", { class: "item", href: `#/${ruta}` }, ico(icono),
+    h("div", { class: "crece" }, h("div", { class: "titulo" }, texto), nota && h("div", { class: "meta" }, nota)),
+    cuenta ? h("span", { class: "cuenta" }, cuenta) : null, ico("der"));
+  lienzo.append(h("h1", { style: { marginBottom: "12px" } }, "Más"), buscador(),
+    h("div", { class: "tarjeta" }, h("div", { class: "lista menu-mas" },
+      SECCIONES.slice(EN_BARRA).map(([id, texto, icono]) => fila(id, icono, texto, NOTAS[id], id === "bandeja" && t.propuestas)),
+      fila("cierre", "ok", "Cerrar el día", "Qué hiciste y qué aprendiste"),
+      fila("revision", "recargar", "Revisar la semana", "Qué funcionó y qué cambiar"))),
+    h("div", { style: { marginTop: "16px" } }, boton("Salir", salirDelPanel, "fantasma", "salir")));
 }
 
 function armarMenu() {
@@ -182,10 +203,12 @@ function armarMenu() {
       boton("Hablar con el agente", alternarChat, "primario", "chat"),
       boton("Salir", salirDelPanel, "fantasma", "salir")));
 
+  const deBarra = ([id, texto, icono]) =>
+    h("a", { href: `#/${id}`, "data-sec": id }, ico(icono), texto, h("span", { class: "cuenta oculto" }));
   vaciar(document.getElementById("barra-movil"),
-    SECCIONES.slice(0, 4).map(([id, texto, icono]) =>
-      h("a", { href: `#/${id}`, "data-sec": id }, ico(icono), texto)),
-    h("a", { href: "#", onclick: (e) => { e.preventDefault(); alternarChat(); } }, ico("chat"), "Agente"));
+    SECCIONES.slice(0, EN_BARRA).map(deBarra),
+    h("a", { href: "#", onclick: (e) => { e.preventDefault(); alternarChat(); } }, ico("chat"), "Agente"),
+    deBarra(["mas", "Más", "menu"]));
 }
 
 async function arrancar() {
@@ -225,7 +248,7 @@ async function arrancar() {
     const escribiendo = /^(input|textarea|select)$/i.test(e.target.tagName) || document.querySelector("dialog[open]");
     if (e.key === "/" && !escribiendo) {
       e.preventDefault();
-      document.querySelector("#buscador input")?.focus();
+      document.querySelector("#lateral .buscador input")?.focus();
     }
   });
   await pintar();

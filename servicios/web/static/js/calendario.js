@@ -179,5 +179,5 @@ export async function ver(lienzo, r) {
       h("span", h("i", { class: "punto", style: { opacity: ".45" } }), "Estudio agendado"),
       h("span", h("i", { class: "punto", style: { background: "none", border: "1.5px dashed var(--suave)" } }), "Estudio propuesto"),
       h("span", h("i", { class: "punto", color: "var(--azul)" }), "Evento"),
-      vista !== "mes" ? h("span", "Clic en un espacio vacío para crear un evento") : null));
+      vista !== "mes" ? h("span", "Toca un espacio vacío para crear un evento") : null));
 }

@@ -96,7 +96,7 @@ label.rotulo { display: block; font-size: 13px; color: var(--suave); margin: 10p
 }
 #lateral a.nav:hover { background: var(--hundido); color: var(--texto); text-decoration: none; }
 #lateral a.nav.activo { background: var(--acento-suave); color: var(--acento); }
-#lateral a.nav .cuenta {
+.cuenta {
   margin-left: auto; font-size: 12px; background: var(--acento); color: var(--acento-texto);
   border-radius: 10px; padding: 0 7px; font-weight: 700;
 }
@@ -119,9 +119,9 @@ main#vista { padding: 22px 28px 90px; min-width: 0; max-width: 1180px; width: 10
 .seccion > .encabezado .acciones { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 
 #barra-movil { display: none; }
-#buscador { position: relative; }
-#buscador input { padding-left: 34px; width: 240px; }
-#buscador svg { position: absolute; left: 10px; top: 10px; color: var(--tenue); }
+.buscador { position: relative; }
+.buscador input { padding-left: 34px; width: 240px; }
+.buscador svg { position: absolute; left: 10px; top: 10px; color: var(--tenue); }
 
 /* ---------- tarjetas y piezas ---------- */
 .tarjeta { background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 16px; }
@@ -159,6 +159,7 @@ main#vista { padding: 22px 28px 90px; min-width: 0; max-width: 1180px; width: 10
   display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--borde);
 }
 .lista > .item:last-child { border-bottom: 0; }
+.lista > .item.propuesta { align-items: flex-start; }
 .lista > .item .titulo { font-weight: 600; }
 .lista > .item .meta { font-size: 13px; color: var(--suave); }
 .item .franja { width: 4px; align-self: stretch; border-radius: 4px; background: var(--c); flex: none; }
@@ -350,7 +351,7 @@ dialog h2 { margin-bottom: 4px; }
          box-shadow: var(--sombra); animation: sube .18s ease-out; }
 .aviso.mal { background: var(--alerta); color: #fff; }
 @keyframes sube { from { transform: translateY(8px); opacity: 0; } }
-.dos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 
 /* ---------- pantallas chicas ---------- */
 @media (max-width: 1180px) {
@@ -364,14 +365,22 @@ dialog h2 { margin-bottom: 4px; }
   h1 { font-size: 21px; }
   .dos-col { grid-template-columns: minmax(0, 1fr); }
   #barra-movil {
-    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
+    display: grid; grid-template-columns: repeat(6, 1fr); position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
     background: var(--panel); border-top: 1px solid var(--borde); padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
   }
-  #barra-movil a { display: grid; justify-items: center; gap: 1px; font-size: 11px; color: var(--suave); padding: 4px 0; border-radius: 10px; }
+  #barra-movil a { display: grid; justify-items: center; gap: 1px; font-size: 11px; color: var(--suave); padding: 4px 0; border-radius: 10px; position: relative; }
+  #barra-movil .cuenta { position: absolute; top: 0; left: calc(50% + 5px); margin: 0; font-size: 10px; padding: 0 5px; line-height: 15px; }
+  .menu-mas > .item { color: var(--texto); padding: 13px 2px; }
+  .menu-mas > .item:hover { text-decoration: none; }
+  .menu-mas svg.ico { color: var(--suave); }
+  .item.propuesta { flex-wrap: wrap; }
+  .item.propuesta > .crece { flex-basis: calc(100% - 20px); }
+  .item.propuesta > .acciones { flex: 1 0 100%; justify-content: flex-end; }
+  .cal-dias, .cal-cuerpo, .cal-todo-dia { grid-template-columns: 46px repeat(var(--n, 7), minmax(90px, 1fr)); }
   #barra-movil a.activo { color: var(--acento); }
   #barra-movil a:hover { text-decoration: none; }
   #app.con-chat #chat { width: 100vw; height: calc(100dvh - 58px - env(safe-area-inset-bottom)); }
-  #buscador input { width: 100%; } #buscador { flex: 1 1 100%; }
+  .buscador input { width: 100%; } .buscador { flex: 1 1 100%; }
   .clase-item { grid-template-columns: 62px minmax(0, 1fr); }
   .clase-item > .acciones { grid-column: 2; }
   .item .hora { width: 82px; }
@@ -381,6 +390,16 @@ dialog h2 { margin-bottom: 4px; }
   .solo-escritorio { display: none !important; }
 }
 @media (min-width: 821px) { .solo-movil { display: none !important; } }
+/* Con el dedo: botones que se acierten y sin pistas de teclado. */
+@media (pointer: coarse) {
+  .boton { min-height: 42px; }
+  .boton.chico { min-height: 38px; min-width: 38px; }
+  button.chip { min-height: 34px; padding: 4px 12px; }
+  button.num-pregunta { width: 38px; height: 38px; }
+  .casilla-tarea { position: relative; }
+  .casilla-tarea::after { content: ""; position: absolute; inset: -11px; }
+  .con-teclado { display: none; }
+}
 @media print {
   #lateral, #chat, #barra-movil, .acciones, .pie, .pestanas, #avisos { display: none !important; }
   #app { display: block; } main#vista { padding: 0; max-width: none; }
