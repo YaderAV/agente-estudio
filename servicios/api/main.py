@@ -26,6 +26,7 @@ import carga
 import panel
 import rutas_grafo
 import rutas_practica
+import rutas_seguimiento
 import rutas_transcripcion
 from bd import filas, fn_escalar, fn_tabla, pool, procedimiento, resolver_materia, una
 
@@ -77,6 +78,8 @@ app.include_router(rutas_grafo.router)
 app.include_router(rutas_transcripcion.router)
 # Quices, simulacros y seguimiento por concepto: rutas_practica.py
 app.include_router(rutas_practica.router)
+# notas y cierre del dia
+app.include_router(rutas_seguimiento.router)
 
 
 # =============================================================

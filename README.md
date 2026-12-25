@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (32 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
+| Pruebas | `scripts/pruebas.sql` (34 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py` y `prueba_llm.py` |
 
 ## Arranque
 
@@ -336,9 +336,9 @@ tuya y `docker compose up -d web`).
 
 | Pantalla | Qué muestra |
 |---|---|
-| **Hoy** | agenda del día, entregas, "¿estudiaste?" para las sesiones que pasaron, racha y mapa de calor |
+| **Hoy** | agenda del día, entregas, "¿estudiaste?" para las sesiones que pasaron, racha, cómo vas en cada materia y mapa de calor. *Cerrar el día*: qué hiciste, qué no (se vuelve a repartir) y qué aprendiste |
 | **Calendario** | semana, 3 días o mes: clases, eventos, entregas y sesiones de estudio (propuestas y confirmadas). Clic en un hueco = evento nuevo; *Planear* arma el plan |
-| **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), pendientes con sus partes (árbol de `tareas_del_curso`, `WITH RECURSIVE`), temas y puentes entre materias, materiales, evaluaciones con su peso en la nota, y palacios |
+| **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), pendientes con sus partes (árbol de `tareas_del_curso`, `WITH RECURSIVE`), temas y puentes entre materias, materiales, evaluaciones con su peso, su nota y cuánto necesitas en lo que falta, y palacios |
 | **Estudio** | palacios mentales por clase (recorrido guiado, "ponerme a prueba", imprimir), recorridos propios y repaso espaciado FSRS |
 | **Bandeja** | lo que el agente oyó en clase (talleres, parciales) esperando tu visto bueno |
 | **Semestre** | crear y editar el semestre, sus materias y el horario; activar un semestre archivado |
@@ -568,7 +568,8 @@ agente/
 │   ├── 15_planificador.sql  → planificador: reparto hasta la víspera, festivos y temas por sesión
 │   ├── 16_contenido_materiales.sql → lo que dicen los materiales, por página, y su búsqueda
 │   ├── 17_practica.sql      → quices, simulacros, conceptos flojos y calibración
-│   └── 18_calendario_google.sql → la agenda que se publica en un calendario aparte de Google
+│   ├── 18_calendario_google.sql → la agenda que se publica en un calendario aparte de Google
+│   └── 19_notas_y_cierre.sql → cuánto necesitas en cada materia y el cierre del día
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
 │   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices)

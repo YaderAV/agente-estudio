@@ -35,13 +35,20 @@ export function nuevaTarea({ materia = "", fecha = "" } = {}) {
       [{ n: "esfuerzo_est_min", rotulo: "Tiempo que calculas (min)", tipo: "numero", min: 5, paso: 5,
         ayuda: "Con esto el planificador reserva las sesiones." },
       { n: "peso_nota", rotulo: "Peso en la nota (%)", tipo: "numero", min: 0, max: 100, paso: "any" }],
+      { n: "nota", rotulo: "Nota, si ya la tienes (0 a 5)", tipo: "numero", min: 0, max: 5, paso: "any" },
     ],
     guardar: "Crear",
-    al: async (v) => hecho(await enviar("/tareas", {
-      titulo: v.titulo, materia: v.materia, tipo: v.tipo,
-      fecha_limite: v.fecha ? `${v.fecha}T${v.hora || "23:59"}` : null,
-      esfuerzo_est_min: v.esfuerzo_est_min, peso_nota: v.peso_nota, origen: "manual",
-    }), "Entrega creada."),
+    al: async (v) => {
+      if (v.nota != null && !v.materia) throw new Error("Para ponerle nota, elige la materia.");
+      const t = await enviar("/tareas", {
+        titulo: v.titulo, materia: v.materia, tipo: v.tipo,
+        fecha_limite: v.fecha ? `${v.fecha}T${v.hora || "23:59"}` : null,
+        esfuerzo_est_min: v.esfuerzo_est_min, peso_nota: v.peso_nota,
+        // Una ya calificada es del pasado: con este origen la base no rechaza la fecha.
+        origen: v.nota != null ? "importado" : "manual",
+      });
+      hecho(v.nota == null ? t : await enviar(`/tareas/${t.id}/nota`, { nota: v.nota, peso: v.peso_nota }), "Entrega creada.");
+    },
   });
 }
 

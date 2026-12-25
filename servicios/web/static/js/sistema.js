@@ -61,6 +61,7 @@ const PREFS = [
   ["bloque_min", "Bloque mínimo (min)", "number"], ["bloque_max", "Bloque máximo (min)", "number"],
   ["descanso_min", "Descanso entre bloques (min)", "number"], ["max_min_dia", "Tope de estudio al día (min)", "number"],
   ["tarjetas_nuevas_dia", "Tarjetas nuevas por día", "number"],
+  ["nota_minima", "Nota para pasar (0 a 5)", "text"], ["nota_meta", "Tu meta de nota (0 a 5)", "text"],
 ];
 
 function preferencias(p) {
@@ -71,7 +72,7 @@ function preferencias(p) {
       return h("div", h("label", { class: "rotulo" }, rotulo), campos[k]);
     }));
   return h("div", { class: "tarjeta" },
-    h("p", { class: "suave pequeno" }, "Con esto trabaja el planificador (cuándo y cuánto te agenda) y el repaso (cuántas tarjetas nuevas por día)."),
+    h("p", { class: "suave pequeno" }, "Con esto trabaja el planificador (cuándo y cuánto te agenda) el repaso (cuántas tarjetas nuevas por día) y el cálculo de tus notas."),
     form,
     h("div", { style: { marginTop: "14px" } }, botonAccion("Guardar preferencias", async () => {
       let n = 0;

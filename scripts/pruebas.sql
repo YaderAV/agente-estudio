@@ -735,6 +735,90 @@ begin
   assert v_j = calendario_google(30), 'dos lecturas iguales deben dar lo mismo';
 end $$;
 
+\echo '33. notas: nota actual, lo que falta y casos limite'
+do $$
+declare v_m uuid; a uuid; b uuid; c uuid; h uuid; j jsonb;
+begin
+  call sp_registrar_materia('Semestre de prueba', 'TST3003', '9977', 'Notas zz', null, null, null, null, v_m);
+  assert notas_de(v_m) ->> 'estado' = 'sin_notas', 'sin notas no hay calculo';
+  a := (crear_tarea('Parcial uno zz', 'TST3003', 'parcial', null, 60) ->> 'id')::uuid;
+  b := (crear_tarea('Parcial dos zz', 'TST3003', 'parcial', null, 60) ->> 'id')::uuid;
+  c := (crear_tarea('Proyecto zz', 'TST3003', 'proyecto', null, 60) ->> 'id')::uuid;
+  h := (crear_tarea('Parte zz', 'TST3003', 'entrega', null, 60, 3, null, null, 'manual', c) ->> 'id')::uuid;
+
+  j := calificar_tarea(a, 2.5) -> 'notas';
+  assert (j ->> 'notas_sin_peso')::int = 1 and j ->> 'estado' = 'sin_notas', 'una nota sin peso no cuenta';
+  j := calificar_tarea(a, 2.5, 30) -> 'notas';
+  -- (3 - 0,75) / 0,7 = 3,2143 y (4 - 0,75) / 0,7 = 4,6429, hacia arriba
+  assert (j ->> 'actual')::numeric = 2.5 and (j ->> 'para_minima')::numeric = 3.22
+     and (j ->> 'para_meta')::numeric = 4.65 and j ->> 'estado' = 'riesgo', j::text;
+  assert (select estado from tareas where id = a) = 'hecha', 'con nota ya se presento';
+
+  perform calificar_tarea(c, 4, 40);
+  perform calificar_tarea(h, 1, 20);      -- la parte va dentro del proyecto
+  j := notas_de(v_m);
+  assert (j ->> 'evaluado')::numeric = 70 and (j ->> 'acumulado')::numeric = 2.35, 'cuenta doble el proyecto: ' || j::text;
+  assert j ->> 'estado' = 'meta_lejos' and (j ->> 'para_minima')::numeric = 2.17, j::text;
+  assert fijar_meta(v_m, 3.5) -> 'notas' ->> 'estado' = 'bajo_meta', 'con otra meta si alcanza';
+  perform fijar_meta(v_m, null);
+
+  assert calificar_tarea(b, 3, 30) -> 'notas' ->> 'estado' = 'aprobada', 'con el 100% y 3,25, aprobada';
+  assert calificar_tarea(b, 0, 30) -> 'notas' ->> 'estado' = 'perdida', '2,35 no pasa';
+  assert calificar_tarea(b, 3, 40) -> 'notas' ->> 'estado' = 'pesos', '110% es un error de porcentajes';
+  j := calificar_tarea(b, null, 30) -> 'notas';
+  assert (j ->> 'evaluado')::numeric = 70, 'borrar la nota la devuelve a lo que falta';
+  perform calificar_tarea(c, 0, 40); perform calificar_tarea(a, 0, 30);
+  assert notas_de(v_m) ->> 'estado' = 'perdida', 'con 0 en el 70% ni con 5 alcanza';
+  perform calificar_tarea(c, 5, 40); perform calificar_tarea(a, 5, 30);
+  assert notas_de(v_m) ->> 'estado' = 'asegurada', 'con 3,5 acumulado ya paso';
+  assert not (calificar_tarea(a, 5.5) ->> 'ok')::boolean and not (calificar_tarea(a, 4, 101) ->> 'ok')::boolean, 'fuera de rango';
+  assert (fijar_preferencia('nota_minima', '3,5') ->> 'ok')::boolean, 'acepta la coma';
+  assert not (fijar_preferencia('nota_meta', '7') ->> 'ok')::boolean, 'no hay un 7';
+  assert exists (select 1 from jsonb_array_elements(resumen_notas()) x where x ->> 'codigo' = 'TST3003'), 'sale en el resumen';
+end $$;
+
+\echo '34. cierre del dia: marca, repone lo que falto y no deja nada a medias'
+do $$
+declare v_t uuid; s1 uuid; s2 uuid; s3 uuid; j jsonb; v_real int;
+begin
+  delete from sesiones_estudio;
+  delete from cierres;
+  v_t := (crear_tarea('Taller cierre zz', 'TST1001', 'taller',
+            a_timestamp_local(((now() at time zone tz_local())::date + 9)::text), 180) ->> 'id')::uuid;
+  insert into sesiones_estudio (tarea_id, inicio_programado, fin_programado, estado) values
+    (v_t, now() - interval '5 hours', now() - interval '4 hours', 'agendada') returning id into s1;
+  insert into sesiones_estudio (tarea_id, inicio_programado, fin_programado, estado) values
+    (v_t, now() - interval '3 hours', now() - interval '2 hours', 'agendada') returning id into s2;
+  insert into sesiones_estudio (tarea_id, inicio_programado, fin_programado, estado) values
+    (v_t, now() + interval '1 hour', now() + interval '2 hours', 'agendada') returning id into s3;
+  j := cierre_dia();
+  assert jsonb_array_length(j -> 'sesiones') = 2 and j ->> 'cerrado_en' is null, 'solo las que ya pasaron';
+  assert (j -> 'sesiones' -> 0 ->> 'minutos')::int = 60, 'propone lo previsto';
+
+  j := cerrar_dia(jsonb_build_object('sesiones', jsonb_build_array(
+         jsonb_build_object('id', s1, 'estado', 'completada', 'minutos', 40),
+         jsonb_build_object('id', uuid_generate_v4(), 'estado', 'omitida'))));
+  assert not (j ->> 'ok')::boolean, 'una sesion que no existe';
+  assert (select estado from sesiones_estudio where id = s1) = 'agendada'
+     and not exists (select 1 from cierres), 'si algo falla no queda nada a medias';
+
+  j := cerrar_dia(jsonb_build_object('texto', ' Aprendí joins ', 'sesiones', jsonb_build_array(
+         jsonb_build_object('id', s1, 'estado', 'completada', 'minutos', 40),
+         jsonb_build_object('id', s2, 'estado', 'omitida'))));
+  assert (j ->> 'ok')::boolean and (j ->> 'hechas')::int = 1 and (j ->> 'omitidas')::int = 1, j::text;
+  select esfuerzo_real_min into v_real from tareas where id = v_t;
+  assert v_real = 40, 'suma los minutos de verdad';
+  -- 180 - 40 hechos - 60 aun agendados = 80 por proponer
+  assert (select sum(extract(epoch from fin_programado - inicio_programado) / 60) from sesiones_estudio
+          where tarea_id = v_t and estado = 'propuesta') between 80 and 90, 'repone lo que falto';
+  assert (select estado from sesiones_estudio where id = s3) = 'agendada', 'lo ya agendado no se toca';
+  assert (select texto from cierres) = 'Aprendí joins', 'guarda lo aprendido';
+
+  j := cerrar_dia(jsonb_build_object('sesiones', jsonb_build_array(jsonb_build_object('id', s1, 'estado', 'omitida'))));
+  assert (j ->> 'ok')::boolean and (j ->> 'omitidas')::int = 0, 'repetir no cambia lo marcado';
+  assert (select esfuerzo_real_min from tareas where id = v_t) = 40 and (select texto from cierres) = 'Aprendí joins', 'ni suma dos veces';
+end $$;
+
 \echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

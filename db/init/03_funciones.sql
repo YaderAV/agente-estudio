@@ -95,7 +95,9 @@ as $$
     'descanso_min',  pref('descanso_min',  '15')::int,
     'bloque_min',    pref('bloque_min',    '45')::int,
     'bloque_max',    pref('bloque_max',    '120')::int,
-    'tarjetas_nuevas_dia', pref('tarjetas_nuevas_dia', '15')::int);
+    'tarjetas_nuevas_dia', pref('tarjetas_nuevas_dia', '15')::int,
+    'nota_minima',   pref('nota_minima',   '3.0')::numeric,
+    'nota_meta',     pref('nota_meta',     '4.0')::numeric);
 $$;
 
 
@@ -134,6 +136,14 @@ begin
     end if;
     v_valor := v_n::text;
 
+  elsif v_clave in ('nota_minima', 'nota_meta') then
+    -- La nota para pasar y la que se busca (ver 19_notas_y_cierre.sql).
+    v_valor := replace(v_valor, ',', '.');
+    if v_valor !~ '^([0-4](\.\d{1,2})?|5(\.0{1,2})?)$' then
+      return jsonb_build_object('ok', false, 'error',
+        format('%s debe ser una nota de 0 a 5. Recibi "%s".', v_clave, p_valor));
+    end if;
+
   elsif v_clave in ('max_min_dia', 'descanso_min', 'bloque_min', 'bloque_max') then
     v_n := entero_seguro(v_valor);
     if v_n is null
@@ -151,7 +161,7 @@ begin
   else
     return jsonb_build_object('ok', false, 'error',
       format('No existe la preferencia "%s". Las que hay: estudio_desde, estudio_hasta, '
-          || 'max_min_dia, descanso_min, bloque_min, bloque_max, tarjetas_nuevas_dia.', p_clave));
+          || 'max_min_dia, descanso_min, bloque_min, bloque_max, tarjetas_nuevas_dia, nota_minima, nota_meta.', p_clave));
   end if;
 
   insert into preferencias (clave, valor) values (v_clave, v_valor)

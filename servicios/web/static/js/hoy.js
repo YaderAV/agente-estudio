@@ -5,13 +5,14 @@
 // =============================================================
 
 import {
-  h, ico, tablero, boton, botonAccion, chipMateria, vacio, seccion, hora, diaLargo, cuando,
+  h, ico, api, tablero, boton, botonAccion, chipMateria, vacio, seccion, hora, diaLargo, cuando,
   minTexto, reloj, diaSemana, fechaHora, avisar,
 } from "./nucleo.js";
 import {
   nuevaTarea, verTarea, casillaTarea, planear, confirmarPlan, marcarSesion, iniciarSesion,
   terminarSesion, abrirDelCalendario,
 } from "./acciones.js";
+import { filaNotas } from "./notas.js";
 
 const mayuscula = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -73,7 +74,7 @@ function calor(actividad) {
 }
 
 export async function ver(lienzo) {
-  const t = await tablero();
+  const [t, notas] = await Promise.all([tablero(), api("/notas").catch(() => [])]);
   const ahora = new Date();
   const { semestre: s, repaso: r, estudio: e } = t;
   let tic = null;
@@ -84,6 +85,7 @@ export async function ver(lienzo) {
     h("div", { class: "acciones" },
       h("a", { class: "boton fantasma solo-movil", href: "#/buscar" }, ico("buscar"), "Buscar"),
       h("a", { class: "boton fantasma solo-movil", href: "#/sistema" }, ico("sistema"), "Sistema"),
+      h("a", { class: "boton" + (ahora.getHours() >= 18 || ahora.getHours() < 4 ? " primario" : ""), href: "#/cierre" }, ico("ok"), "Cerrar el día"),
       botonAccion("Planear la semana", () => planear(), "", "rayo"),
       boton("Entrega", () => nuevaTarea(), "primario", "mas"))));
 
@@ -140,6 +142,9 @@ export async function ver(lienzo) {
       : vacio("Nada pendiente", "Cuando anotes una entrega, o aceptes una de la bandeja, aparece aquí.")));
 
   lienzo.append(h("div", { class: "dos-col" }, h("div", agenda, sinMarcar), entregas));
+
+  const conNotas = notas.filter((n) => n.estado !== "sin_notas");
+  if (conNotas.length) lienzo.append(seccion("Cómo vas", null, h("div", { class: "tarjeta" }, h("div", { class: "lista" }, conNotas.map(filaNotas)))));
 
   // Cursos
   lienzo.append(seccion("Cursos", h("a", { class: "boton chico fantasma", href: "#/cursos" }, "Ver todos"),

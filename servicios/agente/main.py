@@ -72,7 +72,7 @@ SINTESIS = {"buscar_en_clases", "clases_recientes", "mapa_de_tema", "que_repasar
 # una peticion y un segundo, y no agrega nada.
 DIRECTAS = {"crear_tarea", "completar_tarea", "editar_tarea", "crear_evento", "editar_evento",
             "agendar_sesion", "marcar_sesion", "anotar_idea", "confirmar_plan", "preferencias",
-            "crear_palacio", "crear_quiz"}
+            "crear_palacio", "crear_quiz", "poner_nota"}
 REDACCION_DIRECTA = os.environ.get("REDACCION_DIRECTA", "1").strip().lower() not in (
     "0", "no", "false", "")
 

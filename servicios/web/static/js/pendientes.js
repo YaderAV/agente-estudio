@@ -14,6 +14,7 @@
 import { h, ico, api, enviar, boton, vacio, vaciar, cuando, minTexto, avisar, cambio } from "./nucleo.js";
 import { nuevaTarea, verTarea, casillaTarea, campoParte } from "./acciones.js";
 import { filaEntrega } from "./hoy.js";
+import { tarjetaNotas, botonNota } from "./notas.js";
 
 const abierta = (t) => t.estado === "pendiente" || t.estado === "en_progreso";
 const GRUPOS = [["vencida", "Vencidas"], ["semana", "Esta semana"], ["despues", "Más adelante"], ["sin_fecha", "Sin fecha"]];
@@ -180,29 +181,20 @@ export async function pestanaPendientes(c) {
 // ---------- evaluaciones: lo que cuenta para la nota ----------
 
 export async function pestanaEvaluaciones(c) {
-  const filas = (await api(`/cursos/${c.codigo}/tareas`))
-    .filter((t) => t.nivel === 0 && (CALIFICABLES.has(t.tipo) || t.peso_nota));
+  const [todas, n] = await Promise.all([api(`/cursos/${c.codigo}/tareas`), api(`/notas/${encodeURIComponent(c.codigo)}`)]);
+  const notas = new Map(n.evaluaciones.map((e) => [e.id, e.nota]));
+  const filas = todas.filter((t) => notas.has(t.id) || (t.nivel === 0 && (CALIFICABLES.has(t.tipo) || t.peso_nota)));
   const abiertas = filas.filter(abierta), hechas = filas.filter((t) => t.estado === "hecha");
-  const peso = (xs) => xs.reduce((s, t) => s + Number(t.peso_nota || 0), 0);
-  const total = peso(filas), presentado = peso(hechas);
-  const fila = (t) => filaEntrega({ ...t, codigo: null, subtareas_abiertas: t.partes - t.partes_hechas });
-
-  const nota = total ? h("div", { class: "tarjeta", style: { marginBottom: "14px" } },
-    h("div", { class: "fila entre" }, h("b", "La nota de este curso"), h("span", { class: "pequeno suave" }, `${pct(total)}% registrado`)),
-    h("div", { class: "barra-nota", role: "img",
-      "aria-label": `Presentado ${pct(presentado)}%, por presentar ${pct(total - presentado)}%, sin registrar ${pct(Math.max(0, 100 - total))}%` },
-    h("i", { class: "presentado", style: { width: Math.min(presentado, 100) + "%" } }),
-    h("i", { class: "por-presentar", style: { width: Math.max(0, Math.min(total, 100) - presentado) + "%" } })),
-    h("div", { class: "fila envuelve pequeno suave", style: { gap: "16px" } },
-      h("span", h("i", { class: "muestra presentado" }), `Presentado · ${pct(presentado)}%`),
-      h("span", h("i", { class: "muestra por-presentar" }), `Por presentar · ${pct(total - presentado)}%`),
-      total < 100 ? h("span", h("i", { class: "muestra" }), `Sin registrar · ${pct(100 - total)}%`) : null)) : null;
-
+  const fila = (t) => {
+    const f = filaEntrega({ ...t, codigo: null, subtareas_abiertas: t.partes - t.partes_hechas });
+    f.append(botonNota({ ...t, nota: notas.get(t.id) }));
+    return f;
+  };
   return [
     h("div", { class: "fila entre envuelve", style: { marginBottom: "8px" } },
       h("span", { class: "suave" }, `${abiertas.length} por presentar · ${hechas.length} presentadas`),
       boton("Evaluación", () => nuevaTarea({ materia: c.codigo }), "primario", "mas")),
-    nota,
+    filas.length ? tarjetaNotas(n) : null,
     filas.length ? h("div", { class: "tarjeta" }, h("div", { class: "lista" }, [...abiertas, ...hechas].map(fila)))
       : vacio("Sin evaluaciones", "Parciales, quices, talleres y entregas de esta materia, con su peso en la nota. Lo demás que tengas que hacer va en Pendientes."),
   ];

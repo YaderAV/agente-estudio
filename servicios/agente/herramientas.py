@@ -24,6 +24,7 @@ import os
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -103,6 +104,22 @@ TOOLS = [
          "estado": {"type": "string", "enum": ["pendiente", "en_progreso", "cancelada"]},
          "descripcion": _s()},
          "required": ["tarea"]}},
+
+    {"name": "poner_nota",
+     "description": "Anota la nota que saco en una evaluacion ya creada: 'me saque 4.2 en el "
+                    "parcial de redes'. Responde como queda la materia.",
+     "parameters": {"type": "object", "properties": {
+         "evaluacion": _s("Titulo o id de la tarea, con la materia si la dijo"),
+         "nota": {"type": "number", "description": "De 0 a 5"},
+         "peso_nota": {"type": "number", "description": "Porcentaje, solo si lo dice"}},
+         "required": ["evaluacion", "nota"]}},
+
+    {"name": "mis_notas",
+     "description": "Como va en las materias: nota actual, cuanto necesita en lo que falta para "
+                    "pasar y para su meta, y cual esta en riesgo.",
+     "parameters": {"type": "object", "properties": {
+         "materia": _s("Nombre de la materia como lo dijo el usuario. Omitir para todas.")},
+         "required": []}},
 
     {"name": "crear_evento",
      "description": "Agrega un evento con hora (cita, reunion, viaje). Bloquea ese tiempo.",
@@ -260,7 +277,7 @@ TOOLS = [
     {"name": "preferencias",
      "description": "Ve o cambia las preferencias de estudio: estudio_desde y estudio_hasta "
                     "(HH:MM), max_min_dia, descanso_min, bloque_min, bloque_max (minutos), "
-                    "tarjetas_nuevas_dia. Sin argumentos, las muestra.",
+                    "tarjetas_nuevas_dia, nota_minima, nota_meta. Sin argumentos, las muestra.",
      "parameters": {"type": "object", "properties": {
          "clave": _s(), "valor": _s()}, "required": []}},
 
@@ -405,6 +422,17 @@ def fmt_pendientes(filas: list[dict]) -> str:
         out.append(f"{_id(f['id'])} {f['titulo']} — {f.get('codigo') or 'personal'}, "
                    f"{f['tipo']}, {cuando}, {', '.join(extras)}")
     return "\n".join(out)
+
+
+def fmt_notas(r: Any) -> str:
+    if isinstance(r, dict) and not r.get("codigo"):
+        return _es_error(r) or f"ERROR: {r}"
+    filas = [r] if isinstance(r, dict) else _listar(r)
+    out = [f"{n['materia']} ({n['codigo']}): {n['mensaje']}" for n in filas if n["estado"] != "sin_notas"]
+    sin = [n["materia"] for n in filas if n["estado"] == "sin_notas"]
+    if sin:
+        out.append("Sin notas todavia: " + ", ".join(sin) + ".")
+    return "\n".join(out) or "No hay materias en el semestre activo."
 
 
 def fmt_huecos(filas: list[dict]) -> str:
@@ -729,6 +757,11 @@ def _despachar(nombre: str, a: dict) -> str:
             return _accion(_patch(f"/tareas/{tid}", {
                 k: a.get(k) for k in ("titulo", "fecha_limite", "prioridad",
                                       "esfuerzo_est_min", "peso_nota", "estado", "descripcion")}))
+        case "poner_nota":
+            tid = _resolver("tareas", a.get("evaluacion"), incluir_cerradas=True)
+            return _accion(_post(f"/tareas/{tid}/nota", {"nota": a["nota"], "peso": a.get("peso_nota")}))
+        case "mis_notas":
+            return fmt_notas(_get(f"/notas/{quote(a['materia'], safe='')}") if a.get("materia") else _get("/notas"))
         case "crear_evento":
             return _accion(_post("/eventos", {k: a.get(k) for k in (
                 "titulo", "inicio", "fin", "tipo", "ubicacion", "materia")}))

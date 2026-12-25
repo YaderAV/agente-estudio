@@ -816,3 +816,16 @@ Pide tres permisos: los calendarios que cree él mismo (no puede tocar los demá
 para un solo archivo ya existente; el script solo busca ese) y programarse cada 15 minutos.
 
 Es de una sola vía: lo que cambies a mano en ese calendario no vuelve al agente. Para parar, ejecuta `desinstalar`.
+
+## Notas y cierre del día
+
+**Notas.** En cada curso → **Evaluaciones**, crea cada parcial, quiz o proyecto con su porcentaje y, cuando salga,
+pulsa **Nota**. El panel dice en cuánto vas y cuánto necesitas, en promedio, en lo que falta para pasar y para tu
+meta. Lo que no hayas registrado cuenta como "por calificar". La nota para pasar (3,0) y tu meta (4,0) se cambian en
+**Sistema → Preferencias**; la meta de una sola materia, con el botón **Meta** de esa pestaña. El cálculo no redondea
+la nota final: si tu universidad lo hace, es margen a tu favor. También por el chat: "me saqué 4.2 en el parcial de
+redes", "¿cuánto necesito para pasar redes?".
+
+**Cierre.** En **Hoy → Cerrar el día** marcas qué sesiones hiciste (con los minutos de verdad) y cuáles no, y
+escribes de memoria qué aprendiste. Lo que faltó se vuelve a repartir en las dos semanas siguientes, y ahí mismo lo
+confirmas. Hasta las 4 a. m. se cierra el día anterior.
