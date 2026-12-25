@@ -199,7 +199,7 @@ export async function repaso(lienzo, r) {
         t.lugar ? h("div", { class: "pequeno", style: { textTransform: "uppercase", letterSpacing: ".07em", fontWeight: 700, color: "var(--suave)" } }, "Lugar: " + t.lugar) : null,
         h("div", { class: "pregunta" }, t.frente),
         mostrada ? [
-          h("div", { class: "respuesta" }, t.reverso),
+          h("div", { class: "respuesta", style: { whiteSpace: "pre-line" } }, t.reverso),
           t.imagen ? h("div", { class: "estacion" }, h("div", { class: "imagen" }, t.imagen)) : null,
           t.explicacion && t.explicacion !== t.reverso ? h("div", { class: "suave pequeno" }, t.explicacion) : null,
         ] : null),

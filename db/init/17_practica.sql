@@ -93,7 +93,7 @@ comment on column preguntas.repite_id is 'La pregunta original que esta vuelve a
 
 -- De una explicacion: las ideas que no pueden faltar, cada una con su fuente.
 alter table preguntas add column if not exists rubrica jsonb;
-comment on column preguntas.rubrica is 'Ideas que debe traer una explicacion: [{idea, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina}].';
+comment on column preguntas.rubrica is 'Ideas que debe traer una explicacion: [{idea, pregunta, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina, tarjeta}]. tarjeta: la que dejo esa idea si fue un hueco.';
 
 alter table tarjetas drop constraint if exists tarjeta_origen_valido;
 alter table tarjetas add constraint tarjeta_origen_valido
@@ -209,6 +209,43 @@ $$;
 
 
 -- Cierra una pregunta: acierto, tarjeta si hace falta y contacto con el tema.
+-- Los huecos de una explicacion: la idea por la que te tuvieron que preguntar
+-- y la que nunca dijiste. Cada una queda como una tarjeta propia, con su
+-- pregunta: repasar "explica todo el tema" no dice que fue lo que falto.
+create or replace function tarjetas_de_huecos(p_id uuid) returns uuid
+language plpgsql
+set search_path = public
+as $$
+declare v_p preguntas; v_materia uuid; v_x record; v_t uuid; v_primera uuid;
+begin
+  select * into v_p from preguntas where id = p_id;
+  if jsonb_array_length(v_p.intentos) = 0 then
+    return null;                              -- no lo intento: aun no se sabe que falta
+  end if;
+  select materia_id into v_materia from quices where id = v_p.quiz_id;
+  for v_x in
+    select r.n, r.i ->> 'idea' as idea, r.i ->> 'fuente' as fuente, (r.i ->> 'fuente_clase')::uuid as clase,
+           coalesce(r.i ->> 'pregunta', format('¿Qué no puede faltar al explicar %s? (idea %s)',
+                    (select nombre from temas where id = v_p.tema_id), r.n)) as frente
+    from jsonb_array_elements(v_p.rubrica) with ordinality r(i, n)
+    where not coalesce(v_p.intentos -> -1 -> 'ideas' @> to_jsonb(r.n), (v_p.intentos -> -1 ->> 'ok')::boolean)
+       or exists (select 1 from jsonb_array_elements(v_p.intentos) t where t #>> '{hueco,n}' = r.n::text)
+    order by r.n
+  loop
+    select id into v_t from tarjetas where materia_id = v_materia and frente = v_x.frente limit 1;
+    if v_t is null then
+      insert into tarjetas (tema_id, materia_id, frente, reverso, sesion_clase_id, origen)
+      values (v_p.tema_id, v_materia, v_x.frente, concat_ws(E'\n\n', v_x.idea, 'Se explicó en: ' || v_x.fuente),
+              (select id from sesiones_clase where id = v_x.clase), 'error')
+      returning id into v_t;
+    end if;
+    update preguntas set rubrica = jsonb_set(rubrica, array[(v_x.n - 1)::text, 'tarjeta'], to_jsonb(v_t)) where id = p_id;
+    v_primera := coalesce(v_primera, v_t);
+  end loop;
+  return v_primera;
+end $$;
+
+
 create or replace function cerrar_pregunta(p_id uuid, p_acierto boolean, p_confianza int)
 returns void
 language plpgsql
@@ -222,7 +259,10 @@ begin
 
   -- Acertar adivinando no es saber: tambien queda para repasar. Lo que se
   -- deja en blanco al ubicarse no: eso aun no se ha estudiado.
-  if (not p_acierto or p_confianza = 1) and not (v_q.tipo = 'ubicacion' and p_confianza is null) then
+  if v_p.rubrica is not null then
+    v_tarjeta := tarjetas_de_huecos(p_id);
+    update preguntas set tarjeta_id = v_tarjeta where id = p_id;
+  elsif (not p_acierto or p_confianza = 1) and not (v_q.tipo = 'ubicacion' and p_confianza is null) then
     select t.id into v_tarjeta from tarjetas t
     where t.materia_id = v_q.materia_id and t.frente = v_p.enunciado limit 1;
     if v_tarjeta is null then
@@ -402,6 +442,7 @@ comment on table preguntas is 'Preguntas de un quiz: lo que miden, la respuesta,
 comment on function guardar_quiz is 'Guarda un quiz con sus preguntas y baraja las opciones. Todo o nada.';
 comment on function ver_quiz is 'Un quiz sin revelar la respuesta de lo que falta por contestar (ni nada de uno a ciegas sin terminar).';
 comment on function cerrar_pregunta is 'Cierra una pregunta y, si fallo o acerto adivinando, crea su tarjeta de repaso.';
+comment on function tarjetas_de_huecos is 'Las ideas que faltaron en una explicacion pasan a ser tarjetas. Devuelve la primera, o null si no falto ninguna.';
 comment on function responder_pregunta is 'Responde una pregunta de opciones. Exige decir antes que tan seguro estas.';
 comment on function registrar_intento is 'Guarda un intento revisado de una pregunta abierta. Cuenta el primero, salvo al explicar un tema.';
 comment on function revelar_pregunta is 'Muestra la solucion de una pregunta abierta, solo despues de un intento.';

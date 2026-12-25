@@ -1287,6 +1287,31 @@ begin
   execute va into j using c;
   assert j ->> 'explica' is not null, 'y cuenta';
 
+  -- Cada hueco deja su tarjeta: la idea por la que hubo que preguntar (b) y la
+  -- que nunca se dijo (d). La a y la c, que salieron solas, no.
+  v_t := (guardar_quiz(jsonb_build_object('materia_id', (select materia_id from temas where id = c), 'tipo', 'explicacion', 'tema_id', c,
+    'preguntas', '[{"tipo": "abierta", "concepto": "Explicar", "enunciado": "Explica lo otro", "solucion": "todas", "rubrica": [
+      {"idea": "Idea a", "pregunta": "Hueco a?"}, {"idea": "Idea b", "pregunta": "Hueco b?", "fuente": "Clase 1, min 3"},
+      {"idea": "Idea c", "pregunta": "Hueco c?"}, {"idea": "Idea d"}]}]'::jsonb)) ->> 'id')::uuid;
+  perform registrar_intento(id, 'a', false, 'y b?', 2, '{"cubre": 1, "de": 4, "ideas": [1], "hueco": {"n": 2}}') from preguntas where quiz_id = v_t;
+  assert not exists (select 1 from tarjetas where tema_id = c and frente like 'Hueco%'), 'mientras lo intentas, ninguna';
+  select registrar_intento(id, 'a, b y c', true, 'ya', 2, '{"cubre": 3, "de": 4, "ideas": [1, 2, 3]}') -> 'quiz' into j from preguntas where quiz_id = v_t;
+  assert (select array_agg(frente || ' = ' || replace(reverso, E'\n\n', ' | ') order by frente) from tarjetas where tema_id = c and origen = 'error')
+         = array['Hueco b? = Idea b | Se explicó en: Clase 1, min 3',
+                 '¿Qué no puede faltar al explicar ' || (select nombre from temas where id = c) || '? (idea 4) = Idea d'],
+    (select string_agg(frente || ' = ' || reverso, ' // ') from tarjetas where tema_id = c and origen = 'error');
+  assert (select array_agg(x ->> 'tarjeta' is not null) from jsonb_array_elements(j #> '{preguntas,0,rubrica}') x) = '{f,t,f,t}'
+     and (j #>> '{preguntas,0,tarjeta}')::boolean, 'y el quiz dice cuales';
+  -- Otra vez el mismo hueco: la tarjeta que ya existe, no una copia.
+  v_t := (guardar_quiz(jsonb_build_object('materia_id', (select materia_id from temas where id = c), 'tipo', 'explicacion', 'tema_id', c,
+    'preguntas', '[{"tipo": "abierta", "concepto": "Explicar", "enunciado": "Explica lo otro", "solucion": "b", "rubrica": [{"idea": "Idea b", "pregunta": "Hueco b?"}]}]'::jsonb)) ->> 'id')::uuid;
+  perform terminar_quiz(v_t);
+  assert (select tarjeta_id is null and not acierto from preguntas where quiz_id = v_t), 'sin intentarlo no se sabe que falta';
+  update preguntas set respondida_en = null, acierto = null where quiz_id = v_t;
+  perform registrar_intento(id, 'nada', false, 'y b?', 2, '{"cubre": 0, "de": 1, "ideas": [], "hueco": {"n": 1}}') from preguntas where quiz_id = v_t;
+  perform revelar_pregunta(id) from preguntas where quiz_id = v_t;
+  assert (select count(*) from tarjetas where frente = 'Hueco b?') = 1 and (select tarjeta_id is not null from preguntas where quiz_id = v_t), 'sin repetir la tarjeta';
+
   -- Lo de un simulacro cuenta al entregarlo: antes, el mapa diria como va.
   execute format(resp, c, 'trampa', true, 3, 0, 'simulacro');
   v_t := current_setting('pruebas.pregunta');
