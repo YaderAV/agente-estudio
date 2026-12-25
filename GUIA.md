@@ -433,16 +433,20 @@ Guarda "para entender X necesitas Y" entre los temas de tus materias. Con él, e
 agente te dice por dónde empezar un tema, cuáles son los temas clave y en qué orden
 preparar un parcial; en el panel, cada curso tiene la pestaña **Prerrequisitos**.
 
+El plan de estudio también lo usa. Cada sesión de un parcial dice qué temas tocan: empieza
+por los más flojos, no pone ninguno antes de lo que necesita y avisa qué repasar primero
+("Antes repasa: Máscaras de red"). Entran los temas vistos desde el parcial anterior; si el
+título dice "final", los de todo el semestre.
+
 ```powershell
 docker compose run --rm cli grafo cargar                    # crea los nodos y carga grafo/prerrequisitos.json
 docker compose run --rm cli grafo extraer --proveedor nube  # los temas que falten, con el modelo
 docker compose run --rm cli grafo estado                    # cuántas relaciones hay y de dónde salieron
 ```
 
-La semilla `grafo/prerrequisitos.json` es la de 6to semestre (2026-30). Para otro
-semestre, después de extraer las clases corre `grafo extraer`: el modelo propone los
-prerrequisitos de cada tema y el sistema descarta los que formarían un ciclo. Puedes
-corregir a mano desde <http://localhost:8000/docs> (`POST`/`DELETE /grafo/relaciones`).
+La semilla `grafo/prerrequisitos.json` es la de 6to semestre (2026-30). Los temas nuevos no
+la necesitan: la carga automática, o `grafo extraer`, le pide al modelo los prerrequisitos
+de cada uno y el sistema descarta los que formarían un ciclo. Puedes corregir a mano desde <http://localhost:8000/docs> (`POST`/`DELETE /grafo/relaciones`).
 
 ### Abrir el panel desde internet (solo para quien tú digas)
 

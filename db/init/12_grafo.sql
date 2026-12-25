@@ -3,8 +3,7 @@
 -- =============================================================
 -- PostgreSQL es el dueno de los temas; el grafo (servicio "grafo",
 -- Neo4j) es el dueno de las relaciones "para entender A necesitas B"
--- (REQUIERE), que no estan en ninguna tabla. En el grafo hay un nodo
--- por tema, con el MISMO id.
+-- (REQUIERE). En el grafo hay un nodo por tema, con el MISMO id.
 --
 -- Para que esos nodos no queden desactualizados, cada cambio en temas
 -- deja una fila aqui (patron "outbox"). Antes de cada consulta al
@@ -35,3 +34,16 @@ end $$;
 create or replace trigger trg_temas_grafo
   after insert or delete or update of nombre, materia_id on temas
   for each row execute function fn_grafo_cola();
+
+
+-- Copia de REQUIERE para el planificador, que corre en SQL y debe servir
+-- aunque Neo4j este apagado. Solo la escribe grafo.copiar_relaciones():
+-- nadie mas la toca y nada se decide aqui.
+create table if not exists tema_requiere (
+  tema_id     uuid not null references temas(id) on delete cascade,
+  requiere_id uuid not null references temas(id) on delete cascade,
+  primary key (tema_id, requiere_id),
+  constraint tema_requiere_otro check (tema_id <> requiere_id)
+);
+create index if not exists tema_requiere_inverso_idx on tema_requiere (requiere_id);
+comment on table tema_requiere is 'Copia de las relaciones REQUIERE de Neo4j, para ordenar el estudio sin depender del grafo.';

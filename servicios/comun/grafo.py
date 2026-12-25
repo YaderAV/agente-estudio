@@ -5,7 +5,7 @@ Reparto de datos entre los dos motores:
 
   PostgreSQL  es el dueno de los temas (nombre, materia, clases, repaso).
   Neo4j       tiene un nodo (:Tema {id, nombre, materia}) por tema, con el
-              MISMO id, y lo que solo existe aqui:
+              MISMO id, y es el dueno de esto:
 
     (:Tema)-[:REQUIERE {por_que, fuente, modelo, creado_en}]->(:Tema)
         "para entender el primero necesitas el segundo", dentro de una
@@ -25,8 +25,10 @@ recursivo o un algoritmo que la base no trae:
                sean de materias distintas
 
 Los nodos siguen a los temas por la tabla grafo_cola (12_grafo.sql),
-que llena un trigger. Se usa la Query API HTTP de Neo4j: no hace falta
-el driver.
+que llena un trigger. Al reves, copiar_relaciones() deja en Postgres
+(tema_requiere) que tema necesita cual, para que el planificador ordene
+el estudio aunque Neo4j este apagado. Se usa la Query API HTTP de Neo4j:
+no hace falta el driver.
 """
 
 import os
@@ -201,6 +203,24 @@ def borrar_relacion(a: str, b: str) -> int:
         WITH q, 1 AS uno DELETE q RETURN count(uno) AS n""", a=a, b=b)[0]["n"]
 
 
+def copiar_relaciones(conn) -> int:
+    """Deja tema_requiere igual a lo que hay en el grafo. Va despues de cada cambio."""
+    rels = cypher("MATCH (a:Tema)-[:REQUIERE]->(b:Tema) RETURN a.id AS a, b.id AS b")
+    p = {"a": [r["a"] for r in rels], "b": [r["b"] for r in rels]}
+    with conn.transaction():
+        conn.execute("""
+            delete from tema_requiere t
+            where not exists (select 1 from unnest(%(a)s::uuid[], %(b)s::uuid[]) r(a, b)
+                              where r.a = t.tema_id and r.b = t.requiere_id)""", p)
+        conn.execute("""
+            insert into tema_requiere (tema_id, requiere_id)
+            select r.a, r.b from unnest(%(a)s::uuid[], %(b)s::uuid[]) r(a, b)
+            join temas x on x.id = r.a
+            join temas y on y.id = r.b
+            on conflict do nothing""", p)
+    return len(rels)
+
+
 def cargar(conn, data: dict, fuente: str = "semilla") -> dict:
     """
     Carga un archivo como grafo/prerrequisitos.json (o un respaldo hecho con
@@ -241,6 +261,7 @@ def cargar(conn, data: dict, fuente: str = "semilla") -> dict:
                          " -> ".join(nombres.get(i, i) for i in ciclo))
     n = guardar_relaciones(rels)
     marcar_revisados(revisados, fuente)
+    copiar_relaciones(conn)
     return {"relaciones": n, "revisados": len(revisados), "faltan": faltan}
 
 

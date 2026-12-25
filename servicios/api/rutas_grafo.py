@@ -38,6 +38,11 @@ def _consultar(fn, *args, **kwargs):
         raise HTTPException(503, str(e))
 
 
+def _copiar() -> None:
+    with pool.connection() as c:
+        _consultar(G.copiar_relaciones, c)
+
+
 def _tema(ref: str) -> dict:
     return fn_escalar("resolver_tema", {"ref": "text"}, ref=ref)
 
@@ -143,6 +148,7 @@ def crear_relacion(r: Relacion):
     _consultar(G.guardar_relaciones, [{"a": str(a["id"]), "b": str(b["id"]), "por_que": r.por_que,
                                        "fuente": "manual", "modelo": None}])
     _consultar(G.marcar_revisados, [str(a["id"])], "manual")
+    _copiar()
     return {"ok": True, "mensaje": f'Ahora "{a["titulo"]}" requiere "{b["titulo"]}".'}
 
 
@@ -156,4 +162,5 @@ def borrar_relacion(tema: str, requiere: str):
     n = _consultar(G.borrar_relacion, str(a["id"]), str(b["id"]))
     if not n:
         return {"ok": False, "error": f'"{a["titulo"]}" no requeria "{b["titulo"]}".'}
+    _copiar()
     return {"ok": True, "mensaje": f'Quite que "{a["titulo"]}" requiere "{b["titulo"]}".'}

@@ -1014,21 +1014,18 @@ def _candidatos_prerrequisito(conn, tema_id: str) -> list[dict]:
     return propios + puentes
 
 
-def extraer_prerrequisitos(conn, G, a) -> None:
+def extraer_prerrequisitos(conn, G, materia=None, limite=0, proveedor=None) -> int:
+    """Devuelve cuantos temas quedaban por revisar."""
     pendientes = G.cypher("""
         MATCH (t:Tema) WHERE NOT coalesce(t.revisado, false)
           AND ($m IS NULL OR t.materia = $m)
-        RETURN t.id AS id ORDER BY t.materia, t.nombre""", m=(a.materia or "").upper() or None)
-    if a.limite:
-        pendientes = pendientes[:a.limite]
-    if not pendientes:
-        print("  No hay temas pendientes: todos tienen sus prerrequisitos revisados.")
-        return
-    llm = cliente_llm(conn, a.proveedor)
-    if not llm.configurado():
-        sys.exit("No hay modelo configurado (LLM_CADENA en .env).")
-    print(f"  {len(pendientes)} temas por revisar con "
-          f"{a.proveedor or 'la cadena de lotes'}...", flush=True)
+        RETURN t.id AS id ORDER BY t.materia, t.nombre""", m=(materia or "").upper() or None)
+    if limite:
+        pendientes = pendientes[:limite]
+    llm = cliente_llm(conn, proveedor)
+    if not pendientes or not llm.configurado():
+        return len(pendientes)
+    print(f"  Prerrequisitos de {len(pendientes)} temas nuevos...", flush=True)
     for p in pendientes:
         t = una(conn, """
             select te.nombre, coalesce(te.descripcion, '') as descripcion, m.codigo, m.nombre as materia
@@ -1070,6 +1067,18 @@ def extraer_prerrequisitos(conn, G, a) -> None:
         G.marcar_revisados([p["id"]], prov.get("modelo") or "modelo")
         print(f"  [{t['codigo']}] {t['nombre']}  <-  {', '.join(nombres) or '(ninguno)'}"
               f"   [{prov.get('modelo')}, {prov.get('ms', 0) / 1000:.1f} s]", flush=True)
+    return len(pendientes)
+
+
+def grafo_al_dia(conn) -> None:
+    """Lo del grafo en cada pasada automatica. Sin Neo4j queda para la siguiente."""
+    import grafo as G
+    try:
+        G.sincronizar(conn)
+        extraer_prerrequisitos(conn, G, limite=20)
+        G.copiar_relaciones(conn)
+    except G.GrafoNoDisponible as e:
+        print(f"  {e}")
 
 
 def estado_grafo(G) -> None:
@@ -1105,8 +1114,12 @@ def cmd_grafo(conn, a) -> None:
                     print(f"    no encontre el tema: {f}")
                 estado_grafo(G)
             case "extraer":
+                if not cliente_llm(conn, a.proveedor).configurado():
+                    sys.exit("No hay modelo configurado (LLM_CADENA en .env).")
                 G.sincronizar(conn)
-                extraer_prerrequisitos(conn, G, a)
+                if not extraer_prerrequisitos(conn, G, a.materia, a.limite, a.proveedor):
+                    print("  No hay temas pendientes: todos tienen sus prerrequisitos revisados.")
+                G.copiar_relaciones(conn)
                 estado_grafo(G)
             case "exportar":
                 destino = Path("/grafo") / f"respaldo_{datetime.now():%Y%m%d_%H%M%S}.json"
@@ -1407,6 +1420,7 @@ def automatico(conn, args) -> None:
         embeber_temas(conn)
         conn.execute("select refrescar_lexemas()")
         conn.execute("select analizar_tablas()")
+    grafo_al_dia(conn)
     print("Al dia." if not nuevas else f"Listo: {nuevas} pasos hechos.")
 
 

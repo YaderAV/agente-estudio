@@ -899,6 +899,83 @@ begin
   assert not (guardar_revision(d + 1) ->> 'ok')::boolean and not (guardar_revision(d + 70) ->> 'ok')::boolean, 'solo semanas que ya empezaron';
 end $$;
 
+\echo '37. orden de estudio: cada tema despues de lo que necesita'
+do $$
+declare
+  v_hoy date := (now() at time zone tz_local())::date;
+  v_m uuid := resolver_materia('TST1001'); v_o uuid; v_ses uuid; v_ex uuid;
+  a uuid; b uuid; c uuid; d uuid; f uuid; g uuid; x uuid; y uuid; j jsonb; v_txt text; v_orden text[];
+begin
+  delete from tareas; delete from sesiones_estudio; delete from dias_libres;
+  delete from temas where materia_id = v_m;
+  delete from palacios where materia_id = v_m;
+  delete from sesiones_clase where materia_id = v_m;
+  call sp_registrar_materia('Semestre de prueba', 'TST2002', '9998', 'Otra de prueba', null, null, null, 3, v_o);
+
+  -- Clase del dia -20: Zanahoria sostiene a Ajo. Clase del -10: Berro, que
+  -- necesita Ajo, y Mango, que ya domina. Apio (-20) necesita Berro (-10).
+  insert into temas (materia_id, nombre) values (v_m, 'Zanahoria') returning id into a;
+  insert into temas (materia_id, nombre) values (v_m, 'Ajo')       returning id into b;
+  insert into temas (materia_id, nombre) values (v_m, 'Berro')     returning id into c;
+  insert into temas (materia_id, nombre) values (v_m, 'Mango')     returning id into d;
+  insert into temas (materia_id, nombre) values (v_m, 'Apio')      returning id into f;
+  insert into temas (materia_id, nombre) values (v_m, 'Viejo flojo') returning id into g;
+  insert into temas (materia_id, nombre) values (v_m, 'Viejo firme') returning id into x;
+  insert into temas (materia_id, nombre) values (v_o, 'De otra')   returning id into y;
+  insert into sesiones_clase (materia_id, fecha) values (v_m, v_hoy - 40) returning id into v_ses;
+  insert into sesion_temas values (v_ses, g), (v_ses, x);
+  insert into sesiones_clase (materia_id, fecha) values (v_m, v_hoy - 20) returning id into v_ses;
+  insert into sesion_temas values (v_ses, a), (v_ses, b), (v_ses, f);
+  insert into sesiones_clase (materia_id, fecha) values (v_m, v_hoy - 10) returning id into v_ses;
+  insert into sesion_temas values (v_ses, c), (v_ses, d);
+  insert into sesiones_clase (materia_id, fecha) values (v_o, v_hoy - 5) returning id into v_ses;
+  insert into sesion_temas values (v_ses, y);
+  insert into tarjetas (tema_id, materia_id, frente, reverso, reps, stability, ultimo_repaso)
+    select t, v_m, 'f', 'r', 3, 100, now() from unnest(array[d, x]) t;
+  -- El parcial anterior deja por fuera los dos temas viejos.
+  insert into tareas (titulo, tipo, materia_id, estado, fecha_limite) values ('Parcial 1 zz', 'parcial', v_m, 'hecha', now() - interval '30 days');
+  v_ex := (crear_tarea('Parcial 2 zz', 'TST1001', 'parcial', a_timestamp_local((v_hoy + 9)::text), 300) ->> 'id')::uuid;
+
+  select array_agg(tema order by n) into v_orden from temas_del_examen(v_ex) with ordinality as t(tema_id, tema, dominio, primera, n);
+  assert v_orden = array['Ajo', 'Apio', 'Zanahoria', 'Berro', 'Mango'], 'sin relaciones, por clase y lo dominado al final: ' || v_orden::text;
+
+  insert into tema_requiere values (b, a), (c, b), (f, c), (a, g), (b, x), (c, y), (b, g);
+  select array_agg(tema order by n) into v_orden from temas_del_examen(v_ex) with ordinality as t(tema_id, tema, dominio, primera, n);
+  assert v_orden = array['Zanahoria', 'Ajo', 'Berro', 'Apio', 'Mango'], 'cada tema despues de lo que necesita: ' || v_orden::text;
+
+  assert (select array_agg(tema) from repasar_antes(array[a, b, c])) = array['Viejo flojo', 'De otra (TST2002)'],
+    'primero el que sostiene a mas; el que ya domina no sale';
+  assert not exists (select 1 from repasar_antes(array[c], array[b], v_hoy - 6)), 'lo que se vio despues no cuenta';
+
+  j := planificar(v_hoy, v_hoy + 13);
+  select string_agg(motivo, ' | ' order by inicio_programado) into v_txt from sesiones_estudio where tarea_id = v_ex;
+  assert v_txt like 'Estudia: Zanahoria%' and v_txt like '%Antes repasa: Viejo flojo%' and v_txt like '%De otra (TST2002)%'
+     and v_txt not like '%Viejo firme%', v_txt;
+  assert (length(v_txt) - length(replace(v_txt, 'Viejo flojo', ''))) = length('Viejo flojo'), 'no lo repite en cada sesion: ' || v_txt;
+
+  -- Un ciclo no deberia existir, pero si se cuela no puede colgar el plan.
+  insert into tema_requiere values (a, f);
+  assert (select count(*) from temas_del_examen(v_ex)) = 5, 'con un ciclo salen todos una vez';
+
+  update tareas set titulo = 'Examen final zz' where id = v_ex;
+  assert (select count(*) from temas_del_examen(v_ex)) = 7, 'un final cubre todo el semestre';
+  update tareas set titulo = 'Parcial 3 zz' where id = v_ex;
+  insert into tareas (titulo, tipo, materia_id, estado, fecha_limite) values ('Parcial 2b zz', 'parcial', v_m, 'hecha', now() - interval '1 day');
+  assert (select count(*) from temas_del_examen(v_ex)) = 5, 'sin clases despues del ultimo parcial, cuenta desde el anterior';
+end $$;
+
+\echo '38. borrar una materia se lleva lo suyo, aunque una tarea haya nacido de una idea'
+do $$
+declare v_m uuid; v_t uuid; v_i uuid;
+begin
+  call sp_registrar_materia('Semestre de prueba', 'TST3003', '9997', 'Para borrar', null, null, null, 3, v_m);
+  insert into tareas (titulo, materia_id) values ('de idea zz', v_m) returning id into v_t;
+  insert into ideas (titulo, materia_id, estado, tarea_id) values ('idea zz', v_m, 'convertida', v_t) returning id into v_i;
+  assert (eliminar_materia(v_m) ->> 'ok')::boolean, 'debe borrarse';
+  assert not exists (select 1 from tareas where id = v_t), 'con sus tareas';
+  assert (select estado = 'nueva' and tarea_id is null and materia_id is null from ideas where id = v_i), 'la idea queda abierta';
+end $$;
+
 \echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

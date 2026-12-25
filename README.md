@@ -65,7 +65,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | **Triggers** | `db/init/06_triggers.sql`: auditoría con `OLD`/`NEW`, coherencia de estado, cierre y cancelación en cascada de proyectos, sesión completada → tema y esfuerzo, protección de semestres cerrados, normalización; en `08_estudio.sql`: renumerar estaciones, repaso → último contacto con el tema, auditoría de palacios y recorridos; en `12_grafo.sql`: cada cambio de un tema avisa al grafo (`grafo_cola`) |
 | **Vistas** | `db/init/02_vistas.sql`: 12 vistas + 1 vista materializada (`mv_carga_semanal`); `08_estudio.sql` (`v_cursos`, `v_palacios`, `v_tarjetas`, `v_dominio_temas`, `v_actividad_estudio`) y `09_panel.sql` (`v_panel_sesiones`, `v_panel_accesos`) y `13_catalogo.sql` (`v_catalogo`: qué hace cada función, procedimiento, vista y trigger, sacado de su `COMMENT ON`) |
 | **Microservicios / API** | `servicios/`: api, embeddings, agente, web, cli (+ `comun/llm.py` y `comun/transcripcion.py` compartidos) |
-| **NoSQL: grafo** | Neo4j (`grafo`): las relaciones "para entender A necesitas B" solo existen ahí, y se consultan con algoritmos de grafos. Ver *Grafo de prerrequisitos* |
+| **NoSQL: grafo** | Neo4j (`grafo`): dueño de las relaciones "para entender A necesitas B", que se consultan con algoritmos de grafos. Ver *Grafo de prerrequisitos* |
 | Tipos avanzados | pgvector para la búsqueda semántica (`vector(384)` con índice HNSW) y `jsonb` en auditoría y propuestas |
 | Roles y permisos (DCL) | `db/init/07_roles.sh`: `agente_app` (sin DDL, no puede tocar la auditoría) y `agente_lector` (solo lectura) |
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
@@ -448,8 +448,8 @@ select jsonb_pretty(que_repasar_para('Parcial Teoria de Codigos'));
 ## Grafo de prerrequisitos (Neo4j)
 
 "Para entender Reed-Solomon necesitas el anillo de polinomios, que necesita anillos
-y cuerpos finitos, que necesitan las estructuras de Zn..." Esa cadena no está en
-ninguna tabla: es lo que guarda el grafo.
+y cuerpos finitos, que necesitan las estructuras de Zn..." Esa cadena es lo que
+guarda el grafo.
 
 ```
 (:Tema {id, nombre, materia})-[:REQUIERE {por_que, fuente, modelo}]->(:Tema)
@@ -460,7 +460,9 @@ de las relaciones `REQUIERE`. Cada tema tiene un nodo con el mismo id. Cuando un
 se crea, se renombra o se borra, un trigger deja una fila en `grafo_cola`
 (`12_grafo.sql`) y la API la aplica al grafo antes de cada consulta, dentro de una
 transacción: si Neo4j no responde, la cola espera y no se pierde ningún cambio. Al
-borrar un tema se borran su nodo y sus relaciones.
+borrar un tema se borran su nodo y sus relaciones. En el otro sentido, cada cambio de
+relaciones refresca `tema_requiere`, una copia que nadie edita: con ella el planificador,
+que corre en SQL, ordena el estudio aunque Neo4j esté apagado.
 
 **Por qué un grafo.** Las preguntas son recorridos de profundidad variable y
 algoritmos de grafos, que SQL no trae:
@@ -470,7 +472,7 @@ algoritmos de grafos, que SQL no trae:
 | ¿Qué necesito entender antes de X, y en qué orden? | camino `REQUIERE*` de cualquier largo, ordenado por profundidad | agente (`ruta_de_aprendizaje`), panel |
 | ¿Qué temas sostienen a más temas? | PageRank (Graph Data Science) | agente (`temas_clave`), panel |
 | ¿Qué temas conviene estudiar juntos? | Louvain dentro de cada materia | panel (colores y *Bloques de estudio*) |
-| ¿En qué orden preparo el parcial? | temas que entran (SQL) + sus prerrequisitos (grafo) | agente (`orden_de_estudio`) |
+| ¿En qué orden preparo el parcial? | temas que entran (SQL) + sus prerrequisitos (grafo) | agente (`orden_de_estudio`), planificador (con la copia) |
 
 Cada respuesta cruza los dos motores: el orden sale del grafo y "hace cuántos días no
 tocas este tema" sale de PostgreSQL (`temas.ultimo_contacto`). En el panel, cada curso
@@ -480,8 +482,8 @@ resalta todo lo que hay que entender antes.
 **De dónde salen las relaciones.** La semilla `grafo/prerrequisitos.json` trae 312,
 revisadas tema por tema, 4 de ellas entre materias (el CRC de Redes requiere el anillo
 de polinomios de Teoría de Códigos; el protocolo PS2 requiere los códigos de paridad).
-Los temas nuevos, o los que quedan sin revisar, se los pregunta un modelo: recibe el
-tema y la lista de temas del curso y elige los prerrequisitos. Lo que propone se
+Los de los temas nuevos los propone un modelo en cada carga automática, o con
+`grafo extraer`: recibe el tema y la lista de temas del curso y elige los prerrequisitos. Lo que propone se
 valida antes de guardarse: el tema debe existir y la relación no puede cerrar un
 ciclo. Cada relación guarda quién la propuso (`semilla`, `nube`, `local`, `manual`).
 
@@ -623,7 +625,9 @@ para que no tenga que calcular qué día cae el jueves. Eso es lo que permite qu
 un modelo de 4B sirva de respaldo.
 
 **El planificador es determinista.** `planificar()` en PL/pgSQL reparte las
-tareas en los huecos libres con multirangos, respetando un tope diario y pausas.
+tareas en los huecos libres con multirangos, respetando un tope diario y pausas. En un
+examen reparte además los temas: primero los flojos, ninguno antes de lo que necesita, y
+avisa qué prerrequisito de fuera del examen conviene repasar (`temas_del_examen`, `repasar_antes`).
 Los LLM son malos empaquetando tareas con restricciones: solapan bloques y olvidan
 entregas.
 
@@ -653,10 +657,10 @@ un tema? Es una cadena de largo desconocido, y sobre ella se corren PageRank y
 Louvain: eso va en Neo4j.
 
 **Dos motores, cada uno dueño de lo suyo.** PostgreSQL guarda los temas y todas las
-reglas; Neo4j guarda solo las relaciones de prerrequisito, que no existen en ninguna
-tabla. No hay doble escritura de un mismo dato: los nodos llevan id, nombre y
-materia, y los mantiene al día la cola `grafo_cola`. Si el grafo se cae, el resto
-del sistema sigue y solo las preguntas de prerrequisitos responden 503.
+reglas; Neo4j, las relaciones de prerrequisito. Cada uno tiene del otro solo una copia
+que nadie edita: los nodos llevan id, nombre y materia (los pone al día `grafo_cola`), y
+`tema_requiere` dice qué tema necesita cuál. Si el grafo se cae, el resto del sistema
+sigue, el plan de estudio también, y solo las preguntas de prerrequisitos responden 503.
 
 **Un semestre es una fila, no una base nueva.** Archivar es apagar un flag. El
 historial de todos los semestres queda consultable en el mismo lugar.

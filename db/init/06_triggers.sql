@@ -37,6 +37,23 @@ create or replace trigger trg_ideas_actualizado
   for each row execute function fn_set_actualizado_en();
 
 
+-- Una idea convertida en tarea vuelve a "nueva" si esa tarea se borra.
+-- Sin esto, borrar una materia con una tarea asi fallaba.
+create or replace function fn_idea_sin_tarea() returns trigger
+language plpgsql as $$
+begin
+  if new.estado = 'convertida' and new.tarea_id is null then
+    new.estado := 'nueva';
+  end if;
+  return new;
+end $$;
+comment on function fn_idea_sin_tarea is 'Trigger BEFORE: la idea vuelve a nueva cuando se borra la tarea en que se convirtio.';
+
+create or replace trigger trg_ideas_sin_tarea
+  before update of tarea_id on ideas
+  for each row execute function fn_idea_sin_tarea();
+
+
 -- -------------------------------------------------------------
 -- 2. Normalizar materias (BEFORE INSERT OR UPDATE)
 -- -------------------------------------------------------------

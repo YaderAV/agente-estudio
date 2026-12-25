@@ -11,6 +11,7 @@
 --   esfuerzo_por_defecto  cuanto pide una tarea sin estimar
 --   estimar_tiempo        lo mismo, corregido con lo que tardas de verdad
 --   temas_del_examen()    que entra en un parcial y en que orden
+--   repasar_antes()       los prerrequisitos flojos que no entran en el
 --   planificar()          el reparto
 -- =============================================================
 
@@ -139,16 +140,18 @@ comment on function estimar_tiempo is 'Minutos que pide una tarea segun lo que t
 
 
 -- Los temas que entran en un parcial o quiz: los vistos desde el parcial
--- anterior de esa materia (o desde el inicio del semestre) hasta ese dia.
--- Primero lo que nunca se ha repasado y lo mas flojo; dentro de eso, en
--- el orden en que se vio en clase, que es el orden en que se construye.
+-- anterior de esa materia hasta ese dia. Un final cuenta desde el inicio
+-- del semestre, igual que un examen sin clases despues del anterior.
+-- Primero lo flojo o nunca repasado, en el orden en que se vio en clase,
+-- salvo que un tema necesite otro (tema_requiere): ese va antes. Lo que ya
+-- dominas queda al final.
 create or replace function temas_del_examen(p_tarea_id uuid)
 returns table (tema_id uuid, tema text, dominio numeric, primera_clase date)
 language sql stable
 set search_path = public
 as $$
-  with ex as (
-    select t.id, t.materia_id, (t.fecha_limite at time zone tz_local())::date as dia, s.fecha_inicio
+  with recursive ex as (
+    select t.id, t.titulo, t.materia_id, (t.fecha_limite at time zone tz_local())::date as dia, s.fecha_inicio
     from tareas t
     join materias m  on m.id = t.materia_id
     join semestres s on s.id = m.semestre_id
@@ -159,19 +162,66 @@ as $$
       select max((a.fecha_limite at time zone tz_local())::date)
       from tareas a
       where a.materia_id = ex.materia_id and a.tipo = 'parcial' and a.id <> ex.id
-        and a.estado <> 'cancelada'
-        and (a.fecha_limite at time zone tz_local())::date < ex.dia), ex.fecha_inicio - 1) as inicio
+        and a.estado <> 'cancelada' and ex.titulo !~* '\mfinal'
+        and exists (select 1 from sesiones_clase sc where sc.materia_id = ex.materia_id and sc.fecha <= ex.dia
+                      and sc.fecha > (a.fecha_limite at time zone tz_local())::date)), ex.fecha_inicio - 1) as inicio
     from ex
+  ),
+  entra as (
+    select te.id, te.nombre, v.dominio::numeric as dominio, min(sc.fecha) as fecha
+    from desde d
+    join sesiones_clase sc on sc.materia_id = d.materia_id and sc.fecha > d.inicio and sc.fecha <= d.dia
+    join sesion_temas st   on st.sesion_clase_id = sc.id
+    join temas te          on te.id = st.tema_id
+    left join v_dominio_temas v on v.tema_id = te.id
+    group by te.id, te.nombre, v.dominio
+  ),
+  -- Cada tema flojo con los flojos que lo sostienen, a cualquier profundidad.
+  sosten as (
+    select id, id as de, 0 as nivel from entra where coalesce(dominio, 0) < 70
+    union
+    select s.id, r.requiere_id, s.nivel + 1
+    from sosten s
+    join tema_requiere r on r.tema_id = s.de
+    join entra e         on e.id = r.requiere_id and coalesce(e.dominio, 0) < 70
+    where s.nivel < 12
+  ),
+  -- Un tema espera a la clase del ultimo de los que necesita.
+  turno as (
+    select s.id, max(e.fecha) as fecha, max(s.nivel) as nivel
+    from sosten s join entra e on e.id = s.de group by s.id
   )
-  select te.id, te.nombre, v.dominio::numeric, min(sc.fecha)
-  from desde d
-  join sesiones_clase sc on sc.materia_id = d.materia_id and sc.fecha > d.inicio and sc.fecha <= d.dia
-  join sesion_temas st   on st.sesion_clase_id = sc.id
-  join temas te          on te.id = st.tema_id
-  left join v_dominio_temas v on v.tema_id = te.id
-  group by te.id, te.nombre, v.dominio
-  order by (coalesce(v.dominio, 0) >= 70), min(sc.fecha), coalesce(v.dominio, 0), te.nombre;
+  select e.id, e.nombre, e.dominio, e.fecha
+  from entra e left join turno t on t.id = e.id
+  order by t.id is null, t.fecha, t.nivel, e.fecha, coalesce(e.dominio, 0), e.nombre;
 $$;
+comment on function temas_del_examen is 'Que entra en un parcial o quiz y en que orden estudiarlo: lo flojo primero y cada tema despues de sus prerrequisitos.';
+
+
+-- Lo que conviene repasar antes de unos temas: sus prerrequisitos directos
+-- que ya se vieron en clase y estan flojos, empezando por los que sostienen
+-- a mas de esos temas. Lo de semestres pasados cuenta como flojo.
+create or replace function repasar_antes(
+  p_temas uuid[], p_excluir uuid[] default '{}', p_hasta date default current_date, p_max int default 2
+) returns table (tema_id uuid, tema text)
+language sql stable
+set search_path = public
+as $$
+  select p.id, p.nombre || case when p.materia_id = (select materia_id from temas where id = p_temas[1])
+                                then '' else format(' (%s)', m.codigo) end
+  from tema_requiere r
+  join temas p    on p.id = r.requiere_id
+  join materias m on m.id = p.materia_id
+  left join v_dominio_temas d on d.tema_id = p.id
+  where r.tema_id = any (p_temas) and p.id <> all (p_temas || p_excluir)
+    and coalesce(d.dominio, 0) < 70
+    and exists (select 1 from sesion_temas st join sesiones_clase sc on sc.id = st.sesion_clase_id
+                where st.tema_id = p.id and sc.fecha <= p_hasta)
+  group by p.id, p.nombre, p.materia_id, m.codigo, d.dominio
+  order by count(*) desc, d.dominio nulls last, p.nombre
+  limit p_max;
+$$;
+comment on function repasar_antes is 'Prerrequisitos flojos de unos temas, ya vistos en clase; con el codigo de la materia si es otra.';
 
 
 -- Reparto de sesiones. Por cada tarea, de la mas urgente a la menos:
@@ -229,6 +279,8 @@ declare
   v_restante int;
   v_dur      int;
   v_foco     text;
+  v_antes    text;
+  v_dichos   uuid[];         -- prerrequisitos que ya salieron en otra sesion del examen
   v_tema     uuid;
   v_creadas  int := 0;
   v_despues  int := 0;
@@ -308,7 +360,7 @@ begin
     v_objetivo := greatest(v_min, least(v_max, case when v_examen then 60 else 90 end));
     v_n := greatest(1, ceil(v_restante::numeric / v_objetivo)::int);
 
-    v_temas := '{}'; v_nombres := '{}';
+    v_temas := '{}'; v_nombres := '{}'; v_dichos := '{}';
     if v_examen then
       select coalesce(array_agg(x.tema_id), '{}'), coalesce(array_agg(x.tema), '{}')
         into v_temas, v_nombres
@@ -369,8 +421,13 @@ begin
           v_b := greatest(v_a, floor(v_i::numeric * cardinality(v_nombres) / greatest(v_n - 1, 1))::int);
           v_a := least(v_a, cardinality(v_nombres));
           v_b := least(v_b, cardinality(v_nombres));
+          select string_agg(x.tema, ', '), v_dichos || coalesce(array_agg(x.tema_id), '{}')
+            into v_antes, v_dichos
+          from repasar_antes(v_temas[v_a:v_b], v_temas || v_dichos,
+                             (v_tarea.fecha_limite at time zone tz_local())::date) x;
           v_foco := array_to_string(v_nombres[v_a:least(v_b, v_a + 4)], ', ')
-                    || case when v_b > v_a + 4 then format(' y %s temas mas', v_b - v_a - 4) else '' end;
+                    || case when v_b > v_a + 4 then format(' y %s más', v_b - v_a - 4) else '' end
+                    || coalesce('. Antes repasa: ' || v_antes, '');
           v_tema := coalesce(v_tema, v_temas[v_a]);
         end if;
       end if;
