@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (45 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py`, `prueba_niveles.py` y `prueba_dictado.py` |
+| Pruebas | `scripts/pruebas.sql` (47 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py`, `prueba_niveles.py` y `prueba_dictado.py` |
 
 ## Arranque
 
@@ -667,7 +667,8 @@ agente/
 │   ├── 20_revision_semanal.sql → la semana en datos, las últimas ocho lado a lado, sugerencias y el cambio para la siguiente
 │   ├── 21_programa.sql      → el programa de cada materia, lo visto y lo que falta
 │   ├── 22_brightspace.sql   → entregas del calendario de Brightspace: qué es nuevo y qué cambió de fecha
-│   └── 24_niveles.sql       → el mapa: pruebas de cada tema, coronas, niveles, ubicación y temas repetidos
+│   ├── 24_niveles.sql       → el mapa: pruebas de cada tema, coronas, niveles, ubicación y temas repetidos
+│   └── 25_sesion_guiada.sql → la sesión guiada: qué toca hoy, sus pasos, la reserva sin modelo y el cierre
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
 │   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices;

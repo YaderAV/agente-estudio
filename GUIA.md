@@ -913,6 +913,21 @@ Sin programa, el mapa empieza con un nivel y crece con las clases. Cuando un niv
 más. Un tema puede cambiar de nivel, pero no pierde lo que ya ganaste; si no te gusta dónde quedó, muévelo desde su
 ficha y ahí se queda. Los mapas de semestres anteriores siguen abajo, en la misma pantalla.
 
+## Estudiar ahora: la sesión guiada
+
+En **Hoy** y en **Estudio** hay una tarjeta "Estudiar ahora". Eliges 15, 25 o 45 minutos y ella decide por dónde empezar:
+
+1. **Recuerda**: las tarjetas que hoy están a punto de olvidarse.
+2. **Corrige**: un punto flojo, primero algo de lo que estabas seguro y no era.
+3. **Mezcla**: preguntas nuevas de varias materias, alternadas. No ves de qué materia es cada una hasta que respondes.
+4. **Explica** (solo con 45 minutos): un tema que ya recuerdas, contado con tus palabras.
+5. **Cierra**: una frase tuya. La ves al empezar la próxima sesión y queda en el cierre del día si no escribiste otra cosa.
+
+Los pasos que hoy no tienen nada que ofrecer no aparecen. Puedes saltarte uno, terminar antes o salir y seguir después;
+si la dejas quieta 6 horas, se cierra donde ibas. Las pausas largas cuentan como máximo 10 minutos.
+
+Las preguntas nuevas se escriben mientras repasas. Si el modelo no responde, la mezcla usa preguntas que ya viste otro día y te lo dice.
+
 ## Practicar con quices y simulacros
 
 En **Estudio → Practicar** eliges la materia y el tipo. También hay un botón de quiz en cada clase y en
