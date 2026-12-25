@@ -298,9 +298,9 @@ as $$
     -- desde ayer, si hoy todavia no has estudiado)
     select count(*) as n
     from act a, hoy
-    where (a.minutos_estudio > 0 or a.tarjetas > 0)
+    where a.minutos_estudio + a.tarjetas + a.preguntas > 0
       and a.dia > coalesce((select max(b.dia) from act b
-                            where b.minutos_estudio = 0 and b.tarjetas = 0
+                            where b.minutos_estudio + b.tarjetas + b.preguntas = 0
                               and b.dia < hoy.d), hoy.d - 84)
   )
   select jsonb_build_object(
@@ -360,9 +360,11 @@ as $$
                      where dia >= date_trunc('week', hoy.d::timestamp)::date),
       'tarjetas_semana', (select coalesce(sum(tarjetas), 0) from act, hoy
                           where dia >= date_trunc('week', hoy.d::timestamp)::date),
+      'preguntas_semana', (select coalesce(sum(preguntas), 0) from act, hoy
+                           where dia >= date_trunc('week', hoy.d::timestamp)::date),
       'meta_min_dia', pref('max_min_dia', '300')::int,
       'actividad', (select jsonb_agg(jsonb_build_object(
-                             'dia', dia, 'min', minutos_estudio, 'tarjetas', tarjetas)
+                             'dia', dia, 'min', minutos_estudio, 'tarjetas', tarjetas, 'preguntas', preguntas)
                            order by dia) from act)),
     'cursos', (select coalesce(jsonb_agg(to_jsonb(c) order by c.codigo), '[]'::jsonb)
                from v_cursos c))

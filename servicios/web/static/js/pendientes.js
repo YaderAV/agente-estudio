@@ -184,12 +184,12 @@ export async function pestanaPendientes(c) {
 export async function pestanaEvaluaciones(c) {
   const [todas, n, { programa }] = await Promise.all([api(`/cursos/${c.codigo}/tareas`), api(`/notas/${encodeURIComponent(c.codigo)}`),
     api(`/cursos/${c.codigo}/programa`)]);
-  const notas = new Map(n.evaluaciones.map((e) => [e.id, e.nota]));
+  const notas = new Map(n.evaluaciones.map((e) => [e.id, { nota: e.nota, nota_esperada: e.esperada }]));
   const filas = todas.filter((t) => notas.has(t.id) || (t.nivel === 0 && (CALIFICABLES.has(t.tipo) || t.peso_nota)));
   const abiertas = filas.filter(abierta), hechas = filas.filter((t) => t.estado === "hecha");
   const fila = (t) => {
     const f = filaEntrega({ ...t, codigo: null, subtareas_abiertas: t.partes - t.partes_hechas });
-    f.append(botonNota({ ...t, nota: notas.get(t.id) }));
+    f.append(botonNota({ ...t, ...notas.get(t.id) }));
     return f;
   };
   return [

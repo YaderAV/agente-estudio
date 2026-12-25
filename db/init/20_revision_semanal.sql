@@ -7,6 +7,10 @@
 --
 -- Las semanas van de lunes a domingo. El tiempo que tardas en cada tipo
 -- de tarea sale de estimar_tiempo() (15_planificador.sql).
+--
+-- Para saber si todo esto sirve: semanas_de_estudio() pone lado a lado
+-- las ultimas ocho semanas y notas_esperadas(), lo que creias que ibas a
+-- sacar y lo que sacaste.
 -- =============================================================
 
 create table if not exists revisiones (
@@ -25,6 +29,85 @@ as $$ select date_trunc('week', dia_de_cierre() - 2)::date $$;
 comment on function semana_de_revision is 'El lunes de la semana que toca revisar: hasta el martes, la anterior.';
 
 
+-- Las clases que ya pasaron y cuando se cargo cada una. En festivo o dia
+-- libre no hubo clase, salvo que haya una cargada.
+create or replace function clases_dadas(p_desde date, p_hasta date)
+returns table (codigo text, materia text, fecha date, fin timestamptz, cargada_en timestamptz)
+language sql stable
+set search_path = public
+as $$
+  with c as (
+    select c.codigo, (c.inicio at time zone tz_local())::date as fecha, max(c.fin) as fin
+    from calendario(p_desde, p_hasta) c where c.tipo = 'clase' and c.fin < now() group by 1, 2
+  ), x as (
+    select c.codigo, m.nombre, c.fecha, c.fin,
+           (select min(k.creado_en) from sesiones_clase k where k.materia_id = m.id and k.fecha = c.fecha) as cargada_en
+    from c join materias m on m.codigo = c.codigo join semestres s on s.id = m.semestre_id and s.activo
+  )
+  select * from x where x.cargada_en is not null or not es_dia_libre(x.fecha);
+$$;
+comment on function clases_dadas is 'Las clases del horario que ya pasaron, sin festivos ni dias libres, y cuando se cargo cada una.';
+
+
+-- Una clase va a tiempo si se cargo en las 24 horas siguientes. La que
+-- todavia esta dentro de ese plazo no cuenta.
+create or replace function semanas_de_estudio(p_hasta date default null) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with d as (select date_trunc('week', coalesce(p_hasta, dia_de_cierre()))::date as ultima),
+  w as (
+    select g::date as semana from d, generate_series(d.ultima - 49, d.ultima, interval '7 days') g
+    where g::date >= (select min(dia) from v_actividad_estudio)      -- mas atras no hay registro de estudio
+  ),
+  a as (
+    select date_trunc('week', dia)::date as semana, sum(minutos_estudio) as minutos,
+           count(*) filter (where tarjetas + preguntas > 0) as repaso
+    from v_actividad_estudio group by 1
+  ),
+  s as (
+    select date_trunc('week', inicio_programado at time zone tz_local())::date as semana,
+           count(*) as total, count(*) filter (where estado = 'completada') as hechas
+    from sesiones_estudio
+    where fin_programado <= now() and estado in ('completada', 'omitida', 'agendada') group by 1
+  ),
+  c as (
+    select date_trunc('week', x.fecha)::date as semana, count(*) as total,
+           count(*) filter (where x.cargada_en <= x.fin + interval '24 hours') as a_tiempo
+    from d, clases_dadas(d.ultima - 49, d.ultima + 6) x
+    where x.cargada_en is not null or x.fin + interval '24 hours' < now() group by 1
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('semana', semana, 'minutos', coalesce(a.minutos, 0),
+           'dias_repaso', coalesce(a.repaso, 0), 'sesiones', coalesce(s.total, 0), 'hechas', coalesce(s.hechas, 0),
+           'clases', coalesce(c.total, 0), 'a_tiempo', coalesce(c.a_tiempo, 0)) order by semana desc), '[]')
+  from w left join a using (semana) left join s using (semana) left join c using (semana)
+  where a.minutos > 0 or a.repaso > 0 or s.total > 0 or c.total > 0;
+$$;
+comment on function semanas_de_estudio is 'Hasta ocho semanas: minutos, dias con repaso, sesiones cumplidas y clases cargadas en menos de 24 horas.';
+
+
+create or replace function notas_esperadas() returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with e as (
+    select t.titulo, m.codigo, t.nota_esperada as esperada, t.nota
+    from tareas t left join materias m on m.id = t.materia_id
+    where t.nota is not null and t.nota_esperada is not null and t.estado <> 'cancelada'
+    order by coalesce(t.fecha_limite, t.completada_en) desc nulls last limit 8
+  ), p as (
+    select count(*) as n, round(avg(esperada - nota), 1) as d from e
+  )
+  select jsonb_build_object('evaluaciones', (select coalesce(jsonb_agg(to_jsonb(e)), '[]') from e), 'mensaje', case
+    when n < 3 then null
+    when d >= 0.3 then format('Sueles esperar %s más de lo que sacas. Haz un simulacro antes del próximo parcial: te muestra qué falta cuando todavía hay tiempo.', texto_nota(d))
+    when d <= -0.3 then format('Sueles sacar %s más de lo que esperas: sabes más de lo que crees.', texto_nota(-d))
+    else 'Sabes calcular cómo te va: esperas casi lo mismo que sacas.' end)
+  from p;
+$$;
+comment on function notas_esperadas is 'Las ultimas ocho evaluaciones con nota esperada y real, y que dice la diferencia (con tres o mas).';
+
+
 create or replace function revision_semanal(p_semana date default null) returns jsonb
 language plpgsql stable
 set search_path = public
@@ -40,9 +123,10 @@ declare
   v_pend int := (resumen_repaso() ->> 'pendientes')::int;
 begin
   select jsonb_agg(jsonb_build_object('dia', g::date, 'min', coalesce(a.minutos_estudio, 0),
-           'tarjetas', coalesce(a.tarjetas, 0)) order by g),
+           'tarjetas', coalesce(a.tarjetas, 0), 'preguntas', coalesce(a.preguntas, 0)) order by g),
          coalesce(sum(a.minutos_estudio), 0), coalesce(sum(a.tarjetas), 0),
-         count(*) filter (where a.minutos_estudio > 0 or a.tarjetas > 0), count(*) filter (where a.tarjetas > 0)
+         count(*) filter (where a.minutos_estudio + a.tarjetas + a.preguntas > 0),
+         count(*) filter (where a.tarjetas + a.preguntas > 0)
     into v_dias, v_min, v_tarj, v_dias_est, v_dias_rep
   from generate_series(d, h, interval '1 day') g left join v_actividad_estudio a on a.dia = g::date;
   select coalesce(sum(minutos_estudio), 0) into v_antes from v_actividad_estudio where dia between d - 7 and d - 1;
@@ -64,16 +148,9 @@ begin
     into v_prac
   from preguntas where respondida_en >= t0 and respondida_en < t1;
 
-  with c as (
-    select c.codigo, (c.inicio at time zone tz_local())::date as dia
-    from calendario(d, h) c where c.tipo = 'clase' and c.fin < now() group by 1, 2
-  ), x as (
-    select c.*, m.nombre, exists (select 1 from sesiones_clase s where s.materia_id = m.id and s.fecha = c.dia) as cargada
-    from c join materias m on m.codigo = c.codigo join semestres s on s.id = m.semestre_id and s.activo
-  )
-  select count(*), coalesce(jsonb_agg(jsonb_build_object('codigo', codigo, 'materia', nombre, 'fecha', dia)
-                                      order by dia) filter (where not cargada), '[]')
-    into v_clases, v_sin from x;
+  select count(*), coalesce(jsonb_agg(jsonb_build_object('codigo', x.codigo, 'materia', x.materia, 'fecha', x.fecha)
+                                      order by x.fecha) filter (where x.cargada_en is null), '[]')
+    into v_clases, v_sin from clases_dadas(d, h) x;
 
   select coalesce(jsonb_agg(jsonb_build_object('titulo', t.titulo, 'codigo', m.codigo,
            'estimado', coalesce(t.esfuerzo_est_min, esfuerzo_por_defecto(t.tipo, t.peso_nota)),
@@ -124,8 +201,8 @@ begin
        case jsonb_array_length(v_sin) when 1 then 'una clase' else jsonb_array_length(v_sin) || ' clases' end), '#/semestre'),
     (7, v_dias_rep < 3 and v_pend > 0,
      format('%s Cinco minutos casi todos los días rinden más que una hora de una vez.',
-       case v_dias_rep when 0 then 'No repasaste tarjetas ningún día.' when 1 then 'Repasaste tarjetas un solo día.'
-         else 'Repasaste tarjetas dos días.' end), '#/estudio/repaso')
+       case v_dias_rep when 0 then 'No repasaste ningún día.' when 1 then 'Repasaste un solo día.'
+         else 'Repasaste dos días.' end), '#/estudio/repaso')
     ) v(orden, aplica, texto, enlace) where aplica order by orden limit 3) s;
 
   return jsonb_build_object(
@@ -138,7 +215,7 @@ begin
     'sesiones', v_ses, 'practica', v_prac,
     'clases', v_clases, 'sin_cargar', v_sin,
     'hechas', v_hechas, 'vencidas', v_venc, 'flojos', v_flojos, 'tiempos', v_tiempos, 'aprendido', v_aprende,
-    'sugerencias', v_sug,
+    'sugerencias', v_sug, 'semanas', semanas_de_estudio(d), 'esperadas', notas_esperadas(),
     'proxima', jsonb_build_object('desde', greatest(d + 7, (now() at time zone tz_local())::date),
       'hasta', greatest(d + 13, (now() at time zone tz_local())::date + 6),
       'entregas', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'titulo', v.titulo, 'codigo', v.codigo,

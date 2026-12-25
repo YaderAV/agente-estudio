@@ -16,20 +16,28 @@ const ESTADOS = {
 };
 const chipEstado = (n) => h("span", { class: "chip " + ESTADOS[n.estado][0] }, ESTADOS[n.estado][1]);
 
-// t: {id, titulo, nota, peso_nota}. Devuelve true si se guardo.
+const num = (x) => (x == null || x === "" ? null : Number(x));
+
+// t: {id, titulo, nota, nota_esperada, peso_nota}. Devuelve true si se guardo.
 export const ponerNota = (t) => formulario({
-  titulo: t.titulo, sub: "La nota que sacaste, de 0 a 5. Déjala vacía para borrarla.",
-  campos: [[
-    { n: "nota", rotulo: "Nota", tipo: "numero", min: 0, max: 5, paso: "any", valor: t.nota },
-    { n: "peso", rotulo: "Peso en la nota final (%)", tipo: "numero", min: 0, max: 100, paso: "any", valor: t.peso_nota }]],
-  al: async (v) => {
-    avisar((await enviar(`/tareas/${t.id}/nota`, v)).mensaje);
+  titulo: t.titulo,
+  sub: t.nota == null ? "De 0 a 5. Si todavía no sale, escribe la que crees que sacaste y luego las comparas."
+    : "La nota que sacaste, de 0 a 5. Déjala vacía para borrarla.",
+  campos: [
+    t.nota == null ? { n: "esperada", rotulo: "La que esperas", tipo: "numero", min: 0, max: 5, paso: "any", valor: t.nota_esperada } : null,
+    [{ n: "nota", rotulo: "Nota", tipo: "numero", min: 0, max: 5, paso: "any", valor: t.nota },
+      { n: "peso", rotulo: "Peso en la nota final (%)", tipo: "numero", min: 0, max: 100, paso: "any", valor: t.peso_nota }]],
+  al: async ({ esperada = null, ...v }) => {
+    let r = null;                           // la esperada va primero: con la nota puesta ya no se acepta
+    if (t.nota == null && esperada !== num(t.nota_esperada)) r = await enviar(`/tareas/${t.id}/nota-esperada`, { nota: esperada });
+    if (v.nota !== num(t.nota) || v.peso !== num(t.peso_nota)) r = await enviar(`/tareas/${t.id}/nota`, v);
+    if (r) avisar(r.mensaje);
     cambio();
     return true;
   },
 });
 
-export const botonNota = (t) => boton(t.nota == null ? "Nota" : nota(t.nota),
+export const botonNota = (t) => boton(t.nota != null ? nota(t.nota) : t.nota_esperada != null ? `Espero ${nota(t.nota_esperada)}` : "Nota",
   () => ponerNota(t).catch((e) => avisar(e.message, true)), "chico" + (t.nota == null ? " fantasma" : ""));
 
 const editarMeta = (n) => formulario({

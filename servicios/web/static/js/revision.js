@@ -9,6 +9,7 @@ import {
   cambio, sumarDias, diaSemana, DIAS, DIAS3, ir, hoy,
 } from "./nucleo.js";
 import { planear, verTarea } from "./acciones.js";
+import { nota } from "./notas.js";
 
 const tarjeta = (...x) => h("div", { class: "tarjeta" }, ...x);
 const lista = (filas) => tarjeta(h("div", { class: "lista" }, filas));
@@ -22,9 +23,9 @@ export const huboAlgo = (r) => r.minutos || r.tarjetas || r.practica.total || r.
 // Una barra por dia, con su cifra: el alto es relativo al mejor dia.
 function semana(dias) {
   const tope = Math.max(30, ...dias.map((d) => d.min));
-  return h("div", { class: "semana-barras" }, dias.map((d) => h("div", { title: `${DIAS[diaSemana(d.dia)]}: ${minTexto(d.min)}, ${d.tarjetas} tarjetas` },
-    h("span", { class: "pequeno tenue" }, d.min ? minTexto(d.min) : d.tarjetas ? `${d.tarjetas} tarj.` : ""),
-    h("i", { style: { height: `${Math.max(3, (d.min / tope) * 70)}px` }, class: d.min || d.tarjetas ? "" : "nada" }),
+  return h("div", { class: "semana-barras" }, dias.map((d) => h("div", { title: `${DIAS[diaSemana(d.dia)]}: ${minTexto(d.min)}, ${d.tarjetas} tarjetas, ${d.preguntas} preguntas` },
+    h("span", { class: "pequeno tenue" }, d.min ? minTexto(d.min) : d.tarjetas ? `${d.tarjetas} tarj.` : d.preguntas ? `${d.preguntas} preg.` : ""),
+    h("i", { style: { height: `${Math.max(3, (d.min / tope) * 70)}px` }, class: d.min || d.tarjetas || d.preguntas ? "" : "nada" }),
     h("span", { class: "pequeno suave" }, DIAS3[diaSemana(d.dia)]))));
 }
 
@@ -33,6 +34,23 @@ function comparacion(r) {
   const d = r.minutos - r.minutos_antes;
   return Math.abs(d) < 10 ? "igual que la anterior" : `${minTexto(Math.abs(d))} ${d > 0 ? "más" : "menos"} que la anterior`;
 }
+
+// Las ultimas semanas, una debajo de otra. Con una sola no hay que comparar.
+function semanaASemana(semanas) {
+  if (semanas.length < 2) return null;
+  const de = (a, b) => (b ? `${a} de ${b}` : "—");
+  const num = (x, tag = "td") => h(tag, { class: "num" }, x);
+  return seccion("Semana a semana", null, tarjeta(h("div", { class: "tabla-desliza" }, h("table", { class: "datos" },
+    h("thead", h("tr", h("th", "Semana"), ["Estudio", "Repaso", "Sesiones", "A tiempo"].map((x) => num(x, "th")))),
+    h("tbody", semanas.map((s) => h("tr", h("td", h("a", { href: `#/revision/${s.semana}` }, diaCorto(s.semana).slice(4))),
+      num(s.minutos ? minTexto(s.minutos) : "—"), num(s.dias_repaso ? `${s.dias_repaso} día${s.dias_repaso > 1 ? "s" : ""}` : "—"),
+      num(de(s.hechas, s.sesiones)), num(de(s.a_tiempo, s.clases)))))))),
+  h("p", { class: "pequeno suave" }, "Repaso: días con tarjetas o quices. Sesiones: las que cumpliste. A tiempo: clases cargadas en menos de 24 horas."));
+}
+
+const loEsperado = ({ evaluaciones, mensaje }) => (evaluaciones.length ? seccion("Lo que esperabas y lo que sacaste", null,
+  lista(evaluaciones.map((e) => fila(e.titulo, [e.codigo ? chipMateria(e.codigo) : null, `esperabas ${nota(e.esperada)}, sacaste ${nota(e.nota)}`]))),
+  mensaje ? h("p", { class: "pequeno suave" }, mensaje) : null) : null);
 
 export async function ver(lienzo, r0) {
   const pedida = /^\d{4}-\d{2}-\d{2}$/.test(r0.partes[1] || "") ? r0.partes[1] : null;
@@ -81,13 +99,15 @@ export async function ver(lienzo, r0) {
       lista(r.sin_cargar.map((c) => fila(c.materia, diaLargo(c.fecha))))));
   }
 
+  for (const s of [semanaASemana(r.semanas), loEsperado(r.esperadas)]) if (s) lienzo.append(s);
+
   const ajuste = h("input", { class: "campo", id: "ajuste", maxlength: 300, value: r.ajuste || "",
     placeholder: "Ej.: estudiar redes apenas llegue, antes de abrir el celular" });
   const guardar = async () => {
     avisar((await enviar("/revision", { semana: r.desde, ajuste: ajuste.value })).mensaje);
     cambio();
   };
-  lienzo.append(
+  lienzo.append(...[
     seccion("Un cambio para la próxima semana", null, tarjeta(
       h("label", { class: "pequeno suave", for: "ajuste" }, "Uno solo y concreto: qué, cuándo y dónde. Te lo recuerdo en la próxima revisión."), ajuste)),
     r.proxima.entregas.length ? seccion("Lo que viene", null, lista(r.proxima.entregas.map((e) =>
@@ -100,6 +120,6 @@ export async function ver(lienzo, r0) {
       sumarDias(r.proxima.hasta, 0) >= hoy() ? botonAccion(`Guardar y planear desde el ${diaCorto(r.proxima.desde)}`, async () => {
         await guardar();
         await planear(r.proxima.desde, 7);
-      }, "", "rayo") : null));
+      }, "", "rayo") : null)].filter(Boolean));
   return { fijo: true };                    // un repintado borraria lo escrito
 }

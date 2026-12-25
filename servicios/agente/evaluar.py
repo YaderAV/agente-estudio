@@ -83,7 +83,10 @@ def casos() -> list[tuple[str, str, object]]:
         ("cancela la cita con el odontologo", "editar_evento|?agenda",
          lambda a: a.get("eliminar") is True and contiene(a.get("evento"), "odont")),
         ("me saque 4.2 en el parcial de codigos", "poner_nota|?listar_pendientes",
-         lambda a: float(a.get("nota") or 0) == 4.2 and contiene(a.get("evaluacion"), "parcial")),
+         lambda a: float(a.get("nota") or 0) == 4.2 and contiene(a.get("evaluacion"), "parcial")
+         and not a.get("esperada")),
+        ("presente el parcial de redes, creo que saque como 3.5", "poner_nota|?listar_pendientes",
+         lambda a: float(a.get("nota") or 0) == 3.5 and a.get("esperada") is True),
         ("cuanto necesito para pasar redes?", "mis_notas",
          lambda a: contiene(a.get("materia"), "red", "7191")),
         ("como me fue esta semana con el estudio?", "mi_semana", lambda a: True),

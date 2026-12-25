@@ -41,6 +41,16 @@ def calificar(tarea_id: UUID, n: Nota):
     return una("select calificar_tarea(%s, %s::numeric, %s::numeric) as r", (tarea_id, n.nota, n.peso))["r"]
 
 
+class NotaEsperada(BaseModel):
+    nota: Optional[float] = Field(None, description="De 0 a 5. Vacia: la borra.")
+
+
+@router.post("/tareas/{tarea_id}/nota-esperada", tags=["notas"])
+def esperar(tarea_id: UUID, n: NotaEsperada):
+    """La que cree que saco, antes de ver la real: despues se comparan."""
+    return una("select esperar_nota(%s, %s::numeric) as r", (tarea_id, n.nota))["r"]
+
+
 class Meta(BaseModel):
     meta: Optional[float] = None
 

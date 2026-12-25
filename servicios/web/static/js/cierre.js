@@ -9,7 +9,7 @@ import {
   minTexto, avisar, vaciar, cambio,
 } from "./nucleo.js";
 import { confirmarPlan } from "./acciones.js";
-import { ponerNota } from "./notas.js";
+import { ponerNota, nota } from "./notas.js";
 
 const cuantos = (n, que) => `${n} ${que}${n === 1 ? "" : "s"}`;
 const lista = (filas) => h("div", { class: "tarjeta" }, h("div", { class: "lista" }, filas));
@@ -101,10 +101,12 @@ export async function ver(lienzo) {
     d.vencidas.length ? seccion("Se venció y sigue abierto", null, lista(d.vencidas.map((t) =>
       filaPendiente(t, "vencía " + cuando(t.fecha_limite, false), "Ya la hice", async () => {
         avisar((await enviar(`/tareas/${t.id}/completar`)).mensaje);
+        if (Number(t.peso_nota)) await ponerNota(t);      // recien presentado es cuando mejor se calcula
         return true;
       })))) : null,
     d.sin_nota.length ? seccion("¿Ya salió la nota?", null, lista(d.sin_nota.map((t) =>
-      filaPendiente(t, `${Number(t.peso_nota)}%`, "Poner nota", () => ponerNota(t))))) : null,
+      filaPendiente(t, `${Number(t.peso_nota)}%${t.nota_esperada == null ? "" : ` · esperas ${nota(t.nota_esperada)}`}`,
+        "Poner nota", () => ponerNota(t))))) : null,
     seccion("Qué aprendiste y qué te costó", null, h("div", { class: "tarjeta" },
       h("label", { class: "pequeno suave", for: "cierre-texto" }, "Una o dos frases. Recordarlo sin mirar ya es repasar."), texto)),
     seccion("Mañana y lo que viene", null, manana.length || d.por_repasar

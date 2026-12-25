@@ -67,11 +67,13 @@ function filaAgenda(a, ahora) {
 }
 
 function calor(actividad) {
-  const nivel = (d) => (!d.min && !d.tarjetas ? "" : d.min >= 120 ? "n4" : d.min >= 60 ? "n3" : d.min >= 25 || d.tarjetas >= 20 ? "n2" : "n1");
+  const nivel = (d) => (!d.min && !d.tarjetas && !d.preguntas ? "" : d.min >= 120 ? "n4" : d.min >= 60 ? "n3"
+    : d.min >= 25 || d.tarjetas + d.preguntas >= 20 ? "n2" : "n1");
+  const que = (d) => [minTexto(d.min), d.tarjetas && `${d.tarjetas} tarjetas`, d.preguntas && `${d.preguntas} preguntas`].filter(Boolean).join(", ");
   const huecos = actividad.length ? (diaSemana(actividad[0].dia) + 6) % 7 : 0;   // la semana empieza en lunes
   return h("div", { class: "calor", role: "img", "aria-label": "Minutos de estudio por día en las últimas 12 semanas" },
     Array.from({ length: huecos }, () => h("i", { style: { visibility: "hidden" } })),
-    actividad.map((d) => h("i", { class: nivel(d), title: `${diaLargo(d.dia)}: ${minTexto(d.min)}${d.tarjetas ? `, ${d.tarjetas} tarjetas` : ""}` })));
+    actividad.map((d) => h("i", { class: nivel(d), title: `${diaLargo(d.dia)}: ${que(d)}` })));
 }
 
 export async function ver(lienzo) {
@@ -117,7 +119,7 @@ export async function ver(lienzo) {
     ficha({ numero: minTexto(e.min_hoy), rotulo: "estudiado hoy", barra: e.meta_min_dia ? e.min_hoy / e.meta_min_dia : 0,
       nota: `${minTexto(e.min_semana)} esta semana` }),
     ficha({ numero: e.racha_dias, rotulo: e.racha_dias === 1 ? "día de racha" : "días de racha",
-      nota: `${e.tarjetas_semana} tarjetas esta semana` }),
+      nota: `${e.tarjetas_semana} tarjetas${e.preguntas_semana ? ` y ${e.preguntas_semana} preguntas` : ""} esta semana` }),
     pc ? ficha({ numero: hora(pc.inicio), rotulo: pc.materia, enlace: `#/cursos/${pc.codigo}`,
       nota: `${cuando(pc.inicio, false)}${pc.salon ? ` · salón ${pc.salon}` : ""}` }) : null,
     ficha({ numero: t.propuestas, rotulo: "por revisar en la bandeja", enlace: "#/bandeja",

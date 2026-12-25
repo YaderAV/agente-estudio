@@ -107,10 +107,12 @@ TOOLS = [
 
     {"name": "poner_nota",
      "description": "Anota la nota que saco en una evaluacion ya creada: 'me saque 4.2 en el "
-                    "parcial de redes'. Responde como queda la materia.",
+                    "parcial de redes'. Responde como queda la materia. Si la nota no ha salido y "
+                    "solo dice cuanto cree que saco, esperada=true.",
      "parameters": {"type": "object", "properties": {
          "evaluacion": _s("Titulo o id de la tarea, con la materia si la dijo"),
          "nota": {"type": "number", "description": "De 0 a 5"},
+         "esperada": {"type": "boolean", "description": "true si es la que cree o espera, no la real"},
          "peso_nota": {"type": "number", "description": "Porcentaje, solo si lo dice"}},
          "required": ["evaluacion", "nota"]}},
 
@@ -478,10 +480,14 @@ def fmt_semana(r: Any) -> str:
         out.append(f"Sesiones cumplidas: {s['hechas']} de {s['total']}.")
     if p["total"]:
         out.append(f"Preguntas bien: {p['aciertos']} de {p['total']}. Cayo en {p['caidas']} de {p['trampas']} trampas.")
+    if r["semanas"] and r["semanas"][0]["semana"] == r["desde"] and r["semanas"][0]["clases"]:
+        out.append(f"Clases cargadas en menos de 24 horas: {r['semanas'][0]['a_tiempo']} de {r['semanas'][0]['clases']}.")
     if r["hechas"]:
         out.append("Termino: " + "; ".join(t["titulo"] for t in r["hechas"]) + ".")
     if r["ajuste_anterior"]:
         out.append(f"Lo que queria cambiar: {r['ajuste_anterior']}.")
+    if r["esperadas"]["mensaje"]:
+        out.append(f"Notas: {r['esperadas']['mensaje']}")
     out += [f"Sugerencia: {x['texto']}" for x in r["sugerencias"]]
     return "\n".join(out)
 
@@ -815,6 +821,8 @@ def _despachar(nombre: str, a: dict) -> str:
                                       "esfuerzo_est_min", "peso_nota", "estado", "descripcion")}))
         case "poner_nota":
             tid = _resolver("tareas", a.get("evaluacion"), incluir_cerradas=True)
+            if a.get("esperada") is True:
+                return _accion(_post(f"/tareas/{tid}/nota-esperada", {"nota": a["nota"]}))
             return _accion(_post(f"/tareas/{tid}/nota", {"nota": a["nota"], "peso": a.get("peso_nota")}))
         case "mis_notas":
             return fmt_notas(_get(f"/notas/{quote(a['materia'], safe='')}") if a.get("materia") else _get("/notas"))

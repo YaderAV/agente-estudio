@@ -14,6 +14,11 @@ alter table tareas drop constraint if exists tarea_nota_valida;
 alter table tareas add constraint tarea_nota_valida check (nota between 0 and 5);
 comment on column tareas.nota is 'Nota obtenida, de 0 a 5. Vacia: aun no ha salido.';
 
+alter table tareas add column if not exists nota_esperada numeric(4,2);
+alter table tareas drop constraint if exists tarea_nota_esperada_valida;
+alter table tareas add constraint tarea_nota_esperada_valida check (nota_esperada between 0 and 5);
+comment on column tareas.nota_esperada is 'La que el estudiante cree que saco, escrita antes de ver la real.';
+
 alter table materias add column if not exists meta_nota numeric(4,2);
 alter table materias drop constraint if exists materia_meta_valida;
 alter table materias add constraint materia_meta_valida check (meta_nota between 0 and 5);
@@ -41,11 +46,11 @@ language sql stable
 set search_path = public
 as $$
   with ev as (
-    select t.id, t.titulo, t.tipo, t.estado, t.fecha_limite, t.peso_nota as peso, t.nota
+    select t.id, t.titulo, t.tipo, t.estado, t.fecha_limite, t.peso_nota as peso, t.nota, t.nota_esperada as esperada
     from tareas t
     left join tareas p on p.id = t.parent_id and p.estado <> 'cancelada'
     where t.materia_id = p_materia_id and t.estado <> 'cancelada'
-      and (t.peso_nota > 0 or t.nota is not null) and coalesce(p.peso_nota, 0) = 0
+      and (t.peso_nota > 0 or t.nota is not null or t.nota_esperada is not null) and coalesce(p.peso_nota, 0) = 0
   ),
   s as (
     select m.id, m.codigo, m.nombre, m.color, m.meta_nota,
@@ -128,12 +133,13 @@ returns jsonb
 language plpgsql
 set search_path = public
 as $$
-declare v tareas; v_n jsonb;
+declare v tareas; v_n jsonb; v_antes numeric;
 begin
   select * into v from tareas where id = p_tarea_id;
   if not found then
     return jsonb_build_object('ok', false, 'error', 'No existe esa tarea.');
   end if;
+  v_antes := v.nota;
   if v.materia_id is null then
     return jsonb_build_object('ok', false, 'error', format('"%s" no es de ninguna materia: no lleva nota.', v.titulo));
   end if;
@@ -153,12 +159,40 @@ begin
 
   v_n := notas_de(v.materia_id);
   return jsonb_build_object('ok', true, 'notas', v_n, 'mensaje',
-    case when p_nota is null then format('"%s" quedó sin nota.', v.titulo)
-         else format('"%s": %s. ', v.titulo, texto_nota(p_nota)) ||
+    case when p_nota is null and v_antes is null then format('"%s": porcentaje guardado.', v.titulo)
+         when p_nota is null then format('"%s" quedó sin nota.', v.titulo)
+         else format('"%s": %s%s. ', v.titulo, texto_nota(p_nota),
+                     case when v.nota_esperada is not null then format(' (esperabas %s)', texto_nota(v.nota_esperada)) else '' end) ||
               case when coalesce(v.peso_nota, 0) = 0
                    then 'Falta su porcentaje para contarla.' else v_n ->> 'mensaje' end end);
 end $$;
 comment on function calificar_tarea is 'Pone (o borra, con null) la nota de una evaluacion y devuelve como queda la materia.';
+
+
+-- Decir cuanto esperas antes de ver la nota, y comparar despues, ensena a
+-- calcular que tan preparado llegas a un parcial.
+create or replace function esperar_nota(p_tarea_id uuid, p_nota numeric) returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare v tareas;
+begin
+  select * into v from tareas where id = p_tarea_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'No existe esa tarea.');
+  end if;
+  if p_nota not between 0 and 5 then
+    return jsonb_build_object('ok', false, 'error', 'La nota va de 0 a 5.');
+  end if;
+  if v.nota is not null then
+    return jsonb_build_object('ok', false, 'error', format('"%s" ya tiene nota: %s.', v.titulo, texto_nota(v.nota)));
+  end if;
+  update tareas set nota_esperada = p_nota where id = p_tarea_id;
+  return jsonb_build_object('ok', true, 'mensaje', case when p_nota is null
+    then format('"%s" quedó sin nota esperada.', v.titulo)
+    else format('Anotado: en "%s" esperas %s. Cuando salga la nota las comparamos.', v.titulo, texto_nota(p_nota)) end);
+end $$;
+comment on function esperar_nota is 'Anota (o borra, con null) la nota que el estudiante espera en una evaluacion que aun no la tiene.';
 
 
 create or replace function fijar_meta(p_materia_id uuid, p_meta numeric) returns jsonb
@@ -221,11 +255,11 @@ as $$
                  where estado = 'hecha' and (completada_en at time zone tz_local())::date = d.dia)),
     'vencidas', (
       select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'titulo', a.titulo, 'codigo', a.codigo,
-               'fecha_limite', a.fecha_limite) order by a.fecha_limite), '[]')
+               'tipo', a.tipo, 'peso_nota', a.peso_nota, 'fecha_limite', a.fecha_limite) order by a.fecha_limite), '[]')
       from abiertas a where a.fecha_limite < now()),
     'sin_nota', (
       select coalesce(jsonb_agg(to_jsonb(x)), '[]') from (
-        select t.id, t.titulo, t.tipo, m.codigo, t.peso_nota, t.nota, t.fecha_limite
+        select t.id, t.titulo, t.tipo, m.codigo, t.peso_nota, t.nota, t.nota_esperada, t.fecha_limite
         from tareas t
         join materias m on m.id = t.materia_id
         join semestres s on s.id = m.semestre_id

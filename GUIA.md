@@ -903,13 +903,19 @@ meta. Lo que no hayas registrado cuenta como "por calificar". La nota para pasar
 la nota final: si tu universidad lo hace, es margen a tu favor. También por el chat: "me saqué 4.2 en el parcial de
 redes", "¿cuánto necesito para pasar redes?".
 
+**La nota que esperas.** Al salir de un parcial, escribe en ese mismo botón la que crees que sacaste ("creo que me saqué
+3.5 en el parcial de redes"). Cuando salga la de verdad, la revisión de la semana las compara. Con tres evaluaciones te
+dice si sueles esperar de más: es la señal de que conviene un simulacro antes del siguiente.
+
 **Cierre.** En **Hoy → Cerrar el día** marcas qué sesiones hiciste (con los minutos de verdad) y cuáles no, y
 escribes de memoria qué aprendiste. Lo que faltó se vuelve a repartir en las dos semanas siguientes, y ahí mismo lo
 confirmas. Hasta las 4 a. m. se cierra el día anterior.
 
 **Revisión de la semana.** De domingo a martes sale en **Hoy**; el resto de días, en **Hoy → Actividad de estudio →
 Revisar la semana**. Muestra cuánto estudiaste, qué cumpliste, qué te falla y como mucho tres sugerencias. Escribes un
-solo cambio para la semana que viene y la siguiente revisión te lo recuerda. Por el chat: "¿cómo me fue esta semana?".
+solo cambio para la semana que viene y la siguiente revisión te lo recuerda. **Semana a semana** pone lado a lado las
+últimas ocho: estudio, días de repaso, sesiones cumplidas y clases cargadas en menos de 24 horas. Ahí se ve si vas
+mejorando. Por el chat: "¿cómo me fue esta semana?".
 
 **Tiempos.** Si no escribes cuánto te toma una entrega, el plan usa lo que tardaste en las de ese tipo: por eso importan
 los minutos reales del cierre. Necesita al menos tres terminadas; antes usa valores generales (un taller, 2 horas). Si

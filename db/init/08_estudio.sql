@@ -934,9 +934,21 @@ cross join lateral (
 order by m.codigo;
 
 
+-- En plpgsql porque la tabla preguntas se crea despues (17_practica.sql).
+create or replace function preguntas_por_dia() returns table (dia date, cuantas int)
+language plpgsql stable
+set search_path = public
+as $$
+begin
+  return query select (p.respondida_en at time zone tz_local())::date, count(*)::int
+  from preguntas p where p.respondida_en is not null group by 1;
+end $$;
+comment on function preguntas_por_dia is 'Preguntas de quiz respondidas cada dia.';
+
+
 -- Actividad de estudio de las ultimas 12 semanas, dia por dia (los
 -- dias sin nada tambien salen, con ceros): minutos de sesiones
--- completadas y tarjetas repasadas.
+-- completadas, tarjetas repasadas y preguntas de quiz respondidas.
 create or replace view v_actividad_estudio as
 with dias as (
   select g::date as dia
@@ -957,10 +969,12 @@ rep as (
 )
 select d.dia,
        coalesce(s.minutos, 0)  as minutos_estudio,
-       coalesce(r.tarjetas, 0) as tarjetas
+       coalesce(r.tarjetas, 0) as tarjetas,
+       coalesce(p.cuantas, 0)  as preguntas
 from dias d
 left join ses s on s.dia = d.dia
 left join rep r on r.dia = d.dia
+left join preguntas_por_dia() p on p.dia = d.dia
 order by d.dia;
 
 

@@ -790,6 +790,16 @@ begin
   assert (fijar_preferencia('nota_minima', '3,5') ->> 'ok')::boolean, 'acepta la coma';
   assert not (fijar_preferencia('nota_meta', '7') ->> 'ok')::boolean, 'no hay un 7';
   assert exists (select 1 from jsonb_array_elements(resumen_notas()) x where x ->> 'codigo' = 'TST3003'), 'sale en el resumen';
+
+  -- la esperada se escribe antes de ver la nota, no cuenta y despues se compara
+  update tareas set nota_esperada = null;
+  assert (esperar_nota(b, 4.5) ->> 'ok')::boolean and (notas_de(v_m) ->> 'evaluado')::numeric = 70, 'esperar no es calificar';
+  assert notas_de(v_m) -> 'evaluaciones' @> jsonb_build_array(jsonb_build_object('id', b, 'esperada', 4.5)), 'se ve en la materia';
+  assert calificar_tarea(b, 3.5, 30) ->> 'mensaje' like '%3,50 (esperabas 4,50)%', 'compara al calificar';
+  assert not (esperar_nota(b, 2) ->> 'ok')::boolean and not (esperar_nota(c, 5.5) ->> 'ok')::boolean, 'ni tarde ni fuera de rango';
+  assert notas_esperadas() ->> 'mensaje' is null and jsonb_array_length(notas_esperadas() -> 'evaluaciones') = 1, 'con una no se concluye nada';
+  update tareas set nota = 3.5, nota_esperada = 4.5 where id in (a, c);
+  assert notas_esperadas() ->> 'mensaje' like 'Sueles esperar 1,00 más%', notas_esperadas()::text;
 end $$;
 
 \echo '34. cierre del dia: marca, repone lo que falto y no deja nada a medias'
@@ -867,7 +877,7 @@ end $$;
 
 \echo '36. revision semanal: cuenta la semana y recuerda el cambio'
 do $$
-declare d date := semana_de_revision() - 7; v_t uuid; v_c timestamptz; j jsonb; i int;
+declare d date := semana_de_revision() - 7; v_t uuid; v_c timestamptz; j jsonb; i int; v_m uuid; v_s semestres;
 begin
   assert extract(isodow from semana_de_revision()) = 1 and dia_de_cierre() - semana_de_revision() between 2 and 8, 'la semana que toca';
   delete from sesiones_estudio; delete from cierres; delete from revisiones; delete from repasos;
@@ -884,8 +894,11 @@ begin
   insert into cierres (fecha, texto) values (d + 6, 'dentro'), (d + 7, 'fuera');
   update tareas set estado = 'hecha', esfuerzo_real_min = 150 where id = v_t;
   update tareas set completada_en = (d + 1)::timestamp at time zone tz_local() where id = v_t;
+  update preguntas set respondida_en = (d + 4 + time '12:00') at time zone tz_local()
+  where id = (select p.id from preguntas p join quices q on q.id = p.quiz_id where q.titulo = 'Quiz de prueba' and p.respondida_en is not null limit 1);
 
   j := revision_semanal(d + 3);
+  assert (j ->> 'dias_estudio')::int = 2 and (j -> 'dias' -> 4 ->> 'preguntas')::int = 1, 'un quiz tambien es estudiar: ' || (j ->> 'dias');
   assert j ->> 'desde' = d::text and j ->> 'hasta' = (d + 6)::text and not (j ->> 'en_curso')::boolean, 'cualquier dia lleva a su semana';
   assert j -> 'sesiones' = '{"total": 4, "hechas": 1, "omitidas": 2, "sin_marcar": 1}', j ->> 'sesiones';
   assert (j ->> 'minutos')::int = 60 and (j ->> 'minutos_antes')::int = 20 and jsonb_array_length(j -> 'dias') = 7, 'minutos';
@@ -897,6 +910,24 @@ begin
   assert revision_semanal(d) ->> 'ajuste' = 'menos horas', 'guarda el cambio';
   assert revision_semanal(d + 7) ->> 'ajuste_anterior' = 'menos horas', 'y lo recuerda en la siguiente';
   assert not (guardar_revision(d + 1) ->> 'ok')::boolean and not (guardar_revision(d + 70) ->> 'ok')::boolean, 'solo semanas que ya empezaron';
+
+  -- clases del lunes (8 a 10) y el miercoles: a tiempo es en las 24 horas siguientes
+  select * into v_s from semestres where nombre = 'Semestre de prueba';
+  select id into v_m from materias where codigo = 'TST1001' and semestre_id = v_s.id;
+  update semestres set fecha_inicio = d - 1, fecha_fin = d + 6 where id = v_s.id;
+  insert into sesiones_clase (materia_id, fecha, creado_en) values (v_m, d, (d + 1 + time '09:00') at time zone tz_local());
+  j := revision_semanal(d);
+  i := case when es_dia_libre(d + 2) then 0 else 1 end;
+  assert (j ->> 'clases')::int = 1 + i and jsonb_array_length(j -> 'sin_cargar') = i, 'falta la del miercoles: ' || (j ->> 'sin_cargar');
+  assert j -> 'semanas' -> 0 @> jsonb_build_object('semana', d, 'minutos', 60, 'dias_repaso', 1, 'sesiones', 4, 'hechas', 1, 'clases', 1 + i, 'a_tiempo', 1), j ->> 'semanas';
+  assert j -> 'semanas' -> 1 @> jsonb_build_object('semana', d - 7, 'minutos', 20, 'clases', 0), 'y la anterior, debajo';
+  update sesiones_clase set creado_en = (d + 1 + time '11:00') at time zone tz_local() where materia_id = v_m and fecha = d;
+  insert into dias_libres (fecha) values (d + 2) on conflict do nothing;
+  j := revision_semanal(d);
+  assert j -> 'semanas' -> 0 @> '{"clases": 1, "a_tiempo": 0}' and j -> 'sin_cargar' = '[]', 'cargada tarde, y en dia libre no hubo clase';
+  delete from dias_libres where fecha = d + 2;
+  delete from sesiones_clase where materia_id = v_m and fecha = d;
+  update semestres set fecha_inicio = v_s.fecha_inicio, fecha_fin = v_s.fecha_fin where id = v_s.id;
 end $$;
 
 \echo '37. orden de estudio: cada tema despues de lo que necesita'
