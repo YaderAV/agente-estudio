@@ -5,13 +5,15 @@
 // llega al navegador hasta que contestas, y de un simulacro no llega
 // nada hasta entregarlo. Antes de saber si acertaste dices que tan
 // seguro estabas; lo que fallas o adivinas queda como tarjeta.
+// Las pruebas del mapa (ubicacion, reto, Explicamelo y las que vuelven)
+// se contestan aqui mismo.
 // =============================================================
 
 import {
-  h, ico, api, agente, enviar, boton, botonAccion, chipMateria, vacio, seccion, haceCuanto, md, reloj,
+  h, ico, api, agente, enviar, boton, botonAccion, chipMateria, vacio, seccion, haceCuanto, diaCorto, md, reloj,
   avisar, confirmar, ir, estado, archivoDe, guardado, vaciar,
 } from "./nucleo.js";
-import { generarQuiz } from "./acciones.js";
+import { generarQuiz, vueltaDe } from "./acciones.js";
 
 const CONFIANZA = [[1, "Adiviné", "no estoy seguro"], [2, "Dudo", "creo que sí"], [3, "Seguro", "lo sé"]];
 const LETRAS = ["A", "B", "C", "D"];
@@ -64,18 +66,21 @@ export function portada(p) {
 
 // ---------- un quiz ----------
 
-function fuente(p) {
+function fuente(p, antes = "De: ") {
   if (!p.fuente) return null;
   const href = p.fuente_clase ? `#/clase/${p.fuente_clase}?t=${p.fuente_seg || 0}`
     : p.fuente_material ? archivoDe(p.fuente_material) + (p.fuente_pagina ? `#page=${p.fuente_pagina}` : "") : null;
-  return h("p", { class: "pequeno suave" }, "De: ",
+  return h("p", { class: "pequeno suave" }, antes,
     href ? h("a", { href, target: "_blank", rel: "noopener noreferrer" }, p.fuente) : p.fuente);
 }
 
 export async function quiz(lienzo, r) {
   let q = await api(`/practica/quices/${r.partes[1]}`);
-  const simulacro = q.tipo === "simulacro";
-  const pendiente = () => q.preguntas.findIndex((p) => !p.respondida);
+  // A ciegas: no se sabe como va hasta entregarlo (simulacro, ubicacion y reto).
+  const ciego = q.a_ciegas, ubicacion = q.tipo === "ubicacion", explicacion = q.tipo === "explicacion";
+  const volver = vueltaDe(q.id) || (["ubicacion", "reto", "explicacion", "otra_vez"].includes(q.tipo) ? `#/mapa/${q.codigo}` : "#/estudio");
+  const enBlanco = new Set();        // "No lo se": se dejan atras, pero se puede volver a ellas
+  const pendiente = () => q.preguntas.findIndex((p) => !p.respondida && !enBlanco.has(p.id));
   let i = Math.max(0, pendiente()), elegida = null, ocupado = false;
   const borradores = {};
   const caja = h("div", { class: "repaso" });
@@ -106,19 +111,21 @@ export async function quiz(lienzo, r) {
       actualizar(await agente("/generar/correccion", { metodo: "POST",
         cuerpo: { pregunta: p.id, texto: borradores[p.id] || "", confianza } }));
     }
-    if (simulacro) avanzar();
+    if (ciego) avanzar();
   });
   const entregar = async () => {
-    const faltan = q.preguntas.filter((p) => !p.respondida).length;
-    if (faltan && !(await confirmar("¿Entregar el simulacro?", `Te faltan ${faltan}; cuentan como falladas.`, "Entregar"))) return;
-    await conCuidado(async () => actualizar(await enviar(`/practica/quices/${q.id}/terminar`)));
-    i = 0;
-    pintar();
+    const faltan = q.preguntas.filter((p) => !p.respondida && !enBlanco.has(p.id)).length;
+    if (faltan && !(await confirmar(ubicacion ? "¿Terminar la ubicación?" : q.tipo === "reto" ? "¿Entregar el reto?" : "¿Entregar el simulacro?",
+      `Te faltan ${faltan}; ${ubicacion ? "quedan como “aún no lo sé”" : "cuentan como falladas"}.`, "Entregar"))) return;
+    await conCuidado(async () => {
+      actualizar(await enviar(`/practica/quices/${q.id}/terminar`));
+      i = q.preguntas.length;           // primero como le fue; las respuestas se revisan desde ahi
+    });
   };
   function avanzar() {
     elegida = null;
-    const sig = q.preguntas.findIndex((p, k) => k > i && !p.respondida);
-    i = sig >= 0 ? sig : pendiente() >= 0 ? pendiente() : Math.min(i + 1, q.preguntas.length);
+    const sig = q.preguntas.findIndex((p, k) => k > i && !p.respondida && !enBlanco.has(p.id));
+    i = sig >= 0 ? sig : pendiente() >= 0 ? pendiente() : ciego ? q.preguntas.length : Math.min(i + 1, q.preguntas.length);
   }
   const irA = (k) => { i = k; elegida = null; pintar(); };
 
@@ -135,7 +142,8 @@ export async function quiz(lienzo, r) {
   }
 
   function abierta(p) {
-    const area = h("textarea", { class: "campo", rows: 7, placeholder: "Escribe tu solución, con los pasos.", disabled: ocupado,
+    const area = h("textarea", { class: "campo", rows: explicacion ? 10 : 7, disabled: ocupado,
+      placeholder: explicacion ? "Escríbelo como se lo contarías: no hace falta que quede bonito." : "Escribe tu solución, con los pasos.",
       oninput: (e) => {
         const antes = !!(borradores[p.id] || "").trim(), ahora = !!e.target.value.trim();
         borradores[p.id] = e.target.value;
@@ -146,41 +154,62 @@ export async function quiz(lienzo, r) {
     borradores[p.id] = area.value;
     return [
       p.intentos.map((t, k) => h("div", { class: "intento" },
-        h("div", { class: "pequeno tenue" }, `Intento ${k + 1}`),
+        h("div", { class: "pequeno tenue" }, `Intento ${k + 1}`, t.de ? ` · ${t.cubre} de ${t.de} ideas` : ""),
         p.respondida ? h("div", { style: { whiteSpace: "pre-wrap" } }, t.texto) : null,
-        t.comentario ? h("div", { class: "correccion " + (t.ok ? "bien" : "mal") }, md(t.comentario)) : null)),
+        t.comentario ? h("div", { class: "correccion " + (t.ok ? "bien" : explicacion ? "duda" : "mal") }, md(t.comentario),
+          t.hueco ? fuente(t.hueco, "Se explicó en: ") : null) : null)),
       p.respondida ? null : area];
   }
 
   function confianza(p) {
     const lista = p.tipo === "opcion" ? elegida != null : !!(borradores[p.id] || "").trim();
+    if (explicacion) {
+      return [
+        ocupado ? h("p", { class: "pequeno", style: { margin: "14px 0 0", textAlign: "center" } }, "Leyendo tu explicación…") : null,
+        h("div", { class: "notas una" }, h("button", { class: "boton primario", type: "button", disabled: !lista || ocupado, onclick: () => responder(2) },
+          p.intentos.length ? "Completé lo que faltaba" : "Así se lo explicaría"))];
+    }
     return [
       h("p", { class: "pequeno pide-confianza" + (lista ? "" : " tenue"), style: { margin: "14px 0 0", textAlign: "center" } },
         ocupado ? "Revisando…" : p.intentos.length ? "Corrígelo y envíalo otra vez. ¿Qué tan seguro estás?" : "¿Qué tan seguro estás? Al elegir se envía tu respuesta."),
       h("div", { class: "notas tres" }, CONFIANZA.map(([n, t1, t2]) =>
-        h("button", { class: "boton", type: "button", disabled: !lista || ocupado, onclick: () => responder(n) }, h("span", t1), h("small", t2))))];
+        h("button", { class: "boton", type: "button", disabled: !lista || ocupado, onclick: () => responder(n) }, h("span", t1), h("small", t2)))),
+      ubicacion ? h("div", { style: { textAlign: "center", marginTop: "8px" } },
+        boton("No lo sé todavía", () => { enBlanco.add(p.id); avanzar(); pintar(); }, "fantasma")) : null];
   }
 
   function final() {
-    const total = q.preguntas.length;
+    const total = q.preguntas.length, bien = q.aciertos;
     const mal = q.preguntas.filter((p) => p.tarjeta).length;
+    const alRepaso = mal ? `${mal === 1 ? "Una pregunta quedó" : mal + " preguntas quedaron"} en tu repaso.` : null;
+    const temas = [...new Set(q.preguntas.filter((p) => !p.acierto).map((p) => p.tema))].filter(Boolean).join(", ");
+    const [titulo, texto] = {
+      ubicacion: () => [`Ya sabes ${bien} de ${total}`, bien ? "Quedaron ganadas en el mapa, y lo que esos temas necesitan aparece como “quizá ya lo sabes”. Con otra ronda se afina."
+        : "Entonces el camino empieza por el principio. Lo que no sabías no cuenta en contra."],
+      reto: () => (bien >= 0.8 * total ? ["¡Nivel superado!", `Acertaste ${bien} de ${total} casos nuevos.`]
+        : [`${bien} de ${total}`, `Para superar el nivel hacen falta ${Math.ceil(0.8 * total)}. Flojeó: ${temas}.`]),
+      explicacion: () => (bien ? ["Lo explicaste completo", q.preguntas[0].intentos.at(-1)?.comentario]
+        : ["Todavía hay un hueco", "Las ideas quedaron en tu repaso. Mira dónde se explicaron y vuelve a contarlo otro día."]),
+      otra_vez: () => [`${bien} de ${total}`, bien === total ? "Las recordaste con días de por medio: así se fijan." : alRepaso],
+    }[q.tipo]?.() || [`${bien} de ${total}`, alRepaso || "Nada para repasar de este quiz."];
     return h("div", { class: "naipe", color: q.color, style: { textAlign: "center", justifyItems: "center" } },
-      h("div", { class: "pregunta" }, `${q.aciertos} de ${total}`),
-      h("p", { class: "suave" }, mal ? `${mal === 1 ? "Una pregunta quedó" : mal + " preguntas quedaron"} en tu repaso.` : "Nada para repasar de este quiz."),
+      h("div", { class: "pregunta" }, titulo), texto ? h("p", { class: "suave" }, texto) : null,
       h("div", { class: "fila envuelve", style: { justifyContent: "center" } },
-        boton("Revisar las respuestas", () => irA(0)),
-        h("a", { class: "boton", href: "#/estudio/repaso" }, "Ir al repaso"),
-        h("a", { class: "boton primario", href: "#/estudio" }, "Volver a Estudio")));
+        boton(explicacion ? "Ver las ideas" : "Revisar las respuestas", () => irA(0)),
+        mal ? h("a", { class: "boton", href: "#/estudio/repaso" }, "Ir al repaso") : null,
+        ubicacion ? botonAccion("Otra ronda", () => generarQuiz({ tipo: "ubicacion", materia: q.codigo }), "", "mapa") : null,
+        h("a", { class: "boton primario", href: volver }, volver.startsWith("#/mapa") ? "Ver en el mapa" : volver.startsWith("#/estudio") ? "Volver a Estudio" : "Volver")));
   }
 
   function pintar() {
-    const puntos = h("div", { class: "fila envuelve", style: { gap: "5px", marginBottom: "12px" } }, q.preguntas.map((p, k) =>
+    const puntos = q.preguntas.length === 1 ? null : h("div", { class: "fila envuelve", style: { gap: "5px", marginBottom: "12px" } }, q.preguntas.map((p, k) =>
       h("button", { class: "num-pregunta" + (k === i ? " actual" : "") + (p.acierto === true ? " bien" : p.acierto === false ? " mal" : p.respondida ? " hecha" : ""),
         type: "button", "aria-label": `Pregunta ${k + 1}`, onclick: () => irA(k) }, k + 1)));
     const p = q.preguntas[i];
     if (!p) {
       vaciar(caja, puntos, q.terminado_en ? final()
-        : h("div", { class: "naipe" }, "Terminaste las preguntas.", boton("Entregar", entregar, "primario")));
+        : h("div", { class: "naipe" }, h("p", "Terminaste las preguntas.", enBlanco.size ? ` Dejaste ${enBlanco.size} en blanco: puedes volver a ${enBlanco.size === 1 ? "ella" : "ellas"} arriba.` : ""),
+          h("div", boton("Entregar", entregar, "primario"))));
       return;
     }
     const revelada = p.acierto !== undefined;
@@ -190,10 +219,15 @@ export async function quiz(lienzo, r) {
         h("div", { class: "enunciado" }, md(p.enunciado)),
         p.tipo === "opcion" ? opciones(p) : abierta(p),
         revelada ? h("div", { class: "respuesta" },
-          h("b", p.acierto ? "Correcto" : p.tipo === "abierta" ? "Solución" : p.respuesta ? "No era esa" : "Quedó en blanco"),
+          h("b", explicacion ? "Lo que no podía faltar" : p.acierto ? "Correcto" : p.tipo === "abierta" ? "Solución" : p.respuesta ? "No era esa" : "Quedó en blanco"),
+          p.antes && !p.acierto && p.antes.dijiste === p.opciones?.[p.respuesta - 1]
+            ? h("p", { class: "pequeno suave" }, `Es lo mismo que respondiste el ${diaCorto(p.antes.en)}.`)
+            : p.antes && p.acierto ? h("p", { class: "pequeno suave" }, `El ${diaCorto(p.antes.en)} habías dicho: “${p.antes.dijiste}”.`) : null,
           p.trampa && p.respuesta === p.trampa_opcion
             ? h("div", { class: "correccion mal" }, h("b", "Caíste en la trampa. "), md(p.trampa)) : null,
-          md(p.solucion),
+          p.rubrica ? h("div", { class: "lista" }, p.rubrica.map((x, k) => h("div", { class: "item" },
+            h("span", { class: "chip" + (p.intentos.at(-1)?.ideas?.includes(k + 1) ? " ok" : "") }, p.intentos.at(-1)?.ideas?.includes(k + 1) ? "✓" : "○"),
+            h("div", { class: "crece" }, x.idea, fuente(x))))) : md(p.solucion),
           p.trampa && p.respuesta !== p.trampa_opcion
             ? h("div", { class: "pequeno suave" }, h("b", `La trampa era la ${LETRAS[p.trampa_opcion - 1]}. `), md(p.trampa)) : null,
           fuente(p),
@@ -201,22 +235,22 @@ export async function quiz(lienzo, r) {
       p.respondida ? null : confianza(p),
       h("div", { class: "fila entre", style: { marginTop: "14px" } },
         !p.respondida && p.tipo === "abierta" && p.intentos.length
-          ? boton("Ver la solución", () => conCuidado(async () => actualizar(await enviar(`/practica/preguntas/${p.id}/solucion`))), "fantasma", "ojo") : h("span"),
-        simulacro && !q.terminado_en ? boton("Entregar", entregar, "") : null,
+          ? boton(explicacion ? "Ver las ideas que faltan" : "Ver la solución", () => conCuidado(async () => actualizar(await enviar(`/practica/preguntas/${p.id}/solucion`))), "fantasma", "ojo") : h("span"),
+        ciego && !q.terminado_en ? boton("Entregar", entregar, "") : null,
         p.respondida ? boton(q.terminado_en && i === q.preguntas.length - 1 ? "Ver resultado" : "Siguiente",
           () => { if (q.terminado_en) i++; else avanzar(); elegida = null; pintar(); }, "primario", "der") : null));
   }
 
   lienzo.append(h("div", { class: "cabecera" },
     h("div", h("h1", q.titulo), h("div", { class: "fila envuelve sub", style: { gap: "6px" } }, chipMateria(q.codigo, q.color),
-      `${q.preguntas.length} preguntas`, simulacro && !q.terminado_en ? cronometro : null)),
+      explicacion ? null : q.preguntas.length === 1 ? "1 pregunta" : `${q.preguntas.length} preguntas`, q.minutos && !q.terminado_en ? cronometro : null)),
     h("div", { class: "acciones" },
       botonAccion("", async () => {
-        if (!(await confirmar("¿Eliminar este quiz?", "Las tarjetas que dejó siguen en tu repaso.", "Eliminar", true))) return;
+        if (!(await confirmar("¿Eliminar este quiz?", "Las tarjetas que dejó siguen en tu repaso, pero lo que ganaste con él desaparece del mapa.", "Eliminar", true))) return;
         avisar((await api(`/practica/quices/${q.id}`, { metodo: "DELETE" })).mensaje);
-        ir("#/estudio");
+        ir(volver);
       }, "fantasma", "borrar"),
-      h("a", { class: "boton fantasma", href: "#/estudio" }, ico("x"), "Salir"))), caja);
+      h("a", { class: "boton fantasma", href: volver }, ico("x"), "Salir"))), caja);
   if (!q.preguntas?.length) caja.append(vacio("Este quiz no tiene preguntas", ""));
   else {
     if (q.terminado_en) i = q.preguntas.length;
@@ -225,7 +259,7 @@ export async function quiz(lienzo, r) {
 
   // El reloj cuenta desde que abres el simulacro, no desde que se genero.
   let marca = null;
-  if (simulacro && !q.terminado_en) {
+  if (q.minutos && !q.terminado_en) {
     const clave = `simulacro:${q.id}`;
     const inicio = Number(guardado.leer(clave)) || Date.now();
     guardado.poner(clave, String(inicio));

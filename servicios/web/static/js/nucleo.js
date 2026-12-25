@@ -54,6 +54,9 @@ const TRAZOS = {
   bandeja: "M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5",
   sistema: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   chat: "M4 5h16v11H10l-6 4z",
+  mapa: "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",
+  corona: "M5 18h14M5.5 14.5L4 7.5l4.5 3L12 5l3.5 5.5 4.5-3-1.5 7z",
+  bandera: "M6 21V4M6 5h12l-3 4 3 4H6",
   buscar: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4",
   mas: "M12 5v14M5 12h14",
   menu: "M4 7h16M4 12h16M4 17h16",
@@ -307,10 +310,12 @@ export const porciento = (x) => (x == null ? "—" : Math.round(x * 100) + "%");
 
 // ---------- avisos y dialogos ----------
 
-export function avisar(texto, mal = false) {
+// fijo: se queda hasta que quien lo pidio lo quite.
+export function avisar(texto, mal = false, fijo = false) {
   const a = h("div", { class: "aviso" + (mal ? " mal" : ""), role: mal ? "alert" : "status" }, texto);
   document.getElementById("avisos").append(a);
-  setTimeout(() => a.remove(), mal ? 7000 : 3800);
+  if (!fijo) setTimeout(() => a.remove(), mal ? 7000 : 3800);
+  return a;
 }
 
 // acciones: [{texto, clase, valor}] cierra devolviendo valor; con "al"

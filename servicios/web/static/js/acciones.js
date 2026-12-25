@@ -408,26 +408,40 @@ export function botonPalacio(claseId, texto = "Crear palacio", clase = "chico") 
   return b;
 }
 
-// Quices: mismo mecanismo de trabajo en segundo plano que los palacios.
-let quizEnCurso = false;
+// Quices y las demas pruebas: mismo mecanismo de trabajo en segundo plano que los palacios.
+let preparando = false;
+const vueltas = new Map();          // quiz -> pantalla desde la que se pidio: ahi se vuelve al terminarlo
+export const vueltaDe = (id) => vueltas.get(id);
 
-export async function generarQuiz(pedido) {
-  if (quizEnCurso) return avisar("Ya se está preparando un quiz.");
-  quizEnCurso = true;
-  avisar("Preparando y revisando las preguntas… puede tardar un minuto.");
+export function abrirQuiz(id, desde = location.hash) {
+  vueltas.set(id, desde);
+  ir(`#/quiz/${id}`);
+}
+
+async function preparar(ruta, cuerpo, texto) {
+  if (preparando) return avisar("Ya se está preparando una prueba.");
+  preparando = true;
+  const inicio = Date.now(), desde = location.hash;
+  const aviso = avisar(texto, false, true);
+  const tic = setInterval(() => { aviso.textContent = `${texto} ${Math.round((Date.now() - inicio) / 1000)} s`; }, 1000);
   try {
-    const t = await agente("/generar/quiz", { metodo: "POST", cuerpo: pedido });
+    const t = await agente(ruta, { metodo: "POST", cuerpo });
     for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 2000));
       const e = await agente(`/generar/${t.id}`);
-      if (e.estado === "listo") return ir(`#/quiz/${e.resultado.id}`);
-      if (e.estado === "error") throw new Error("No pude armar el quiz: " + (e.error || ""));
+      if (e.estado === "listo") return abrirQuiz(e.resultado.id, desde);
+      if (e.estado === "error") throw new Error("No pude prepararla: " + (e.error || ""));
     }
-    throw new Error("El quiz tardó demasiado. Mira en Sistema si hay algún modelo disponible.");
+    throw new Error("Tardó demasiado. Mira en Sistema si hay algún modelo disponible.");
   } finally {
-    quizEnCurso = false;
+    clearInterval(tic);
+    aviso.remove();
+    preparando = false;
   }
 }
+
+export const generarQuiz = (pedido) => preparar("/generar/quiz", pedido, "Preparando y revisando las preguntas…");
+export const explicame = (tema) => preparar("/generar/explicacion", { tema }, "Buscando qué no puede faltar en la explicación…");
 
 export const botonQuiz = (pedido, texto = "Quiz", clase = "") =>
   botonAccion(texto, () => generarQuiz(pedido), clase, "rayo");

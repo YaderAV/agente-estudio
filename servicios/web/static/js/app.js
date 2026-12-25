@@ -10,7 +10,7 @@
 // =============================================================
 
 import {
-  h, ico, agente, propio, rutaActual, vaciar, cargando, vacio, boton, cargarCursos, estado,
+  h, ico, api, agente, propio, rutaActual, vaciar, cargando, vacio, boton, cargarCursos, estado,
   tablero, avisar,
 } from "./nucleo.js";
 import * as hoy from "./hoy.js";
@@ -18,6 +18,7 @@ import * as calendario from "./calendario.js";
 import * as cursos from "./cursos.js";
 import * as estudio from "./estudio.js";
 import * as practica from "./practica.js";
+import * as mapa from "./mapa.js";
 import * as cierre from "./cierre.js";
 import * as revision from "./revision.js";
 import * as bandeja from "./bandeja.js";
@@ -34,6 +35,7 @@ const VISTAS = {
   estudio: (l, r) => (r.partes[1] === "repaso" ? estudio.repaso(l, r) : estudio.inicio(l, r)),
   palacio: estudio.palacio,
   quiz: practica.quiz,
+  mapa: mapa.ver,
   cierre: cierre.ver,
   revision: revision.ver,
   bandeja: bandeja.ver,
@@ -42,8 +44,8 @@ const VISTAS = {
   mas,
 };
 const SECCIONES = [
-  ["hoy", "Hoy", "hoy"], ["calendario", "Calendario", "calendario"], ["cursos", "Cursos", "cursos"],
-  ["estudio", "Estudio", "estudio"], ["bandeja", "Bandeja", "bandeja"], ["semestre", "Semestre", "semestre"],
+  ["hoy", "Hoy", "hoy"], ["mapa", "Mapa", "mapa"], ["estudio", "Estudio", "estudio"], ["calendario", "Calendario", "calendario"],
+  ["cursos", "Cursos", "cursos"], ["bandeja", "Bandeja", "bandeja"], ["semestre", "Semestre", "semestre"],
   ["sistema", "Sistema", "sistema"],
 ];
 const EN_BARRA = 4;              // en el celular, las demas secciones van en "Mas"
@@ -145,7 +147,7 @@ function marcarMenu(seccion) {
 
 async function contadores() {
   try {
-    const t = await tablero();
+    const [t, mundos] = await Promise.all([tablero(), api("/mapa").catch(() => [])]);
     const poner = (sec, n) => {
       for (const c of document.querySelectorAll(`[data-sec="${sec}"] .cuenta`)) {
         c.textContent = n;
@@ -155,6 +157,7 @@ async function contadores() {
     poner("estudio", t.repaso?.pendientes || 0);
     poner("bandeja", t.propuestas || 0);
     poner("mas", t.propuestas || 0);
+    poner("mapa", mundos.filter((m) => m.activo).reduce((n, m) => n + m.creias + m.grietas + m.por_ganar, 0));
   } catch { /* los contadores no son criticos */ }
 }
 
@@ -177,7 +180,7 @@ async function salirDelPanel() {
 // Solo en el celular: lo que no cabe en la barra de abajo.
 async function mas(lienzo) {
   const t = await tablero().catch(() => ({}));
-  const NOTAS = { bandeja: "Entregas y fechas por aceptar", semestre: "Materias y horario", sistema: "Modelos, preferencias y accesos" };
+  const NOTAS = { cursos: "Clases, temas y materiales", bandeja: "Entregas y fechas por aceptar", semestre: "Materias y horario", sistema: "Modelos, preferencias y accesos" };
   const fila = (ruta, icono, texto, nota, cuenta) => h("a", { class: "item", href: `#/${ruta}` }, ico(icono),
     h("div", { class: "crece" }, h("div", { class: "titulo" }, texto), nota && h("div", { class: "meta" }, nota)),
     cuenta ? h("span", { class: "cuenta" }, cuenta) : null, ico("der"));

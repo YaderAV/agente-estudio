@@ -197,6 +197,7 @@ export async function curso(lienzo, r) {
           const m = (await api("/materias")).find((x) => x.codigo === c.codigo);
           if (m) abrir(formMateria(m));
         }, "fantasma", "editar"),
+        h("a", { class: "boton", href: `#/mapa/${c.codigo}` }, ico("mapa"), "Mapa"),
         c.tarjetas_por_repasar ? h("a", { class: "boton primario", href: `#/estudio/repaso?materia=${c.codigo}` }, ico("estudio"), `Repasar ${c.tarjetas_por_repasar}`) : null)),
     h("div", { class: "rejilla fichas" },
       h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, c.clases), h("div", { class: "rotulo" }, "clases"),

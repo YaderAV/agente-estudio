@@ -17,7 +17,7 @@ const NS = "http://www.w3.org/2000/svg";
 const COL = 236, ANCHO = 204, FILA = 32, ALTO = 24, MARGEN = 18;
 const TONOS = [24, 210, 140, 280, 45, 330, 180, 95, 0, 250];
 
-function s(etiqueta, attrs = {}, ...hijos) {
+export function s(etiqueta, attrs = {}, ...hijos) {
   const el = document.createElementNS(NS, etiqueta);
   for (const [k, v] of Object.entries(attrs)) if (v != null) el.setAttribute(k, v);
   for (const x of hijos.flat(Infinity)) if (x != null) el.append(x instanceof Node ? x : document.createTextNode(String(x)));
