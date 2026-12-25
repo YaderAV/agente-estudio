@@ -34,6 +34,14 @@ Write-Registro "---- $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
 $api = docker ps --filter "name=^agente-api$" --format "{{.Names}}"
 if ($api -ne "agente-api") { Write-Registro "El agente esta apagado: no cargo nada."; exit 0 }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+
+# El respaldo del dia va antes de cargar nada, en la primera pasada con Docker encendido.
+$linea = Get-Content .env | Where-Object { $_ -match "^DRIVE_RESPALDO=(.+)$" } | Select-Object -Last 1
+if ($linea) {
+    $carpeta = ($linea -split "=", 2)[1].Trim().Trim('"')
+    & "$PSScriptRoot\respaldar_base.ps1" -Copia $carpeta -UnaVezAlDia | ForEach-Object { Write-Registro $_ }
+}
+
 docker compose run --rm -T cli automatico | Where-Object { $_ -notmatch "^\s*Container " } | ForEach-Object { Write-Registro $_ }
 $salida = $LASTEXITCODE
 

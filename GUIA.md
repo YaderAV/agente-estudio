@@ -805,8 +805,11 @@ No guardes ahí nada propio.
 
 ## Respaldo diario
 
-`scripts\windows\respaldar_base.ps1 -Copia "<carpeta>"` respalda la base, deja una copia en esa
-carpeta y conserva los últimos 14. Los respaldos hechos a mano (`agente_*`) no los toca.
+En el `.env`, una carpeta de tu Drive: `DRIVE_RESPALDO=G:/Mi unidad/Respaldos/agente`. Una vez al día, en la
+primera pasada con Docker encendido, la carga automática respalda la base en `backups/` y deja una copia en esa
+carpeta. Conserva los últimos 14 en cada lado; los hechos a mano (`agente_*`) no los toca.
+
+Para sacar uno en cualquier momento: `scripts\windows\respaldar_base.ps1 -Copia "<carpeta>"`.
 
 ## Días sin estudio
 
