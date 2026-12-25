@@ -1412,6 +1412,17 @@ begin
 
   insert into sesiones_clase (materia_id, fecha) values (v_m, current_date - 60) returning id into v_c1;
   insert into sesiones_clase (materia_id, fecha) values (v_m, current_date - 50) returning id into v_c2;
+  -- Sin unidad, manda la fecha del tema del medio. Aqui empatan: primero el que empezo antes, no el de menor id.
+  insert into niveles (id, materia_id, nombre) values ('00000000-0000-4000-8000-000000000001', v_m, 'Empezo despues'),
+                                                      ('ffffffff-ffff-4fff-bfff-ffffffffffff', v_m, 'Empezo antes');
+  insert into temas (materia_id, nombre, nivel_id) values
+    (v_m, 'E1', '00000000-0000-4000-8000-000000000001'), (v_m, 'E2', '00000000-0000-4000-8000-000000000001'),
+    (v_m, 'E3', 'ffffffff-ffff-4fff-bfff-ffffffffffff'), (v_m, 'E4', 'ffffffff-ffff-4fff-bfff-ffffffffffff'), (v_m, 'E5', 'ffffffff-ffff-4fff-bfff-ffffffffffff');
+  insert into sesion_temas select case nombre when 'E3' then v_c1 else v_c2 end, id from temas where materia_id = v_m and nombre like 'E_';
+  assert (select array_agg(nombre order by numero) from niveles_de(v_m)) = '{Primera unidad,SQL,Empezo antes,Empezo despues}', 'un empate lo gana el que empezo antes';
+  delete from temas where materia_id = v_m and nombre like 'E_';
+  delete from niveles where materia_id = v_m and unidad_id is null;
+
   insert into temas (materia_id, nombre, nivel_id) values (v_m, 'Uno', n1) returning id into a;
   insert into temas (materia_id, nombre, nivel_id) values (v_m, 'Dos', n1) returning id into b;
   insert into temas (materia_id, nombre, nivel_id) values (v_m, 'Tres', n2) returning id into c;

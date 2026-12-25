@@ -397,14 +397,15 @@ language sql stable
 set search_path = public
 as $$
   with f as (
-    select t.nivel_id, count(*)::int as temas, percentile_disc(0.5) within group (order by x.fecha) as fecha
+    select t.nivel_id, count(*)::int as temas, percentile_disc(0.5) within group (order by x.fecha) as fecha,
+           min(x.fecha) as desde      -- si dos empatan, primero el que empezo antes
     from temas t
     left join lateral (select min(sc.fecha) as fecha from sesion_temas st
                        join sesiones_clase sc on sc.id = st.sesion_clase_id where st.tema_id = t.id) x on true
     where t.materia_id = p_materia_id group by t.nivel_id
   ), n as (
-    select n.*, u.unidad, sin_gritar(u.nombre) as unidad_nombre, coalesce(f.temas, 0) as temas, f.fecha,
-           (row_number() over (partition by n.unidad_id order by f.fecha nulls last, n.creado_en, n.id))::int as parte,
+    select n.*, u.unidad, sin_gritar(u.nombre) as unidad_nombre, coalesce(f.temas, 0) as temas, f.fecha, f.desde,
+           (row_number() over (partition by n.unidad_id order by f.fecha nulls last, f.desde nulls last, n.creado_en, n.id))::int as parte,
            (count(*) over (partition by n.unidad_id))::int as partes
     from niveles n
     left join programa_puntos u on u.id = n.unidad_id
@@ -425,7 +426,7 @@ as $$
          (select q.id from quices q where q.nivel_id = n.id and q.tipo = 'reto' and q.terminado_en is null
           order by q.creado_en desc limit 1)
   from n left join r on r.nivel_id = n.id
-  window w as (order by n.unidad nulls last, n.fecha nulls last, n.creado_en, n.id);
+  window w as (order by n.unidad nulls last, n.fecha nulls last, n.desde nulls last, n.creado_en, n.id);
 $$;
 comment on function niveles_de is 'Los niveles de una materia en el orden del curso, con su nombre y su reto.';
 
