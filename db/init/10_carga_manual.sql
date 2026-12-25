@@ -226,6 +226,9 @@ begin
   select coalesce(array_agg(ruta_archivo), '{}') into v_archivos
   from materiales where materia_id = p_id and ruta_archivo like '@subidos/%';
 
+  -- Primero sus tareas: asi una idea convertida en tarea se suelta antes, sin
+  -- depender del orden de las llaves (cambia en una base restaurada).
+  delete from tareas where materia_id = p_id;
   delete from materias where id = p_id;
 
   return jsonb_build_object('ok', true, 'archivos', to_jsonb(v_archivos),

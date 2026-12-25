@@ -563,8 +563,17 @@ docker compose run --rm cli grafo exportar                         # el grafo: g
 ```
 
 El respaldo guarda la base y, en un `.tar.gz` al lado, los archivos subidos desde
-el panel. `restaurar` devuelve los dos si encuentra ambos. Las relaciones del grafo
-viven en Neo4j (volumen `agente_grafo`), no en la base: respáldalas con
+el panel. `restaurar` devuelve los dos si encuentra ambos.
+
+Restaurar **reemplaza todo lo que haya en la base** por lo del respaldo. Si el archivo está
+dañado, no cambia nada. Al terminar, ponla al día con esta versión del proyecto:
+
+```powershell
+docker compose run --rm migrar
+docker compose restart api agente
+```
+
+Las relaciones del grafo viven en Neo4j (volumen `agente_grafo`), no en la base: respáldalas con
 `grafo exportar` y devuélvelas con `cli grafo cargar --archivo /grafo/respaldo_FECHA.json`.
 
 **Actualizar el proyecto** cuando haya cambios en GitHub:

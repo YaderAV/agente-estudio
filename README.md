@@ -620,6 +620,9 @@ Si hay archivos subidos desde el panel, `respaldo` deja al lado
 `agente_FECHA_archivos.tar.gz` con el volumen `agente_subidos`, y `restaurar` lo
 devuelve cuando lo encuentra junto al `.dump`.
 
+`restaurar` reemplaza la base entera en una sola transacción: si algo falla, queda como
+estaba. Si el respaldo es de una versión anterior, corre después `migrar`.
+
 ## Estructura
 
 ```

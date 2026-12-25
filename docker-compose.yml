@@ -638,7 +638,16 @@ services:
       - |
         set -e
         test -n "$$1" || { echo "Uso: docker compose run --rm restaurar /backups/archivo.dump"; exit 1; }
-        pg_restore --clean --if-exists -d "$$PGDATABASE" "$$1"
+        # Todo o nada: si el archivo esta danado o algo falla, la base queda como estaba.
+        # Se reemplaza el esquema entero: con --clean, las tablas creadas despues del
+        # respaldo impedian borrar las que el trae, y quedaban datos de los dos.
+        pg_restore -f /tmp/respaldo.sql "$$1"
+        psql -q -v ON_ERROR_STOP=1 --single-transaction -o /dev/null \
+          -c "set client_min_messages = warning" \
+          -c "drop schema public cascade" \
+          -c "create schema public authorization pg_database_owner" \
+          -c "grant usage on schema public to public" \
+          -f /tmp/respaldo.sql
         echo "Restaurado desde $$1"
         a="$${1%.dump}_archivos.tar.gz"
         if [ -f "$$a" ]; then
@@ -646,6 +655,7 @@ services:
           chown -R 10001 /subidos          # el usuario de la API
           echo "Archivos subidos restaurados desde $$a"
         fi
+        echo "Ahora corre: docker compose run --rm migrar; docker compose restart api agente"
       - restaurar
 
 volumes:
