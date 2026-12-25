@@ -159,7 +159,8 @@ def unir(p: Par):
 def sin_nombre(materia: str):
     """Niveles que son parte de una unidad, o de una materia sin programa: el modelo los nombra por sus temas."""
     m = _mundo(materia)
-    return {"materia": una("select nombre from materias where id = %s", (m["id"],))["nombre"], "niveles": filas("""
+    return {"materia": una("select nombre from materias where id = %s", (m["id"],))["nombre"],
+            "usados": [n["nombre"] for n in filas("select nombre from niveles_de(%s) where not sin_nombre", (m["id"],))], "niveles": filas("""
         select n.nivel_id as id, n.numero, n.unidad_nombre as unidad, n.sin_nombre, n.nombre,
                array(select t.nombre from temas t where t.nivel_id = n.nivel_id order by t.nombre) as temas
         from niveles_de(%(m)s) n

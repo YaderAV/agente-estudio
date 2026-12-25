@@ -1374,6 +1374,10 @@ begin
   execute format(resp, t[4], 'trampa', true, 3, 0, 'ubicacion');
   assert (select count(*) from estado_temas(v_m) where por = t[4] and tema_id = any (t[1:3])) = 3, 'acertar el 4 deja los otros como probables';
   assert (select array_agg(tema_id order by tema_id) from temas_para_ubicar(v_m)) = (select array_agg(x order by x) from unnest(t[5:6]) x), 'y ya no se preguntan';
+  assert mapa_de(v_m) #>> '{siguiente,tipo}' = 'tema', 'con uno de seis respondido, sigue el camino';
+  insert into temas (materia_id, nombre) select v_m, 'Relleno ' || i from generate_series(1, 14) i;
+  assert mapa_de(v_m) #>> '{siguiente,tipo}' = 'ubicar', 'con uno de veinte, todavia conviene ubicarse';
+  delete from temas where materia_id = v_m and nombre like 'Relleno %';
   -- Fallar el 2 pesa mas que haber acertado el 4: el 2 ya no es probable.
   execute format(resp, t[2], 'opcion', false, null, 0, 'ubicacion');
   execute va into j using t[2];

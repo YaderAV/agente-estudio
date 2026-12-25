@@ -309,7 +309,7 @@ comment on function temas_para_ubicar is 'Los temas que mas dicen de lo que ya s
 -- Temas que parecen el mismo con dos nombres. No basta con que se parezcan:
 -- "2FN" y "3FN" difieren en el numero, y dos que salieron de una misma
 -- clase el modelo los vio juntos y los separo. En los datos de 2026-30
--- quedan 35 pares de 253 temas; leidos uno por uno, 16 son el mismo tema,
+-- quedan 35 pares de 251 temas; leidos uno por uno, 16 son el mismo tema,
 -- 8 son una parte del otro y 11 son distintos. Por eso no se unen solos.
 create or replace function temas_parecidos(p_materia_id uuid)
 returns table (a uuid, tema_a text, sobre_a text, clases_a int, b uuid, tema_b text, sobre_b text, clases_b int, necesita text)
@@ -507,8 +507,10 @@ as $$
     select 4, jsonb_build_object('tipo', 'reto', 'nivel_id', nivel_id, 'nombre', nombre, 'quiz_id', reto_abierto)
     from nv where total > 0 and coronas = total and grietas = 0 and reto_en is null
     union all
-    select 5, jsonb_build_object('tipo', 'ubicar', 'n', count(*)) from o
-    having count(*) >= 6 and not bool_or(recuerda is not null or fallo)
+    -- Mientras casi todo este sin mirar. Una ronda ya son ocho respuestas: despues manda el camino.
+    select 5, jsonb_build_object('tipo', 'ubicar', 'n', count(*)) from o where recuerda is null and por is null and not fallo
+    having count(*) >= 6
+       and (select count(*) from o where recuerda is not null or fallo) < least(5, (select count(*) from o) / 10.0)
     union all
     select 6, jsonb_build_object('tipo', 'tema', 'tema_id', o.tema_id, 'tema', o.nombre, 'nivel_id', o.nivel_id, 'para', p.para,
              'examen', o.examen, 'falta', case when o.recuerda is null then 'recuerda' when o.aplica is null then 'aplica' else 'explica' end)
