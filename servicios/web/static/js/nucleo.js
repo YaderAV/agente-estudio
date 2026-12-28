@@ -9,6 +9,10 @@
 
 // ---------- elementos ----------
 
+// El color de una materia se guarda tal cual en la base y se pinta mezclado con
+// gris: cuanto, lo dice --viveza (estilos.css en el panel, juego.css en el aula).
+const apagado = (v) => (String(v).startsWith("#") ? `color-mix(in srgb, ${v} var(--viveza, 100%), #7c8088)` : v);
+
 export function h(etiqueta, attrs, ...hijos) {
   const el = document.createElement(etiqueta);
   if (attrs != null && (typeof attrs !== "object" || attrs instanceof Node || Array.isArray(attrs))) {
@@ -18,7 +22,7 @@ export function h(etiqueta, attrs, ...hijos) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === "class") el.className = v;
-    else if (k === "color") el.style.setProperty("--c", v);
+    else if (k === "color") el.style.setProperty("--c", apagado(v));
     else if (k === "style") {
       for (const [p, x] of Object.entries(v)) {
         if (p.startsWith("--")) el.style.setProperty(p, x);
@@ -121,7 +125,29 @@ export const chipMateria = (codigo, color) =>
 export const vacio = (titulo, texto, ...extra) =>
   h("div", { class: "vacio" }, h("b", titulo), texto, extra.length ? h("div", { style: { marginTop: "12px" } }, extra) : null);
 
+// Un hueco que no merece una tarjeta entera: una linea, y si hay algo
+// que hacer al respecto, el enlace o boton al lado.
+export const nada = (texto, accion = null) => h("div", { class: "nada" }, h("span", texto), accion);
+
 export const cargando = (texto = "Cargando…") => h("div", { class: "cargando" }, texto);
+
+// Mientras llega una pantalla completa: bloques con la forma de lo que viene.
+export const esqueleto = () => h("div", { class: "esqueleto", role: "status", "aria-label": "Cargando" },
+  h("i", { class: "titular" }), h("i", { class: "grande" }), h("div", { class: "dos-col" }, h("i"), h("i")));
+
+// Solo lo que hay: una fila de ceros no dice nada. Sin nada que contar, null.
+export function cifras(pares) {
+  const hay = pares.filter(([n]) => n);
+  return hay.length ? h("div", { class: "cifras" }, hay.map(([n, una, varias]) => h("span", h("b", n), ` ${n === 1 ? una : varias}`))) : null;
+}
+
+// La materia de un vistazo: sus iniciales sobre su color ("Bases de Datos" -> BD).
+const SIN_INICIAL = /^(a|al|de|del|e|el|en|la|las|los|para|por|y|i{1,3}|iv|v)$/i;
+export function insignia(nombre, color, clase = "") {
+  const palabras = String(nombre || "").split(/\s+/).filter((p) => p && !SIN_INICIAL.test(p));
+  const letras = palabras.length > 1 ? palabras[0][0] + palabras[1][0] : (palabras[0] || "?").slice(0, 2);
+  return h("span", { class: "insignia " + clase, color, "data-color": color, "aria-hidden": "true" }, letras.toUpperCase());
+}
 
 export function seccion(titulo, acciones, ...contenido) {
   return h("section", { class: "seccion" },
@@ -509,6 +535,9 @@ export function resaltar(texto, consulta) {
   return out;
 }
 
+// Para comparar lo que se escribe a mano: sin tildes ni mayusculas.
+export const sinTildes = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 // ---------- rutas ----------
 
 export function rutaActual() {
@@ -558,4 +587,18 @@ export const guardado = {
       localStorage.setItem("panel." + k, JSON.stringify(v));
     } catch { /* modo privado: no pasa nada */ }
   },
+};
+
+// Lo ultimo que se abrio en este navegador (clases, palacios y materias),
+// para volver sin buscarlo: lo usan Hoy y el buscador. Se borra al salir.
+const RECIENTES = 8;
+export const recientes = {
+  leer: () => {
+    const l = guardado.leer("recientes", []);
+    return Array.isArray(l) ? l : [];
+  },
+  anotar: (ruta, titulo, tipo, color = null) => guardado.poner("recientes",
+    [{ ruta, titulo, tipo, color, en: Date.now() }, ...recientes.leer().filter((x) => x.ruta !== ruta)].slice(0, RECIENTES)),
+  quitar: (ruta) => guardado.poner("recientes", recientes.leer().filter((x) => x.ruta !== ruta)),
+  borrar: () => guardado.poner("recientes", []),
 };

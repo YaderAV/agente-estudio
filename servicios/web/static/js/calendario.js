@@ -122,7 +122,7 @@ function rejillaMes(filas, primero, desde) {
     h("div", { class: "n" }, numeroDia(d)),
     entregas.slice(0, 3).map(entrega),
     entregas.length > 3 ? h("div", { class: "mas" }, `+${entregas.length - 3} entregas`) : null,
-    eventos.slice(0, 2).map((f) => h("div", { class: "mas", style: { color: "var(--azul)" }, title: tituloDe(f) }, `${hora(f.inicio)} ${f.titulo}`)),
+    eventos.slice(0, 2).map((f) => h("div", { class: "mas", style: { color: "var(--acento)" }, title: tituloDe(f) }, `${hora(f.inicio)} ${f.titulo}`)),
     (clases || estudio.length) ? h("div", { class: "mas" },
       [clases ? `${clases} clase${clases > 1 ? "s" : ""}` : null, estudio.length ? `${estudio.length} estudio` : null].filter(Boolean).join(" · ")) : null);
   });
@@ -168,8 +168,8 @@ export async function ver(lienzo, r) {
         h("a", { class: "boton chico", href: a(antes), "aria-label": "Anterior" }, ico("izq")),
         h("a", { class: "boton chico", href: a(hoy()) }, "Hoy"),
         h("a", { class: "boton chico", href: a(despues), "aria-label": "Siguiente" }, ico("der")),
-        h("span", { class: "fila", style: { gap: "2px" } }, Object.entries(VISTAS).map(([k, t]) =>
-          h("a", { class: "boton chico" + (k === vista ? " primario" : " fantasma"), href: `#/calendario/${k}/${ancla}` }, t))),
+        h("span", { class: "segmento", role: "group", "aria-label": "Cuánto se ve" }, Object.entries(VISTAS).map(([k, t]) =>
+          h("a", { class: "boton chico fantasma" + (k === vista ? " activo" : ""), href: `#/calendario/${k}/${ancla}`, "aria-current": k === vista ? "true" : null }, t))),
         botonAccion("Planear", () => planear(ancla < hoy() ? hoy() : (vista === "semana" && desde > hoy() ? desde : hoy())), "", "rayo"),
         boton("Evento", () => nuevoEvento({ fecha: ancla }), "", "mas"),
         boton("Entrega", () => nuevaTarea({ fecha: ancla }), "primario", "mas"))),

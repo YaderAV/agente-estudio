@@ -4,7 +4,7 @@
 // clases y los materiales se cargan despues, desde cada curso.
 // =============================================================
 
-import { h, ico, api, boton, botonAccion, vacio, seccion, diaCorto, estado, avisar } from "./nucleo.js";
+import { h, ico, api, boton, botonAccion, vacio, seccion, diaCorto, estado, avisar, insignia, cifras } from "./nucleo.js";
 import { formSemestre, activarSemestre, formMateria, formBloque } from "./carga.js";
 
 const DIA = ["", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
@@ -21,17 +21,15 @@ function chipBloque(m, b) {
 function tarjetaMateria(m, bloques) {
   const c = estado.porCodigo[m.codigo] || {};
   return h("div", { class: "tarjeta curso", color: m.color },
-    h("div", { class: "fila entre", style: { alignItems: "flex-start" } },
+    h("div", { class: "fila", style: { alignItems: "flex-start" } }, insignia(m.nombre, m.color),
       h("div", { class: "crece" }, h("div", { class: "nombre" }, m.nombre),
-        h("div", { class: "pequeno tenue" }, [m.codigo, m.profesor, m.creditos ? `${m.creditos} créditos` : null].filter(Boolean).join(" · "))),
-      h("div", { class: "fila", style: { gap: "4px" } },
-        boton("Editar", () => abrir(formMateria(m)), "chico fantasma", "editar"),
-        h("a", { class: "boton chico fantasma", href: `#/cursos/${m.codigo}`, title: "Ir al curso" }, ico("der")))),
+        h("div", { class: "pequeno tenue" }, [m.codigo, m.profesor, m.creditos ? `${m.creditos} créditos` : null].filter(Boolean).join(" · ")))),
     h("div", { class: "fila envuelve", style: { gap: "6px" } },
       bloques.length ? bloques.map((b) => chipBloque(m, b)) : h("span", { class: "pequeno tenue" }, "Sin horario fijo"),
       boton("Horario", () => abrir(formBloque(m)), "chico", "mas")),
-    h("div", { class: "cifras" }, h("span", h("b", c.clases || 0), " clases"),
-      h("span", h("b", c.materiales || 0), " materiales"), h("span", h("b", c.tareas_abiertas || 0), " entregas pendientes")));
+    cifras([[c.clases, "clase", "clases"], [c.materiales, "material", "materiales"], [c.tareas_abiertas, "entrega pendiente", "entregas pendientes"]]),
+    h("div", { class: "fila al-fondo" }, boton("Editar", () => abrir(formMateria(m)), "chico", "editar"),
+      h("a", { class: "boton chico fantasma", href: `#/cursos/${m.codigo}` }, "Ir al curso", ico("der"))));
 }
 
 function horarioSemanal(bloques, porId) {

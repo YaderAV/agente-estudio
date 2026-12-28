@@ -9,7 +9,7 @@
 
 import {
   h, ico, api, enviar, boton, botonAccion, chipMateria, vacio, seccion, diaCorto, cuando, porciento,
-  avisar, confirmar, formulario, cambio, ir, estado, haceCuanto, recargarVista,
+  avisar, confirmar, formulario, cambio, ir, estado, haceCuanto, recargarVista, insignia,
 } from "./nucleo.js";
 import { botonPalacio, generarPalacio, nuevaTarjeta, estudiarAhora, minutosGuiada, tarjetaGuiada } from "./acciones.js";
 import { tarjetaPalacio } from "./cursos.js";
@@ -47,36 +47,44 @@ async function borrarRecorrido(r) {
   cambio();
 }
 
-// ---------- portada de estudio ----------
+// ---------- portada de estudio: practicar o palacios ----------
 
-export async function inicio(lienzo) {
-  const [res, practica, palacios, recorridos, temas, recientes, guiada] = await Promise.all([
-    api("/tarjetas/resumen"), api("/practica"), api("/palacios"), api("/recorridos"),
-    api("/temas/repasar", { params: { limite: 6 } }), api("/clases", { params: { limite: 14 } }),
-    api("/guiada", { params: { minutos: minutosGuiada() } }).catch(() => null)]);
-  const conPalacio = new Set(palacios.map((p) => p.sesion_clase_id));
-  const sin = recientes.filter((k) => k.palabras && !conPalacio.has(k.id)).slice(0, 6);
-  const nuevasHoy = Math.min(res.nuevas_disponibles, Math.max(res.cupo_nuevas - res.nuevas_hoy, 0));
+export async function inicio(lienzo, r) {
+  const enPalacios = r.partes[1] === "palacios";
+  const [{ pendientes, vistas, total, retencion }, contenido] = await Promise.all([api("/tarjetas/resumen"),
+    enPalacios ? pestanaPalacios() : pestanaPracticar()]);
 
   lienzo.append(
     h("div", { class: "cabecera" },
-      h("div", h("h1", "Estudio"), h("div", { class: "sub" }, "Palacios mentales de tus clases y repaso espaciado de lo que vas memorizando.")),
-      h("div", { class: "acciones" }, boton("Tarjeta", () => nuevaTarjeta(), "", "mas"),
-        h("a", { class: "boton", href: "#/estudio/repaso" }, ico("estudio"), res.pendientes ? `Repasar ${res.pendientes}` : "Repasar"))));
-  if (guiada) lienzo.append(tarjetaGuiada(guiada) || "");
-  lienzo.append(
-    h("div", { class: "rejilla fichas" },
-      h("a", { class: "tarjeta ficha clic" + (res.pendientes ? " llama" : ""), href: "#/estudio/repaso", style: { color: "inherit", textDecoration: "none" } },
-        h("div", { class: "numero" }, res.pendientes), h("div", { class: "rotulo" }, "para repasar hoy"),
-        h("div", { class: "nota" }, `${res.por_repasar} repasos · ${nuevasHoy} nuevas`)),
-      h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, porciento(res.retencion)), h("div", { class: "rotulo" }, "recuerdo estimado"),
-        h("div", { class: "nota" }, "de las tarjetas que ya viste")),
-      h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, `${res.vistas}/${res.total}`), h("div", { class: "rotulo" }, "tarjetas vistas"),
-        h("div", { class: "nota" }, `${res.nuevas_hoy} de ${res.cupo_nuevas} nuevas hoy`)),
-      h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, palacios.length), h("div", { class: "rotulo" }, "palacios"),
-        h("div", { class: "nota" }, `${res.repasos_hoy} repasos hechos hoy`))));
+      h("div", h("h1", "Estudio"), h("div", { class: "sub" }, total
+        ? [`${vistas} de ${total} tarjetas vistas`, vistas ? `recuerdo estimado ${porciento(retencion)}` : null].filter(Boolean).join(" · ")
+        : "Practica con preguntas de tus clases y repasa antes de que se te olvide.")),
+      h("div", { class: "acciones" }, boton("Tarjeta", () => nuevaTarjeta(), "fantasma", "mas"),
+        h("a", { class: "boton", href: "#/estudio/repaso" }, ico("estudio"), pendientes ? `Repasar ${pendientes}` : "Repasar"))),
+    h("nav", { class: "pestanas", "aria-label": "Estudio" }, [["", "Practicar"], ["/palacios", "Palacios"]].map(([ruta, texto]) => {
+      const es = enPalacios === (ruta !== "");
+      return h("a", { class: es ? "activo" : "", href: `#/estudio${ruta}`, "aria-current": es ? "page" : null }, texto);
+    })),
+    ...contenido);
+}
 
-  lienzo.append(portadaPractica(practica));
+async function pestanaPracticar() {
+  const [practica, temas, guiada] = await Promise.all([api("/practica"), api("/temas/repasar", { params: { limite: 6 } }),
+    api("/guiada", { params: { minutos: minutosGuiada() } }).catch(() => null)]);
+  return [guiada && tarjetaGuiada(guiada), portadaPractica(practica),
+    temas.length ? seccion("Temas que llevan más tiempo sin tocar", null, h("div", { class: "tarjeta" }, h("div", { class: "lista" },
+      temas.map((t) => h("div", { class: "item" },
+        h("span", { class: "franja", color: estado.porCodigo[t.codigo]?.color }),
+        h("div", { class: "crece" }, h("div", { class: "titulo" }, t.tema),
+          h("div", { class: "meta" }, `${t.materia} · ${Math.round(t.dias_sin_contacto)} días sin verlo`)),
+        botonAccion("Estudiar ahora", () => estudiarAhora({ tema_id: t.id }), "chico", "play")))))) : null].filter(Boolean);
+}
+
+async function pestanaPalacios() {
+  const [palacios, recorridos, recientes] = await Promise.all([api("/palacios"), api("/recorridos"), api("/clases", { params: { limite: 14 } })]);
+  const conPalacio = new Set(palacios.map((p) => p.sesion_clase_id));
+  const sin = recientes.filter((k) => k.palabras && !conPalacio.has(k.id)).slice(0, 6);
+  const lienzo = h("div");
 
   if (!palacios.length) {
     lienzo.append(h("div", { class: "tarjeta", style: { marginTop: "18px" } }, h("h3", "Cómo funciona"),
@@ -111,15 +119,7 @@ export async function inicio(lienzo) {
         r.palacios ? h("span", { class: "chip" }, `${r.palacios} palacios`) : null,
         (r.materias || []).map((m) => chipMateria(m, estado.porCodigo[m]?.color))),
       h("div", { class: "pequeno suave" }, r.lugares.slice(0, 6).join(" → ") + (r.lugares.length > 6 ? " → …" : "")))))));
-
-  if (temas.length) {
-    lienzo.append(seccion("Temas que llevan más tiempo sin tocar", null, h("div", { class: "tarjeta" }, h("div", { class: "lista" },
-      temas.map((t) => h("div", { class: "item" },
-        h("span", { class: "franja", color: estado.porCodigo[t.codigo]?.color }),
-        h("div", { class: "crece" }, h("div", { class: "titulo" }, t.tema),
-          h("div", { class: "meta" }, `${t.materia} · ${Math.round(t.dias_sin_contacto)} días sin verlo`)),
-        botonAccion("Estudiar ahora", () => estudiarAhora({ tema_id: t.id }), "chico", "play")))))));
-  }
+  return [lienzo];
 }
 
 // ---------- repaso de tarjetas ----------
@@ -137,7 +137,7 @@ export async function repaso(lienzo, r) {
 
   if (!r.seguir) lienzo.append(h("div", { class: "cabecera" },
     h("div", h("h1", "Repaso"), h("div", { class: "sub" }, params.palacio ? "Tarjetas de un palacio" : params.materia ? `Solo ${params.materia}` : "Lo que toca hoy, de todas las materias")),
-    h("div", { class: "acciones" }, h("a", { class: "boton fantasma", href: "#/estudio" }, ico("x"), "Salir"))));
+    h("div", { class: "acciones" }, h("a", { class: "boton fantasma salida", href: "#/estudio" }, ico("x"), "Salir"))));
   lienzo.append(caja);
 
   async function calificar(nota) {
@@ -200,10 +200,9 @@ export async function repaso(lienzo, r) {
         h("span", t.reps ? `vista ${t.reps} ${t.reps === 1 ? "vez" : "veces"}` : "nueva")),
       h("div", { class: "barra", style: { marginBottom: "12px" } }, h("i", { style: { width: (total ? hechas / total : 0) * 100 + "%" } })),
       h("div", { class: "naipe", color: t.color || "var(--acento)" },
-        h("div", { class: "fila envuelve", style: { gap: "6px" } }, chipMateria(t.codigo, t.color),
-          t.tema ? h("span", { class: "chip" }, t.tema) : null,
-          h("span", { class: "crece" }), boton("", () => editar(t), "chico fantasma", "editar")),
-        t.lugar ? h("div", { class: "pequeno", style: { textTransform: "uppercase", letterSpacing: ".07em", fontWeight: 700, color: "var(--suave)" } }, "Lugar: " + t.lugar) : null,
+        h("div", { class: "fila" }, h("div", { class: "crece fila envuelve", style: { gap: "6px" } }, chipMateria(t.codigo, t.color),
+          t.tema ? h("span", { class: "chip" }, t.tema) : null), boton("", () => editar(t), "chico fantasma", "editar")),
+        t.lugar ? h("div", { class: "suave" }, "Lugar: ", h("b", t.lugar)) : null,
         h("div", { class: "pregunta" }, t.frente),
         mostrada ? [
           h("div", { class: "respuesta", style: { whiteSpace: "pre-line" } }, t.reverso),
@@ -303,14 +302,13 @@ export async function palacio(lienzo, r) {
   lienzo.append(
     h("div", { class: "migas" }, h("a", { href: "#/estudio" }, "Estudio"), " / ",
       h("a", { href: `#/cursos/${p.codigo}/palacios` }, p.materia), " / Palacio"),
-    h("div", { class: "cinta", color: p.color }),
-    h("div", { class: "cabecera" },
+    h("div", { class: "cabecera de-materia" }, insignia(p.materia, p.color, "grande"),
       h("div", h("h1", p.titulo), h("div", { class: "sub" }, [
         p.fecha_clase ? `Clase del ${diaCorto(p.fecha_clase)}` : "Hecho a mano", `recorrido “${p.recorrido}”`,
         `${p.estaciones.length} estaciones`, p.modelo ? `generado con ${p.modelo}` : null,
         p.actualizado_en !== p.creado_en ? `editado ${haceCuanto(p.actualizado_en)}` : null].filter(Boolean).join(" · "))),
       h("div", { class: "acciones" },
-        enPaseo ? h("a", { class: "boton", href: `#/palacio/${p.id}` }, ico("x"), "Salir del recorrido")
+        enPaseo ? h("a", { class: "boton salida", href: `#/palacio/${p.id}` }, ico("x"), "Salir del recorrido")
           : h("a", { class: "boton primario", href: `#/palacio/${p.id}/paseo` }, ico("play"), "Recorrer"),
         h("a", { class: "boton", href: `#/estudio/repaso?palacio=${p.id}` }, ico("estudio"), pendientes ? `Repasar ${pendientes}` : "Repasar"),
         p.sesion_clase_id ? h("a", { class: "boton fantasma", href: `#/clase/${p.sesion_clase_id}` }, "Ver la clase") : null)));
@@ -330,7 +328,7 @@ export async function palacio(lienzo, r) {
   }, "chico", "ojo");
 
   if (p.hilo) lienzo.append(h("div", { class: "tarjeta", style: { marginBottom: "18px" } },
-    h("div", { class: "pequeno suave", style: { fontWeight: 650, textTransform: "uppercase", letterSpacing: ".06em" } }, "El hilo"),
+    h("h2", { style: { marginBottom: "6px" } }, "El hilo"),
     h("p", { style: { margin: "6px 0 0", fontSize: "16px" } }, p.hilo)));
 
   lienzo.append(

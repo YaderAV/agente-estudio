@@ -172,7 +172,7 @@ todavía no hay nada cargado, el panel te lleva directo a la pantalla **Semestre
 
 ## 6. Cargar tu semestre, materias y horario
 
-Todo se hace en la pantalla **Semestre** del panel (menú de la izquierda).
+Todo se hace en la pantalla **Semestre** del panel (menú de la izquierda, en **Ajustes y más**).
 
 1. **Crear el semestre.** Pulsa *Crear semestre*, ponle un nombre (por ejemplo
    `Semestre 2027-1`) y las fechas de inicio y fin. Deja marcada la casilla
@@ -200,8 +200,8 @@ donde se puede volver a activar.
 
 ## 7. Registrar clases y subir materiales
 
-Cada materia del semestre es un **curso** (menú *Cursos*, o los nombres de abajo a la
-izquierda).
+Cada materia del semestre es un **curso** (menú *Cursos*, o su nombre en
+*Materias*, a la izquierda).
 
 ### Clases
 
@@ -277,23 +277,33 @@ la red).
 
 ### El panel
 
-- **Hoy**: agenda del día, entregas cercanas, sesiones de estudio y racha.
+- **Hoy**: arriba, *Estudiar ahora* con la sesión ya armada; debajo, lo que dejaste
+  empezado, la agenda, las entregas y cómo va tu semana. En *Elige tu momento del
+  día* atas el estudio a algo que ya haces ("después de cenar").
 - **Mapa**: cada materia como un camino de niveles, qué tienes ganado y qué sigue.
 - **Calendario**: semana, 3 días o mes. Clic en un hueco = evento nuevo; *Planear*
   arma un plan de estudio en tus huecos libres.
 - **Cursos**: por materia, las clases (con transcripción y resumen), los
   pendientes con sus partes, temas, prerrequisitos (el grafo: qué hay que entender
   antes de cada tema), materiales y evaluaciones.
-- **Estudio**: palacios mentales por clase y repaso espaciado (tarjetas).
+- **Estudio**: en *Practicar*, quices y repaso espaciado (tarjetas); en *Palacios*,
+  los palacios mentales por clase.
 - **Bandeja**: lo detectado en clase esperando tu visto bueno.
 - **Semestre**: el semestre activo, sus materias y el horario.
 - **Sistema**: qué modelo responde, consumo, preferencias y sesiones abiertas.
 
 El botón **Hablar con el agente** abre el chat en cualquier pantalla.
 
+**Buscar o ir a…** (o `Ctrl K`, o la tecla `/`) lleva a cualquier parte: escribe una
+materia, una sección o una acción ("nueva entrega"). También busca en tus clases y
+materiales, o le pasa la pregunta al agente.
+
+Durante un quiz, un repaso o una sesión guiada el menú desaparece para que no
+distraiga. **Salir**, arriba a la izquierda, te devuelve a donde estabas.
+
 ### El aula 3D
 
-En el menú, **Aula 3D** abre otra forma de usar lo mismo, como un videojuego (en el celular está en **Más**). El panel sigue
+En el menú, en **Ajustes y más**, **Aula 3D** abre otra forma de usar lo mismo, como un videojuego (en el celular está en **Más**). El panel sigue
 igual; entras al aula solo cuando quieras.
 
 - **Moverte**: clic en el piso o las teclas W A S D; arrastra para mirar alrededor. En el celular, toca el piso y pellizca
@@ -496,7 +506,8 @@ el de tu red de Tailscale quedan en el registro público de certificados; al pan
 Después abre la misma dirección con `https`. Si no quieres activarlo, el micrófono del teclado del celular también sirve,
 aunque ese audio lo procesa el fabricante del teclado.
 
-En la barra de abajo, **Más** tiene la Bandeja, el Semestre, Sistema y la búsqueda.
+En la barra de abajo están Hoy, Estudio, Mapa y el agente; **Más** tiene la búsqueda, el Calendario, los Cursos, la
+Bandeja, el Semestre y Sistema.
 
 ### Abrir el panel desde internet (solo para quien tú digas)
 

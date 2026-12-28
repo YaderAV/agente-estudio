@@ -184,8 +184,8 @@ async function mundo(lienzo, r) {
         ? `${m.coronas} de ${son(m.temas, "tema dominado", "temas dominados")} · ${m.pruebas} de ${3 * m.temas} pruebas`
         : "Todavía no hay temas: aparecen con las clases que cargues.")),
       h("div", { class: "acciones" },
-        m.ubicacion ? boton("Seguir la ubicación", () => abrirQuiz(m.ubicacion), "", "mapa")
-          : q?.tipo !== "ubicar" && m.sin_mirar >= 6 ? botonAccion("Ubicarme", () => generarQuiz({ tipo: "ubicacion", materia: m.codigo }), "", "mapa") : null,
+        q?.tipo === "ubicar" ? null : m.ubicacion ? boton("Seguir la ubicación", () => abrirQuiz(m.ubicacion), "", "mapa")
+          : m.sin_mirar >= 6 ? botonAccion("Ubicarme", () => generarQuiz({ tipo: "ubicacion", materia: m.codigo }), "", "mapa") : null,
         boton("Cómo se gana", reglas, "fantasma", "corona"),
         !document.body.dataset.modo ? null : h("a", { class: "boton primario", href: `#/mapa/${m.codigo}` }, ico("play"), "Caminarlo"),
         m.activo ? h("a", { class: "boton fantasma", href: `#/cursos/${m.codigo}` }, "Ir al curso") : null)),

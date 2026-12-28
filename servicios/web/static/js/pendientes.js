@@ -170,7 +170,7 @@ export async function pestanaPendientes(c) {
 
   return [
     h("div", { class: "fila entre envuelve", style: { marginBottom: "10px" } }, resumen,
-      boton("Entrega con fecha", () => nuevaTarea({ materia: c.codigo }), "primario", "mas")),
+      boton("Entrega con fecha", () => nuevaTarea({ materia: c.codigo }), "", "mas")),
     agregarRapido(c),
     grupos.length ? grupos : h("div", { class: "tarjeta", style: { marginTop: "14px" } },
       vacio(raices.length ? "Nada pendiente en este curso" : "Aún no hay pendientes",
@@ -195,7 +195,7 @@ export async function pestanaEvaluaciones(c) {
   return [
     h("div", { class: "fila entre envuelve", style: { marginBottom: "8px" } },
       h("span", { class: "suave" }, `${abiertas.length} por presentar · ${hechas.length} presentadas`),
-      boton("Evaluación", () => nuevaTarea({ materia: c.codigo }), "primario", "mas")),
+      boton("Evaluación", () => nuevaTarea({ materia: c.codigo }), "", "mas")),
     filas.length ? tarjetaNotas(n) : null,
     filas.length ? h("div", { class: "tarjeta" }, h("div", { class: "lista" }, [...abiertas, ...hechas].map(fila)))
       : vacio("Sin evaluaciones", "Parciales, quices, talleres y entregas de esta materia, con su peso en la nota. Lo demás que tengas que hacer va en Pendientes."),

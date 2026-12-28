@@ -44,9 +44,9 @@ export function portada(p) {
     estado.cursos.map((c) => h("option", { value: c.codigo }, c.materia)));
   const lanzar = (tipo) => () => generarQuiz({ tipo, materia: materia.value });
   const flojos = p.flojos.slice(0, 12);
-  return seccion("Practicar", null, h("div", { class: "tarjeta" },
+  return seccion("Elige qué practicar", null, h("div", { class: "tarjeta" },
     h("div", { class: "fila envuelve", style: { gap: "8px" } }, materia,
-      botonAccion("Hazme un quiz", lanzar("quiz"), "primario", "rayo"),
+      botonAccion("Hazme un quiz", lanzar("quiz"), "", "rayo"),
       botonAccion("Lo que me falla", lanzar("flojos"), "", "recargar"),
       botonAccion("Simulacro", lanzar("simulacro"), "", "reloj")),
     p.respondidas
@@ -276,7 +276,7 @@ export async function quiz(lienzo, r) {
         avisar((await api(`/practica/quices/${q.id}`, { metodo: "DELETE" })).mensaje);
         ir(volver);
       }, "fantasma", "borrar"),
-      h("a", { class: "boton fantasma", href: volver }, ico("x"), "Salir"))));
+      h("a", { class: "boton fantasma salida", href: volver }, ico("x"), "Salir"))));
   lienzo.append(caja);
   if (!q.preguntas?.length) caja.append(vacio("Este quiz no tiene preguntas", ""));
   else {

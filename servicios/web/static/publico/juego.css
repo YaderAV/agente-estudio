@@ -22,6 +22,8 @@
   --radio: 18px;
   /* Propios del juego: el amarillo es para lo que se pulsa, el coral para lo que pide atencion. */
   --sol: #ffc93c; --sol-hondo: #d18f0c; --tinta: #17302b; --coral: #e4572e;
+  --heroe: #17443a; --heroe-2: #22574b; --heroe-texto: #f4fbf6; --heroe-suave: #bcd8cc; --heroe-acento: #ffc93c; --heroe-tinta: #17302b;
+  --heroe-3: #37705f; --heroe-icono: #ffc93c; --viveza: 100%;
   --canto: #cbdcd5; --letrero: "Fredoka", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -32,7 +34,7 @@
     --azul: #3f7fce; --ok: #7ddca1; --ok-suave: #1d4532; --alerta: #ff9d86; --alerta-suave: #4d2820;
     --aviso: #ffd06a; --aviso-suave: #45391b; --oro: #ffd05a; --oro-suave: #45391b;
     --sombra: 0 2px 0 rgba(0, 0, 0, .3), 0 12px 30px rgba(0, 0, 0, .34);
-    --canto: #142520;
+    --heroe: #24493e; --heroe-2: #315c4f; --heroe-3: #4a7a6b; --canto: #142520;
   }
 }
 
@@ -73,7 +75,7 @@ a { text-underline-offset: 3px; }
 .pestanas a { border-bottom-width: 4px; margin-bottom: -2px; }
 .pestanas a.activo { border-bottom-color: var(--sol); }
 .opcion { border-width: 2px; border-radius: 15px; }
-.naipe { border-width: 2px; border-top-width: 6px; border-radius: 22px; }
+.naipe { border-width: 2px; border-top: 6px solid var(--c); border-radius: 22px; }
 .num-pregunta { border-width: 2px; font-family: var(--letrero); }
 .globo { background: var(--sol); color: var(--tinta); font-family: var(--letrero); }
 .nodo.sigue .disco { box-shadow: 0 0 0 5px color-mix(in srgb, var(--sol) 55%, transparent); }
@@ -187,7 +189,7 @@ body[data-modo="ventana"] #hud { display: none; }
 .sello-mision { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--sol); color: var(--tinta); }
 .mision-mundo { display: grid; gap: 8px; }
 .mision-mundo .tarjeta { padding: 13px 14px; box-shadow: 0 4px 0 var(--canto); }
-.mision-mundo .paso { border-left-width: 2px; border-top: 6px solid var(--c); gap: 0; }
+.mision-mundo .paso { border-top: 6px solid var(--c); gap: 0; }
 .mision-mundo .sello-paso { display: none; }
 .mision-mundo .paso p { font-size: 14px; line-height: 1.4; }
 .mision-mundo > .fila { justify-content: center; }

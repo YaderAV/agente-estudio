@@ -98,6 +98,12 @@ export function alternarChat(abrir) {
   }
 }
 
+// Desde el buscador: abre la conversacion y manda la pregunta.
+export function preguntar(texto) {
+  alternarChat(true);
+  enviarMensaje(texto);
+}
+
 export function montarChat(aside) {
   lista = h("div", { id: "mensajes", "aria-live": "polite" });
   estadoEl = h("div", { class: "estado" }, "");

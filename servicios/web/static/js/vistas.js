@@ -11,7 +11,7 @@
 //   montado()  se llama cuando el contenido ya esta en la pagina.
 // =============================================================
 
-import { api, propio, tablero, vaciar } from "./nucleo.js";
+import { api, propio, tablero, vaciar, recientes } from "./nucleo.js";
 import * as hoy from "./hoy.js";
 import * as calendario from "./calendario.js";
 import * as cursos from "./cursos.js";
@@ -50,6 +50,7 @@ export const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio
 // nueva se animan entre si (estilos en estilos.css, "transiciones").
 // Sin esa API, o si el sistema pide menos movimiento, se cambia directo.
 const ORDEN_PESTANAS = ["clases", "pendientes", "temas", "prerrequisitos", "materiales", "evaluaciones", "palacios"];
+const DE_ESTUDIO = [undefined, "palacios"];
 export const quieto = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function tipoDeCambio(r, antes) {
@@ -59,11 +60,15 @@ export function tipoDeCambio(r, antes) {
     const i = ORDEN_PESTANAS.indexOf(a2 || "clases"), j = ORDEN_PESTANAS.indexOf(b2 || "clases");
     return j >= i ? "pestana-derecha" : "pestana-izquierda";
   }
+  if (a0 === "estudio" && b0 === "estudio" && a1 !== b1 && DE_ESTUDIO.includes(a1) && DE_ESTUDIO.includes(b1)) {
+    return b1 ? "pestana-derecha" : "pestana-izquierda";
+  }
   return "seccion";
 }
 
-export function cambiar(main, nuevo, tipo) {
-  const aplicar = () => { main.classList.remove("esperando"); vaciar(main, nuevo); };
+// alAplicar(): lo que cambia fuera de la pantalla en el mismo instante (app.js).
+export function cambiar(main, nuevo, tipo, alAplicar = () => {}) {
+  const aplicar = () => { main.classList.remove("esperando"); vaciar(main, nuevo); alAplicar(); };
   if (quieto() || !document.startViewTransition) {
     aplicar();
     if (!quieto() && tipo !== "suave") nuevo.classList.add("entra");
@@ -101,5 +106,6 @@ export async function salirDelPanel() {
   try {
     await propio("/auth/logout", { metodo: "POST", cuerpo: {} });
   } catch { /* igual se sale */ }
+  recientes.borrar();
   location.href = "/login";
 }

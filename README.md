@@ -344,21 +344,24 @@ tuya y `docker compose up -d web`).
 
 | Pantalla | Qué muestra |
 |---|---|
-| **Hoy** | agenda del día, entregas, "¿estudiaste?" para las sesiones que pasaron, racha, cómo vas en cada materia y mapa de calor. *Cerrar el día*: qué hiciste, qué no (se vuelve a repartir) y qué aprendiste |
+| **Hoy** | la sesión de estudio ya armada, lo que quedó empezado, agenda del día, entregas, "¿estudiaste?" para las sesiones que pasaron, los días de la semana con estudio, cómo vas en cada materia y mapa de calor. *Cerrar el día*: qué hiciste, qué no (se vuelve a repartir) y qué aprendiste |
 | **Mapa** | cada materia como un camino de niveles y temas, qué has demostrado de cada uno y qué conviene hacer ahora |
 | **Calendario** | semana, 3 días o mes: clases, eventos, entregas y sesiones de estudio (propuestas y confirmadas). Clic en un hueco = evento nuevo; *Planear* arma el plan |
 | **Cursos** | un curso por materia: clases (audio + transcripción sincronizada + resumen), pendientes con sus partes (árbol de `tareas_del_curso`, `WITH RECURSIVE`), temas según el programa (qué se ha visto, qué falta y cómo va cada unidad) y puentes entre materias, materiales, evaluaciones con su peso, su nota y cuánto necesitas en lo que falta, y palacios |
-| **Estudio** | palacios mentales por clase (recorrido guiado, "ponerme a prueba", imprimir), recorridos propios y repaso espaciado FSRS |
+| **Estudio** | quices y práctica por materia, palacios mentales por clase (recorrido guiado, "ponerme a prueba", imprimir), recorridos propios y repaso espaciado FSRS |
 | **Bandeja** | lo que el agente oyó en clase (talleres, parciales) y lo que llega de Brightspace, esperando tu visto bueno |
 | **Semestre** | crear y editar el semestre, sus materias y el horario; activar un semestre archivado |
 | **Sistema** | modelos, uso por clase de trabajo, preferencias, sesiones abiertas, mantenimiento y auditoría |
 
 El chat con el agente va en un panel lateral en todas las pantallas; cuando el
-agente cambia algo, la pantalla se actualiza.
+agente cambia algo, la pantalla se actualiza. *Buscar o ir a…* (`Ctrl K` o `/`) salta a
+cualquier sección, materia o acción, y con un quiz o un repaso a medias el menú se
+esconde (modo estudio). Las razones de este diseño y sus fuentes están en
+[docs/interfaz.md](docs/interfaz.md).
 
 ### Aula 3D, una entrada aparte
 
-**http://localhost:8010/aula** (o *Aula 3D* en el menú) es otra forma de llegar a lo mismo: un salón que se camina, un
+**http://localhost:8010/aula** (o *Aula 3D* en *Ajustes y más*) es otra forma de llegar a lo mismo: un salón que se camina, un
 mundo de islas por materia (los niveles del mapa) y los palacios mentales para recorrerlos. Lee los mismos datos y abre las
 mismas pantallas en una ventana. El panel no depende de ella ni carga nada suyo.
 

@@ -445,10 +445,11 @@ export const explicame = (tema) => preparar("/generar/explicacion", { tema }, "B
 
 // ---------- sesion guiada (guiada.js) ----------
 
-const TIEMPOS = [15, 25, 45];
+const TIEMPOS = [10, 15, 25, 45];      // 10 es el minimo de la base: empezar tiene que costar poco
 export const minutosGuiada = () => guardado.leer("guiada.minutos", 25);
 export const enumerar = (xs) => (xs.length < 2 ? xs[0] || "" : `${xs.slice(0, -1).join(", ")} ${/^h?i(?!e)/i.test(xs.at(-1)) ? "e" : "y"} ${xs.at(-1)}`);
 
+const ICONOS_GUIADA = { recordar: "estudio", flojo: "editar", mezcla: "rayo", explica: "chat", cierre: "bandera" };
 const EN_CORTO = {
   recordar: (p) => (p.n === 1 ? "una tarjeta" : `${p.n} tarjetas`),
   flojo: (p) => `${{ creias: "algo que creías saber", grieta: "una corona agrietada" }[p.por] || (p.n === 1 ? "una que fallaste" : `${p.n} que fallaste`)} de ${p.materia}`,
@@ -458,19 +459,22 @@ const EN_CORTO = {
 };
 
 // El boton de estudiar sin decidir por donde empezar. d: lo que responde
-// GET /guiada. alCambiar(plan): escogio otro tiempo. Sin nada que hacer, null.
-export function tarjetaGuiada({ en_curso: s, plan }, alCambiar = () => {}) {
+// GET /guiada. alCambiar(plan): escogio otro tiempo. pie: algo mas que decir
+// debajo (hoy.js). Sin nada que hacer, null.
+export function tarjetaGuiada({ en_curso: s, plan }, alCambiar = () => {}, pie = null) {
   if (s) {
-    return h("div", { class: "tarjeta guiada fila envuelve" },
-      h("div", { class: "crece" }, h("h2", "Tu sesión va a la mitad"),
-        h("div", { class: "pequeno suave" }, `Llevas ${minTexto(s.van)} y ${s.pasos.filter((p) => p.hecho).length} de ${s.pasos.length} pasos.`)),
-      h("a", { class: "boton primario", href: "#/guiada" }, ico("play"), "Seguir"));
+    const van = s.pasos.filter((p) => p.hecho).length;
+    return h("section", { class: "guiada" },
+      h("h2", "Tu sesión va a la mitad"),
+      h("div", { class: "barra", style: { maxWidth: "340px" } }, h("i", { style: { width: `${Math.max(6, (100 * van) / s.pasos.length)}%` } })),
+      h("p", { class: "detalle" }, `Llevas ${minTexto(s.van)} y ${van} de ${s.pasos.length} pasos.`),
+      h("div", { class: "mandos" }, h("a", { class: "boton primario grande", href: "#/guiada" }, ico("play"), "Seguir donde ibas")));
   }
   if (plan.pasos.length < 2) return null;
-  const que = h("div", { class: "pequeno suave" });
+  const que = h("ol", { class: "ruta", "aria-label": "Lo que trae la sesión" });
   const tiempos = h("div", { class: "tiempos", role: "group", "aria-label": "Cuánto tiempo tienes" });
   const pintar = () => {
-    que.textContent = plan.pasos.map((p) => EN_CORTO[p.tipo](p)).join(" · ");
+    vaciar(que, plan.pasos.map((p) => h("li", ico(ICONOS_GUIADA[p.tipo]), h("span", EN_CORTO[p.tipo](p)))));
     vaciar(tiempos, TIEMPOS.map((m) => h("button", { class: "chip" + (m === minutosGuiada() ? " acento" : ""), type: "button",
       "aria-pressed": String(m === minutosGuiada()), onclick: () => elegir(m).catch((e) => avisar(e.message, true)) }, `${m} min`)));
   };
@@ -481,13 +485,15 @@ export function tarjetaGuiada({ en_curso: s, plan }, alCambiar = () => {}) {
     alCambiar(plan);
   };
   pintar();
-  return h("div", { class: "tarjeta guiada fila envuelve" },
-    h("div", { class: "crece" }, h("h2", "Estudiar ahora"), que),
-    tiempos,
-    botonAccion("Empezar", async () => {
-      await enviar("/guiada", { minutos: minutosGuiada() });
-      ir("#/guiada");
-    }, "primario", "play"));
+  return h("section", { class: "guiada" },
+    h("h2", "Estudiar ahora"), que,
+    h("div", { class: "mandos" },
+      botonAccion("Empezar", async () => {
+        await enviar("/guiada", { minutos: minutosGuiada() });
+        ir("#/guiada");
+      }, "primario grande", "play"),
+      tiempos),
+    pie);
 }
 
 export const botonQuiz = (pedido, texto = "Quiz", clase = "") =>

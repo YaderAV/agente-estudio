@@ -6,7 +6,7 @@
 
 import {
   h, ico, api, enviar, boton, botonAccion, chipMateria, vacio, seccion, diaCorto, diaLargo,
-  cuando, duracion, reloj, tamano, miles, resaltar, archivoDe, avisar, estado, recargarVista,
+  cuando, duracion, reloj, tamano, miles, resaltar, archivoDe, avisar, estado, recargarVista, insignia, cifras,
 } from "./nucleo.js";
 import { botonPalacio, botonQuiz } from "./acciones.js";
 import { formClase, formSubirMaterial, formEnlace, eliminarMaterial, formMateria, eliminarClase } from "./carga.js";
@@ -34,17 +34,14 @@ export async function lista(lienzo) {
   }
   lienzo.append(h("div", { class: "rejilla", style: { gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" } },
     cursos.map((c) => h("a", { class: "tarjeta curso clic", color: c.color, href: `#/cursos/${c.codigo}`, style: enlaceTarjeta },
-      h("div", h("div", { class: "nombre" }, c.materia),
-        h("div", { class: "pequeno tenue" }, [c.codigo, c.profesor].filter(Boolean).join(" · "))),
-      h("div", { class: "cifras" },
-        h("span", h("b", c.clases), " clases"), h("span", h("b", c.temas), " temas"),
-        h("span", h("b", c.materiales), " materiales"), h("span", h("b", c.clases_con_palacio), " palacios")),
-      h("div", h("div", { class: "fila entre pequeno suave", style: { marginBottom: "4px" } },
-        h("span", c.tarjetas ? `Dominio · ${c.tarjetas_vistas} de ${c.tarjetas} tarjetas vistas` : "Dominio · sin tarjetas"),
-        h("span", pctDominio(c.dominio))), barraDominio(c.dominio)),
-      h("div", { class: "pequeno" }, c.proxima_entrega
-        ? [h("span", { class: "suave" }, "Sigue: "), c.proxima_entrega, " · ", cuando(c.proxima_entrega_fecha, false)]
-        : h("span", { class: "tenue" }, c.clases ? "Sin entregas pendientes" : "Aún sin clases registradas"))))));
+      h("div", { class: "fila de-materia" }, insignia(c.materia, c.color), h("div", { class: "crece" }, h("div", { class: "nombre" }, c.materia),
+        h("div", { class: "pequeno tenue" }, [c.codigo, c.profesor].filter(Boolean).join(" · ")))),
+      cifras([[c.clases, "clase", "clases"], [c.temas, "tema", "temas"], [c.materiales, "material", "materiales"], [c.clases_con_palacio, "palacio", "palacios"]])
+        || h("div", { class: "pequeno suave" }, "Aún sin clases registradas"),
+      c.tarjetas ? h("div", h("div", { class: "fila entre pequeno suave", style: { marginBottom: "4px" } },
+        h("span", `Dominio · ${c.tarjetas_vistas} de ${c.tarjetas} tarjetas vistas`),
+        h("span", pctDominio(c.dominio))), barraDominio(c.dominio)) : null,
+      c.proxima_entrega ? h("div", { class: "pequeno" }, h("span", { class: "suave" }, "Sigue: "), c.proxima_entrega, " · ", cuando(c.proxima_entrega_fecha, false)) : null))));
 }
 
 // ---------- un curso ----------
@@ -67,7 +64,7 @@ async function pestanaClases(c) {
   const clases = await api(`/cursos/${c.codigo}/clases`);
   const barra = h("div", { class: "fila entre envuelve", style: { marginBottom: "4px" } },
     h("span", { class: "suave" }, clases.length ? `${clases.length} clases registradas` : ""),
-    boton("Registrar clase", () => abrir(formClase({ codigo: c.codigo })), "primario", "mas"));
+    boton("Registrar clase", () => abrir(formClase({ codigo: c.codigo })), "", "mas"));
   if (!clases.length) return [barra, vacio("Sin clases registradas",
     "Registra cada clase con su tema, un resumen y los temas vistos. Si pegas la transcripción o tus apuntes, se puede buscar en ella y crear su palacio mental.")];
   return [barra, porCorte(clases, (fs) => fs.map((k) => h("div", { class: "clase-item" },
@@ -114,7 +111,7 @@ async function pestanaMateriales(c) {
   const mats = await api(`/cursos/${c.codigo}/materiales`);
   const acciones = h("div", { class: "fila", style: { gap: "6px" } },
     boton("Agregar enlace", () => abrir(formEnlace(c.codigo)), "", "enlace"),
-    boton("Subir archivo", () => abrir(formSubirMaterial(c.codigo)), "primario", "subir"));
+    boton("Subir archivo", () => abrir(formSubirMaterial(c.codigo)), "", "subir"));
   if (!mats.length) return [h("div", { class: "fila", style: { justifyContent: "flex-end" } }, acciones),
     vacio("Sin materiales", "Sube diapositivas, talleres, parciales o lecturas de esta materia, o agrega enlaces.")];
   const tipos = [...new Set(mats.map((m) => m.tipo))].sort();
@@ -128,9 +125,9 @@ async function pestanaMateriales(c) {
   };
   const chips = h("div", { class: "fila envuelve", style: { gap: "6px" } },
     [["", `Todos · ${mats.length}`], ...tipos.map((t) => [t, `${t} · ${mats.filter((m) => m.tipo === t).length}`])].map(([v, t]) => {
-      const b = h("button", { class: "boton chico" + (v === tipo ? " primario" : ""), type: "button", onclick: () => {
+      const b = h("button", { class: "boton chico" + (v === tipo ? " activo" : ""), type: "button", onclick: () => {
         tipo = v;
-        for (const x of chips.children) x.classList.toggle("primario", x === b);
+        for (const x of chips.children) x.classList.toggle("activo", x === b);
         pintar();
       } }, t);
       return b;
@@ -158,7 +155,7 @@ async function pestanaPalacios(c) {
     h("div", { class: "tarjeta fila envuelve", style: { marginBottom: "14px" } },
       h("div", { class: "crece" }, h("b", "Recorrido de este curso"),
         h("div", { class: "pequeno suave" }, "Los lugares por donde caminas al recordar. Usar un recorrido distinto por materia evita que las imágenes se mezclen.")),
-      selector, h("a", { class: "boton chico fantasma", href: "#/estudio" }, "Editar recorridos")),
+      selector, h("a", { class: "boton chico fantasma", href: "#/estudio/palacios" }, "Editar recorridos")),
     palacios.length ? h("div", { class: "rejilla" }, palacios.map(tarjetaPalacio))
       : vacio("Aún no hay palacios de este curso", "Un palacio convierte una clase en un recorrido de imágenes para memorizarla, con sus tarjetas de repaso."),
     sin.length ? seccion(`Clases sin palacio · ${sin.length}`, null, h("div", { class: "lista" }, sin.slice(0, 12).map((k) => h("div", { class: "item" },
@@ -169,11 +166,13 @@ async function pestanaPalacios(c) {
 }
 
 export const tarjetaPalacio = (p) => h("a", { class: "tarjeta curso clic", color: p.color, href: `#/palacio/${p.id}`, style: enlaceTarjeta },
-  h("div", h("div", { class: "nombre" }, p.titulo),
-    h("div", { class: "pequeno tenue" }, [p.codigo, p.fecha_clase ? `clase del ${diaCorto(p.fecha_clase)}` : "hecho a mano"].join(" · "))),
+  h("div", { class: "fila de-materia" }, insignia(p.materia, p.color), h("div", { class: "crece" }, h("div", { class: "nombre" }, p.titulo),
+    h("div", { class: "pequeno tenue" }, [p.codigo, p.fecha_clase ? `clase del ${diaCorto(p.fecha_clase)}` : "hecho a mano"].join(" · ")))),
   p.hilo && h("div", { class: "pequeno suave", style: { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" } }, p.hilo),
   h("div", { class: "cifras" }, h("span", h("b", p.estaciones), " estaciones"),
     h("span", h("b", `${p.tarjetas_vistas}/${p.tarjetas}`), " tarjetas vistas"), h("span", p.recorrido)));
+
+const dato = (rotulo, valor, nota) => h("div", h("dt", rotulo), h("dd", valor), nota ? h("dd", { class: "nota" }, nota) : null);
 
 export async function curso(lienzo, r) {
   const codigo = r.partes[1];
@@ -185,32 +184,28 @@ export async function curso(lienzo, r) {
 
   lienzo.append(
     h("div", { class: "migas" }, h("a", { href: "#/cursos" }, "Cursos"), " / ", c.codigo),
-    h("div", { class: "cinta", color: c.color }),
-    h("div", { class: "cabecera" },
+    h("div", { class: "cabecera de-materia" }, insignia(c.materia, c.color, "grande"),
       h("div", h("h1", c.materia),
         h("div", { class: "sub" }, [c.profesor, c.creditos ? `${c.creditos} créditos` : null].filter(Boolean).join(" · ")),
         h("div", { class: "fila envuelve", style: { gap: "6px", marginTop: "8px" } },
           c.horario.map((x) => h("span", { class: "chip" }, `${x.dia.slice(0, 3)} ${x.hora_inicio.slice(0, 5)}–${x.hora_fin.slice(0, 5)}${x.salon ? " · " + x.salon : ""}`)),
           c.proxima_clase ? h("span", { class: "chip acento" }, `Próxima clase: ${cuando(c.proxima_clase.inicio)}`) : null)),
       h("div", { class: "acciones" },
-        botonAccion("Editar materia", async () => {
+        botonAccion("Editar", async () => {
           const m = (await api("/materias")).find((x) => x.codigo === c.codigo);
           if (m) abrir(formMateria(m));
         }, "fantasma", "editar"),
         h("a", { class: "boton", href: `#/mapa/${c.codigo}` }, ico("mapa"), "Mapa"),
         c.tarjetas_por_repasar ? h("a", { class: "boton primario", href: `#/estudio/repaso?materia=${c.codigo}` }, ico("estudio"), `Repasar ${c.tarjetas_por_repasar}`) : null)),
-    h("div", { class: "rejilla fichas" },
-      h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, c.clases), h("div", { class: "rotulo" }, "clases"),
-        h("div", { class: "nota" }, c.ultima_clase ? `última: ${diaCorto(c.ultima_clase)}` : "")),
-      h("a", { class: "tarjeta ficha clic", href: `#/cursos/${c.codigo}/pendientes`, style: enlaceTarjeta },
-        h("div", { class: "numero" }, c.tareas_abiertas), h("div", { class: "rotulo" }, "pendientes"),
-        h("div", { class: "nota" }, c.proxima_entrega ? `${c.proxima_entrega} · ${cuando(c.proxima_entrega_fecha, false)}` : "nada próximo")),
-      h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, `${c.clases_con_palacio}/${c.clases}`), h("div", { class: "rotulo" }, "clases con palacio"),
-        h("div", { class: "nota" }, `${c.tarjetas} tarjetas`)),
-      h("div", { class: "tarjeta ficha" }, h("div", { class: "numero" }, pctDominio(c.dominio)), h("div", { class: "rotulo" }, "dominio"),
-        h("div", { class: "nota" }, `${Number(c.horas_estudiadas || 0).toLocaleString("es-CO")} h estudiadas`))),
-    h("div", { class: "pestanas" }, PESTANAS.map(([k, t]) =>
-      h("a", { class: k === pestana ? "activo" : "", href: `#/cursos/${c.codigo}/${k}` }, t))),
+    h("dl", { class: "tarjeta datos-materia" },
+      dato("Dominio", pctDominio(c.dominio), c.tarjetas ? `${c.tarjetas} tarjetas` : "aún sin tarjetas"),
+      dato("Pendientes", c.tareas_abiertas, c.proxima_entrega ? `${c.proxima_entrega} · ${cuando(c.proxima_entrega_fecha, false)}` : "nada próximo"),
+      dato("Clases", c.clases, c.ultima_clase ? `última: ${diaCorto(c.ultima_clase)}` : null),
+      dato("Con palacio", `${c.clases_con_palacio} de ${c.clases}`),
+      Number(c.horas_estudiadas) ? dato("Estudio", `${Number(c.horas_estudiadas).toLocaleString("es-CO")} h`) : null),
+    h("nav", { class: "pestanas", "aria-label": c.materia }, PESTANAS.map(([k, t]) =>
+      h("a", { class: k === pestana ? "activo" : "", href: `#/cursos/${c.codigo}/${k}`, "aria-current": k === pestana ? "page" : null },
+        t, k === "pendientes" && c.tareas_abiertas ? h("span", { class: "cuenta" }, c.tareas_abiertas) : null))),
     h("div", contenido));
 }
 
@@ -284,8 +279,7 @@ export async function clase(lienzo, r) {
   lienzo.append(
     h("div", { class: "migas" }, h("a", { href: "#/cursos" }, "Cursos"), " / ",
       h("a", { href: `#/cursos/${c.codigo}` }, c.materia), " / ", diaCorto(c.fecha)),
-    h("div", { class: "cinta", color: c.color }),
-    h("div", { class: "cabecera" },
+    h("div", { class: "cabecera de-materia" }, insignia(c.materia, c.color, "grande"),
       h("div", h("h1", c.tema_principal || "Clase"),
         h("div", { class: "sub" }, [diaLargo(c.fecha), c.corte, c.duracion_seg ? duracion(c.duracion_seg) : null].filter(Boolean).join(" · "))),
       h("div", { class: "acciones" },
@@ -294,7 +288,7 @@ export async function clase(lienzo, r) {
         boton("Editar", () => abrir(formClase({ clase: c })), "chico fantasma", "editar"),
         botonAccion("", () => eliminarClase(c), "chico fantasma peligro", "borrar"),
         c.palacio_id
-          ? h("a", { class: "boton primario", href: `#/palacio/${c.palacio_id}` }, ico("palacio"), "Ver el palacio")
+          ? h("a", { class: "boton", href: `#/palacio/${c.palacio_id}` }, ico("palacio"), "Ver el palacio")
           : (c.palabras ? botonPalacio(c.id, "Crear palacio mental") : null),
         c.palabras ? botonQuiz({ clase: c.id }, "Hazme un quiz", "primario") : null)),
     h("div", { class: "dos-col" },
