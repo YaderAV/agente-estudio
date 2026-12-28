@@ -1700,8 +1700,10 @@ begin
   assert j #>> '{sesion,id}' <> v_x::text and (select estado from sesiones_estudio where id = v_x) = 'agendada', 'el taller sigue agendado';
 
   -- Aqui todo pasa en el mismo instante: lo de antes se corre una hora para que no parezca de esta sesion.
+  -- Pasada la medianoche, menos: una hora atras ya seria ayer, y lo de ayer si se vuelve a preguntar.
   delete from repasos;
-  update preguntas set respondida_en = respondida_en - interval '1 hour' where respondida_en > now() - interval '30 minutes';
+  update preguntas set respondida_en = respondida_en - least(interval '1 hour', (now() at time zone tz_local())::time - time '00:00')
+  where respondida_en > now() - interval '30 minutes';
 
   -- Sin modelo: la mezcla sale de lo que ya vio otro dia, sin repetir lo del punto flojo ni tocar sus preguntas.
   v_id := j #>> '{sesion,id}';
