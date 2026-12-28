@@ -92,6 +92,7 @@ export async function ver(lienzo) {
     vaciar(cuerpo, resultado(r));
     cambio();
     window.scrollTo(0, 0);
+    document.getElementById("vista").scrollTop = 0;      // en el aula 3D se desplaza la ventana, no la pagina
   }, "primario", "ok");
 
   vaciar(cuerpo,

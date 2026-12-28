@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#23483e">
+<title>Mi aula</title>
+<link rel="icon" href="/publico/icono.svg" type="image/svg+xml">
+<link rel="manifest" href="/publico/manifest.webmanifest">
+<link rel="stylesheet" href="/publico/estilos.css">
+<link rel="stylesheet" href="/publico/juego.css">
+</head>
+<body data-modo="ventana">
+<div id="mundo">
+  <canvas id="lienzo" role="img" aria-label="Tu aula en 3D. Todo lo que hay aquí se abre también desde la barra de abajo."></canvas>
+  <div id="rotulos" aria-hidden="true"></div>
+</div>
+<div id="hud">
+  <button id="jugador" type="button" aria-label="Tu nivel"></button>
+  <div id="derecha">
+    <canvas id="minimapa" role="img" aria-label="Mapa de las islas: toca una para viajar"></canvas>
+    <div id="misiones"></div>
+  </div>
+  <div id="lugar" aria-live="polite"></div>
+  <button id="cercano" type="button"></button>
+  <div id="ayuda"></div>
+  <div id="vestidor" role="group" aria-label="Tu personaje"></div>
+</div>
+<div id="app">
+  <section id="ventana" aria-label="Pantalla abierta">
+    <div id="ventana-barra"></div>
+    <main id="vista" tabindex="-1"><div class="cargando">Cargando…</div></main>
+  </section>
+  <aside id="chat" aria-label="Tutor"></aside>
+</div>
+<nav id="barra" aria-label="Secciones"></nav>
+<div id="cortina" aria-hidden="true"></div>
+<div id="entrando" role="status">Abriendo tu aula<i></i></div>
+<div id="avisos" aria-live="polite"></div>
+<script type="module" src="/static/js/aula.js"></script>
+</body>
+</html>

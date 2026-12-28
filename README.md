@@ -356,6 +356,17 @@ tuya y `docker compose up -d web`).
 El chat con el agente va en un panel lateral en todas las pantallas; cuando el
 agente cambia algo, la pantalla se actualiza.
 
+### Aula 3D, una entrada aparte
+
+**http://localhost:8010/aula** (o *Aula 3D* en el menú) es otra forma de llegar a lo mismo: un salón que se camina, un
+mundo de islas por materia (los niveles del mapa) y los palacios mentales para recorrerlos. Lee los mismos datos y abre las
+mismas pantallas en una ventana. El panel no depende de ella ni carga nada suyo.
+
+El código está en `servicios/web/static/js/aula.js` y `js/juego/`; las pantallas que comparten las dos entradas, en
+`js/vistas.js`. Usa three.js (MIT) en un solo archivo, `js/lib/tres.js`; cómo se arma está en `servicios/web/tres/entrada.js`.
+Las letras Fredoka y Atkinson Hyperlegible (OFL) van en `publico/fuentes/`. Necesita WebGL 2; si el equipo no lo tiene, lo
+dice y ofrece el panel.
+
 ### Desde internet, solo tú
 
 El panel es lo único que sale. La API, el agente, la base y Adminer siguen solo

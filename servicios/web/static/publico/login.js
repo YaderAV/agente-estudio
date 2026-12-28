@@ -18,7 +18,7 @@ form.addEventListener("submit", async (e) => {
       body: JSON.stringify({ clave: clave.value }),
     });
     if (r.ok) {
-      location.replace("/" + location.hash);
+      location.replace((location.search === "?a=aula" ? "/aula" : "/") + location.hash);
       return;
     }
     const d = await r.json().catch(() => ({}));

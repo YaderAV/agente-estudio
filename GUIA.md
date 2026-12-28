@@ -291,6 +291,20 @@ la red).
 
 El botón **Hablar con el agente** abre el chat en cualquier pantalla.
 
+### El aula 3D
+
+En el menú, **Aula 3D** abre otra forma de usar lo mismo, como un videojuego (en el celular está en **Más**). El panel sigue
+igual; entras al aula solo cuando quieras.
+
+- **Moverte**: clic en el piso o las teclas W A S D; arrastra para mirar alrededor. En el celular, toca el piso y pellizca
+  para acercarte.
+- **Usar algo**: clic en el objeto, o la tecla E cuando estés cerca. El escritorio tiene tus tarjetas, la pizarra tu día y
+  el robot es el agente.
+- **Las puertas** llevan al mundo de cada materia: cada isla es un nivel del mapa.
+- **Los palacios** se caminan: en cada lugar intentas recordar antes de ver qué dejaste ahí.
+- **Ajustes**: tu personaje, el sonido, la hora del día y la calidad (bájala si va lento).
+- **Volver al panel**: el botón **Panel** de la barra; en el celular, **Más → Volver al panel**.
+
 ### Hablarle al agente
 
 Frases libres, como a una persona:

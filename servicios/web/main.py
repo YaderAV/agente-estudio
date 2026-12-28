@@ -158,7 +158,8 @@ def cabeceras_seguras(request: Request, extra: dict | None = None) -> dict:
 
 def no_autorizado(request: Request) -> Response:
     if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
-        return RedirectResponse("/login", status_code=303, headers=cabeceras_seguras(request))
+        return RedirectResponse("/login?a=aula" if request.url.path == "/aula" else "/login",
+                                status_code=303, headers=cabeceras_seguras(request))
     return JSONResponse({"detail": "Sesion vencida. Vuelve a entrar."}, status_code=401,
                         headers=cabeceras_seguras(request))
 
@@ -186,7 +187,7 @@ def peticion_propia(request: Request) -> bool:
 # =============================================================
 
 TIPOS = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+         ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2",
          ".webmanifest": "application/manifest+json", ".png": "image/png",
          ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8"}
 _archivos: dict[str, tuple[float, bytes, bytes, str]] = {}
@@ -236,7 +237,8 @@ def publico(relativo: str, request: Request):
 @app.get("/login", include_in_schema=False)
 async def pagina_login(request: Request):
     if await sesion_valida(request):
-        return RedirectResponse("/", status_code=303, headers=cabeceras_seguras(request))
+        return RedirectResponse("/aula" if request.query_params.get("a") == "aula" else "/",
+                                status_code=303, headers=cabeceras_seguras(request))
     return estatico(request, "login.html", csp=True)
 
 
@@ -245,6 +247,14 @@ async def pagina_panel(request: Request):
     if not await sesion_valida(request):
         return no_autorizado(request)
     return estatico(request, "index.html", csp=True)
+
+
+@app.get("/aula", include_in_schema=False)
+async def pagina_aula(request: Request):
+    """El aula 3D: otra entrada a lo mismo, aparte del panel."""
+    if not await sesion_valida(request):
+        return no_autorizado(request)
+    return estatico(request, "aula.html", csp=True)
 
 
 @app.get("/static/{relativo:path}", include_in_schema=False)

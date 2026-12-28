@@ -158,7 +158,7 @@ async function pedir(base, ruta, { metodo = "GET", cuerpo, params, tolerar = fal
     throw new Error("Sin conexión con el panel. Revisa que el PC esté encendido.");
   }
   if (r.status === 401) {
-    location.href = "/login";
+    location.href = "/login" + (location.pathname === "/aula" ? "?a=aula" : "");
     throw new Error("La sesión venció.");
   }
   const d = (r.headers.get("content-type") || "").includes("json") ? await r.json().catch(() => null) : null;
@@ -183,7 +183,7 @@ export async function subirArchivo(ruta, archivo, params = {}) {
     throw new Error("Se cortó la subida. Revisa que el PC esté encendido.");
   }
   if (r.status === 401) {
-    location.href = "/login";
+    location.href = "/login" + (location.pathname === "/aula" ? "?a=aula" : "");
     throw new Error("La sesión venció.");
   }
   const d = await r.json().catch(() => null);

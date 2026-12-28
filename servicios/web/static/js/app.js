@@ -1,100 +1,33 @@
 // =============================================================
 // Arranque del panel: menu, rutas y repintado.
 //
-// Cada pantalla es una funcion ver(lienzo, ruta) que pide sus datos a
-// la API y arma el contenido. Puede devolver {salir, fijo, montado}:
-//   salir()    se llama al irse (parar relojes, audio).
-//   fijo       no repintar cuando cambia algo en la base (un repaso o
-//              un audio a medias no se deben reiniciar).
-//   montado()  se llama cuando el contenido ya esta en la pagina.
+// Las pantallas estan en vistas.js: el aula 3D (aula.js, en /aula) usa las
+// mismas, con otro menu.
 // =============================================================
 
 import {
-  h, ico, api, agente, propio, rutaActual, vaciar, cargando, vacio, boton, cargarCursos, estado,
+  h, ico, agente, rutaActual, vaciar, cargando, vacio, boton, cargarCursos, estado,
   tablero, avisar,
 } from "./nucleo.js";
-import * as hoy from "./hoy.js";
-import * as calendario from "./calendario.js";
-import * as cursos from "./cursos.js";
-import * as estudio from "./estudio.js";
-import * as guiada from "./guiada.js";
-import * as practica from "./practica.js";
-import * as mapa from "./mapa.js";
-import * as cierre from "./cierre.js";
-import * as revision from "./revision.js";
-import * as bandeja from "./bandeja.js";
-import * as semestre from "./semestre.js";
-import * as sistema from "./sistema.js";
+import { VISTAS, DE_SECCION, tipoDeCambio, cambiar, quieto, contadores, salirDelPanel } from "./vistas.js";
 import { montarChat, alternarChat } from "./chat.js";
 
-const VISTAS = {
-  hoy: hoy.ver,
-  calendario: calendario.ver,
-  cursos: (l, r) => (r.partes[1] ? cursos.curso(l, r) : cursos.lista(l, r)),
-  clase: cursos.clase,
-  buscar: cursos.buscar,
-  estudio: (l, r) => (r.partes[1] === "repaso" ? estudio.repaso(l, r) : estudio.inicio(l, r)),
-  guiada: guiada.ver,
-  palacio: estudio.palacio,
-  quiz: practica.quiz,
-  mapa: mapa.ver,
-  cierre: cierre.ver,
-  revision: revision.ver,
-  bandeja: bandeja.ver,
-  semestre: semestre.ver,
-  sistema: sistema.ver,
-  mas,
-};
+const PANTALLAS = { ...VISTAS, mas };
 const SECCIONES = [
   ["hoy", "Hoy", "hoy"], ["mapa", "Mapa", "mapa"], ["estudio", "Estudio", "estudio"], ["calendario", "Calendario", "calendario"],
   ["cursos", "Cursos", "cursos"], ["bandeja", "Bandeja", "bandeja"], ["semestre", "Semestre", "semestre"],
   ["sistema", "Sistema", "sistema"],
 ];
 const EN_BARRA = 4;              // en el celular, las demas secciones van en "Mas"
-const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio", quiz: "estudio", guiada: "estudio", cierre: "hoy", revision: "hoy" };
 
 let actual = { salir: null, fijo: false };
 let turno = 0;
 let pintadoEn = 0;
 let rutaAnterior = null;
 
-// ---------- transiciones entre pantallas ----------
-// Con la API de View Transitions del navegador: la pantalla vieja y la
-// nueva se animan entre si (estilos en estilos.css, "transiciones").
-// Sin esa API, o si el sistema pide menos movimiento, se cambia directo.
-const ORDEN_PESTANAS = ["clases", "pendientes", "temas", "prerrequisitos", "materiales", "evaluaciones", "palacios"];
-const quieto = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function tipoDeCambio(r, antes) {
-  if (!antes) return "seccion";
-  const [a0, a1, a2] = antes.partes, [b0, b1, b2] = r.partes;
-  if (a0 === "cursos" && b0 === "cursos" && a1 && a1 === b1 && a2 !== b2) {   // otra pestana del mismo curso
-    const i = ORDEN_PESTANAS.indexOf(a2 || "clases"), j = ORDEN_PESTANAS.indexOf(b2 || "clases");
-    return j >= i ? "pestana-derecha" : "pestana-izquierda";
-  }
-  return "seccion";
-}
-
-function cambiar(main, nuevo, tipo) {
-  const aplicar = () => { main.classList.remove("esperando"); vaciar(main, nuevo); };
-  if (quieto() || !document.startViewTransition) {
-    aplicar();
-    if (!quieto() && tipo !== "suave") nuevo.classList.add("entra");
-    return Promise.resolve();
-  }
-  if (tipo !== "suave") nuevo.classList.add("aparece");
-  document.documentElement.dataset.transicion = tipo;
-  const t = document.startViewTransition(aplicar);
-  // Si el navegador cancela la animacion (pestana oculta, otra navegacion
-  // encima), el cambio de pantalla igual se hace: no es un error.
-  t.ready.catch(() => {});
-  t.finished.catch(() => {}).finally(() => { delete document.documentElement.dataset.transicion; });
-  return t.updateCallbackDone.catch(aplicar);
-}
-
 async function pintar(repintado = false) {
   const r = rutaActual();
-  const nombre = VISTAS[r.partes[0]] ? r.partes[0] : "hoy";
+  const nombre = PANTALLAS[r.partes[0]] ? r.partes[0] : "hoy";
   const mio = ++turno;
   const main = document.getElementById("vista");
   const y = window.scrollY;
@@ -117,7 +50,7 @@ async function pintar(repintado = false) {
   const lienzo = h("div");
   let devuelto;
   try {
-    devuelto = (await VISTAS[nombre](lienzo, r)) || {};
+    devuelto = (await PANTALLAS[nombre](lienzo, r)) || {};
   } catch (e) {
     clearTimeout(espera);
     if (mio !== turno) return;
@@ -147,22 +80,6 @@ function marcarMenu(seccion) {
   }
 }
 
-async function contadores() {
-  try {
-    const [t, mundos] = await Promise.all([tablero(), api("/mapa").catch(() => [])]);
-    const poner = (sec, n) => {
-      for (const c of document.querySelectorAll(`[data-sec="${sec}"] .cuenta`)) {
-        c.textContent = n;
-        c.classList.toggle("oculto", !n);
-      }
-    };
-    poner("estudio", t.repaso?.pendientes || 0);
-    poner("bandeja", t.propuestas || 0);
-    poner("mas", t.propuestas || 0);
-    poner("mapa", mundos.filter((m) => m.activo).reduce((n, m) => n + m.creias + m.grietas + m.por_ganar, 0));
-  } catch { /* los contadores no son criticos */ }
-}
-
 function buscador() {
   const campo = h("input", { class: "campo", type: "search", placeholder: "Buscar en clases…",
     "aria-label": "Buscar en clases", style: { width: "100%" } });
@@ -170,13 +87,6 @@ function buscador() {
     e.preventDefault();
     if (campo.value.trim()) location.hash = "#/buscar?q=" + encodeURIComponent(campo.value.trim());
   } }, ico("buscar"), campo);
-}
-
-async function salirDelPanel() {
-  try {
-    await propio("/auth/logout", { metodo: "POST", cuerpo: {} });
-  } catch { /* igual se sale */ }
-  location.href = "/login";
 }
 
 // Solo en el celular: lo que no cabe en la barra de abajo.
@@ -190,7 +100,9 @@ async function mas(lienzo) {
     h("div", { class: "tarjeta" }, h("div", { class: "lista menu-mas" },
       SECCIONES.slice(EN_BARRA).map(([id, texto, icono]) => fila(id, icono, texto, NOTAS[id], id === "bandeja" && t.propuestas)),
       fila("cierre", "ok", "Cerrar el día", "Qué hiciste y qué aprendiste"),
-      fila("revision", "recargar", "Revisar la semana", "Qué funcionó y qué cambiar"))),
+      fila("revision", "recargar", "Revisar la semana", "Qué funcionó y qué cambiar"),
+      h("a", { class: "item", href: "/aula" }, ico("palacio"), h("div", { class: "crece" }, h("div", { class: "titulo" }, "Aula 3D"),
+        h("div", { class: "meta" }, "Camina por tus materias, como en un videojuego")), ico("der")))),
     h("div", { style: { marginTop: "16px" } }, boton("Salir", salirDelPanel, "fantasma", "salir")));
 }
 
@@ -201,6 +113,7 @@ function armarMenu() {
     h("div", { class: "marca" }, h("img", { src: "/publico/icono.svg", alt: "" }), "Secretario"),
     buscador(),
     SECCIONES.map(enlace),
+    h("a", { class: "nav", href: "/aula" }, ico("palacio"), "Aula 3D"),
     h("div", { class: "cursos-mini" }, h("div", { class: "titulo" }, "Cursos"),
       estado.cursos.map((c) => h("a", { class: "curso-mini", href: `#/cursos/${c.codigo}`, title: c.materia },
         h("span", { class: "punto", color: c.color }), h("span", { class: "corta" }, c.materia)))),

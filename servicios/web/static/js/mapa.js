@@ -6,6 +6,9 @@
 // Los errores de un clic los muestra app.js (unhandledrejection). Aqui no
 // se decide nada: el estado sale de tus respuestas (funciones
 // mundos, mapa_de y tema_en_mapa, db/init/24_niveles.sql).
+//
+// Este es el mapa plano. El mundo 3D (juego/mundo.js) usa los mismos
+// datos y las mismas fichas: por eso varias funciones se exportan.
 // =============================================================
 
 import {
@@ -16,8 +19,8 @@ import { generarQuiz, explicame, abrirQuiz, estudiarAhora, hecho } from "./accio
 import { s } from "./grafo.js";
 
 const PRUEBAS = [["recuerda", "Lo recuerdo"], ["explica", "Lo explico"], ["aplica", "Lo aplico"]];
-const son = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
-const ganadas = (t) => PRUEBAS.filter(([k]) => t[k]).length;
+export const son = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+export const ganadas = (t) => PRUEBAS.filter(([k]) => t[k]).length;
 const quieto = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export const ver = (lienzo, r) => (r.partes[1] ? mundo(lienzo, r) : mundos(lienzo));
@@ -73,7 +76,7 @@ function caminito(tramos) {
     }));
 }
 
-function reglas() {
+export function reglas() {
   const fila = (t, titulo, texto) => h("div", { class: "item" }, h("div", { class: "disco chico" }, anillo(t), centro(t, "")),
     h("div", { class: "crece" }, h("div", { class: "titulo" }, titulo), h("div", { class: "meta" }, texto)));
   return dialogo({
@@ -104,11 +107,16 @@ function anillo(t, gano = 0) {
 
 const centro = (t, texto) => h("span", { class: "centro" + (t.corona === "si" ? " corona" : t.corona ? " corona grieta" : "") }, t.corona ? ico("corona") : texto);
 
-function nodo(t, numero, m, cambios) {
-  const n = ganadas(t), lista = n === 3 && !t.corona && t.vuelve <= hoy();
-  const dice = t.corona === "si" ? "dominado" : t.corona ? "se agrietó: un acierto lo repara" : lista ? "listo para ganar la corona"
+export const listoParaCorona = (t) => ganadas(t) === 3 && !t.corona && t.vuelve <= hoy();
+export function comoVa(t) {
+  const n = ganadas(t);
+  return t.corona === "si" ? "dominado" : t.corona ? "se agrietó: un acierto lo repara" : listoParaCorona(t) ? "listo para ganar la corona"
     : n === 3 ? `la corona se gana desde el ${diaCorto(t.vuelve)}` : n ? `${n} de 3 pruebas`
       : t.por ? `quizá ya lo sabes, porque acertaste ${t.por}` : t.falta ? "sin empezar; antes te conviene otro tema" : "sin empezar";
+}
+
+function nodo(t, numero, m, cambios) {
+  const n = ganadas(t), lista = listoParaCorona(t), dice = comoVa(t);
   const sigue = m.sigue.has(t.id), nuevo = m.nuevos.has(t.id);
   return h("button", { type: "button", id: `tema-${t.id}`, title: `${t.tema}: ${dice}`, "aria-label": `${numero} ${t.tema}: ${dice}`,
     class: "nodo" + (n || t.por ? " pisado" : "") + (sigue ? " sigue" : "") + (lista ? " lista" : "") + (t.falta && !n ? " lejos" : "") + (t.fallo && !n ? " fallo" : ""),
@@ -129,37 +137,45 @@ function mirar(t, m, si) {
 }
 
 function nodoReto(n, m) {
-  const { en, mejor, abre, quiz_id } = n.reto;
+  const { en, mejor, abre } = n.reto;
   const faltan = n.temas.filter((t) => t.corona !== "si");
-  const empezar = () => (quiz_id ? abrirQuiz(quiz_id) : generarQuiz({ tipo: "reto", nivel: n.id }));
   const dice = en ? `Superado con ${mejor} %` : abre ? "¡Abierto!" : `Faltan ${faltan.length}`;
   return h("button", { type: "button", class: "nodo reto" + (en ? " superado pisado" : abre ? " abierto" : "") + (m.siguiente?.nivel_id === n.id && m.siguiente.tipo === "reto" ? " sigue" : ""),
-    title: `Reto final de ${n.nombre}`,
-    onclick: async () => {
-      const ya = await dialogo({
-        titulo: `Reto final: ${n.nombre}`,
-        sub: en ? `Lo superaste el ${diaCorto(en)}. Tu mejor nota: ${mejor} %.` : "Casos nuevos que mezclan los temas del nivel. Se supera con 80 %.",
-        cuerpo: !en && !abre ? h("div", h("p", `Se abre cuando domines ${n.temas.length === 1 ? "su tema" : `sus ${n.temas.length} temas`}. ${faltan.length === 1 ? "Falta" : "Faltan"}:`),
-          h("div", { class: "temas-chips" }, faltan.map((t) => h("span", { class: "chip" }, t.tema)))) : null,
-        acciones: [{ texto: "Cerrar" }, (en || abre) && { texto: quiz_id ? "Seguir donde ibas" : en ? "Hacer otro" : "Empezar", clase: "primario", valor: true }],
-      });
-      if (ya) await empezar();
-    } },
+    title: `Reto final de ${n.nombre}`, onclick: () => abrirReto(n) },
   h("span", { class: "disco" }, s("svg", { class: "anillo", viewBox: "0 0 72 72", "aria-hidden": "true" }, s("path", { d: "M36 5l27 15.5v31L36 67 9 51.5v-31z" })),
     h("span", { class: "centro" }, ico(en ? "ok" : "bandera"))),
   h("span", { class: "rotulo-nodo" }, h("b", "Reto final"), h("br"), dice));
 }
 
+export async function abrirReto(n) {
+  const { en, mejor, abre, quiz_id } = n.reto, faltan = n.temas.filter((t) => t.corona !== "si");
+  const ya = await dialogo({
+    titulo: `Reto final: ${n.nombre}`,
+    sub: en ? `Lo superaste el ${diaCorto(en)}. Tu mejor nota: ${mejor} %.` : "Casos nuevos que mezclan los temas del nivel. Se supera con 80 %.",
+    cuerpo: !en && !abre ? h("div", h("p", `Se abre cuando domines ${n.temas.length === 1 ? "su tema" : `sus ${n.temas.length} temas`}. ${faltan.length === 1 ? "Falta" : "Faltan"}:`),
+      h("div", { class: "temas-chips" }, faltan.map((t) => h("span", { class: "chip" }, t.tema)))) : null,
+    acciones: [{ texto: "Cerrar" }, (en || abre) && { texto: quiz_id ? "Seguir donde ibas" : en ? "Hacer otro" : "Empezar", clase: "primario", valor: true }],
+  });
+  if (ya) await (quiz_id ? abrirQuiz(quiz_id) : generarQuiz({ tipo: "reto", nivel: n.id }));
+}
+
 // ---------- el mundo de una materia ----------
 
-async function mundo(lienzo, r) {
-  const m = await api(`/mapa/${r.partes[1]}`);
-  const temas = m.niveles.flatMap((n) => n.temas), q = m.siguiente;
+// Los datos de un mundo, con lo que el mapa agrega: que sigue, que es nuevo y que cambio.
+export async function cargar(codigo) {
+  const m = await api(`/mapa/${codigo}`), temas = m.niveles.flatMap((n) => n.temas), q = m.siguiente;
   m.sigue = new Set(!q ? [] : q.tipo === "tema" ? [q.tema_id] : ["grieta", "corona"].includes(q.tipo) ? q.temas : []);
   // Nuevo es lo de la ultima semana; recien cargada la materia lo seria todo, y entonces no dice nada.
   const nuevos = temas.filter((t) => fechaISO(t.creado_en) > sumarDias(hoy(), -7));
   m.nuevos = new Set(nuevos.length <= temas.length / 2 ? nuevos.map((t) => t.id) : []);
-  const cambios = desdeLaUltima(m, temas);
+  m.cambios = desdeLaUltima(m, temas);
+  nombrar(m);
+  return m;
+}
+
+async function mundo(lienzo, r) {
+  const m = await cargar(r.partes[1]), { cambios } = m;
+  const temas = m.niveles.flatMap((n) => n.temas), q = m.siguiente;
 
   vaciar(lienzo,
     h("div", { class: "migas" }, h("a", { href: "#/mapa" }, "Mapa"), " / ", m.codigo),
@@ -171,6 +187,7 @@ async function mundo(lienzo, r) {
         m.ubicacion ? boton("Seguir la ubicación", () => abrirQuiz(m.ubicacion), "", "mapa")
           : q?.tipo !== "ubicar" && m.sin_mirar >= 6 ? botonAccion("Ubicarme", () => generarQuiz({ tipo: "ubicacion", materia: m.codigo }), "", "mapa") : null,
         boton("Cómo se gana", reglas, "fantasma", "corona"),
+        !document.body.dataset.modo ? null : h("a", { class: "boton primario", href: `#/mapa/${m.codigo}` }, ico("play"), "Caminarlo"),
         m.activo ? h("a", { class: "boton fantasma", href: `#/cursos/${m.codigo}` }, "Ir al curso") : null)),
     cambios?.dice.length ? h("div", { class: "novedades", color: m.color, role: "status" }, ico(cambios.bueno ? "corona" : "mapa"), h("span", h("b", "Desde tu última visita: "), cambios.dice.join(" · "))) : null,
     h("div", { class: "arriba", color: m.color }, paso(m), q?.tipo === "creias" ? null : creias(m)),
@@ -183,7 +200,6 @@ async function mundo(lienzo, r) {
         h("div", { class: "pequeno suave" }, "Si son el mismo tema con dos nombres, únelos: se ganan una sola vez.")),
       botonAccion("Revisarlas", () => verParecidos(m))) : null);
 
-  nombrar(m);
   const senderos = [...lienzo.querySelectorAll(".sendero")];
   const ojo = new ResizeObserver((x) => x.forEach((e) => tender(e.target)));
   return {
@@ -258,7 +274,7 @@ function tender(caja) {
 
 // ---------- que hacer ahora ----------
 
-function paso(m) {
+export function paso(m) {
   const q = m.siguiente;
   if (!q) {
     return m.temas ? tarjetaPaso("corona", "Todo dominado", "Vuelve cuando se agriete una corona o llegue un tema nuevo.")
@@ -301,7 +317,7 @@ async function repasar(temas) {
 
 const responderCreias = async (m) => abrirQuiz((await enviar(`/mapa/${m.codigo}/creias`)).id);
 
-function creias(m) {
+export function creias(m) {
   const { hoy: n, espera, proxima } = m.creias;
   if (!n && !espera) return null;
   return h("div", { class: "tarjeta paso lateral" }, h("div", { class: "crece" }, h("h3", "Creías saberlo"),
@@ -324,7 +340,7 @@ async function verCreias(m) {
 
 // ---------- la ficha de un tema ----------
 
-async function verTema(id, m) {
+export async function verTema(id, m) {
   const t = await api(`/mapa/temas/${id}`);
   const corona = t.agrietada ? "grieta" : t.corona ? "si" : null, nivelSuyo = m.niveles.find((n) => n.id === t.nivel_id);
   const chips = (titulo, lista) => (lista.length ? h("div", { class: "vecinos" }, h("div", { class: "pequeno tenue" }, titulo),
