@@ -187,7 +187,7 @@ def peticion_propia(request: Request) -> bool:
 # =============================================================
 
 TIPOS = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2",
+         ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".glb": "model/gltf-binary",
          ".webmanifest": "application/manifest+json", ".png": "image/png",
          ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8"}
 _archivos: dict[str, tuple[float, bytes, bytes, str]] = {}

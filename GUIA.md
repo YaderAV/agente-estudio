@@ -301,7 +301,9 @@ igual; entras al aula solo cuando quieras.
 - **Usar algo**: clic en el objeto, o la tecla E cuando estés cerca. El escritorio tiene tus tarjetas, la pizarra tu día y
   el robot es el agente.
 - **Las puertas** llevan al mundo de cada materia: cada isla es un nivel del mapa.
-- **Los palacios** se caminan: en cada lugar intentas recordar antes de ver qué dejaste ahí.
+- **Los palacios** se caminan. En cada lugar hay una caja cerrada: intenta recordar qué dejaste ahí y ábrela. Salen en 3D
+  los objetos de tu imagen, con sus cifras y siglas. Si editas la imagen en *Ver y editar*, cambian los objetos; salen mejor
+  si nombras cosas concretas (un reloj, tres carros, un candado) y pones entre comillas lo que quieras ver escrito.
 - **Ajustes**: tu personaje, el sonido, la hora del día y la calidad (bájala si va lento).
 - **Volver al panel**: el botón **Panel** de la barra; en el celular, **Más → Volver al panel**.
 

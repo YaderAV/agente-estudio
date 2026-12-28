@@ -12,7 +12,7 @@
 // =============================================================
 
 export {
-  ACESFilmicToneMapping, AdditiveBlending, AmbientLight, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture,
+  ACESFilmicToneMapping, AdditiveBlending, AmbientLight, BackSide, Box3, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture,
   CapsuleGeometry, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DodecahedronGeometry,
   DoubleSide, Euler, ExtrudeGeometry, Float32BufferAttribute, Fog, Group, HalfFloatType, HemisphereLight, IcosahedronGeometry,
   InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NeutralToneMapping,
@@ -26,3 +26,4 @@ export { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 export { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 export { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 export { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+export { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";

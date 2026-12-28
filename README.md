@@ -364,6 +364,15 @@ mismas pantallas en una ventana. El panel no depende de ella ni carga nada suyo.
 
 El código está en `servicios/web/static/js/aula.js` y `js/juego/`; las pantallas que comparten las dos entradas, en
 `js/vistas.js`. Usa three.js (MIT) en un solo archivo, `js/lib/tres.js`; cómo se arma está en `servicios/web/tres/entrada.js`.
+
+En los palacios, cada estación guarda en una caja los objetos de su imagen. `js/juego/imagen.js` lee el texto ("tres carros con
+las placas RIP, OSPF y EIGRP") y decide cuáles, cuántos y qué llevan escrito, sin gastar modelo de lenguaje. Los 93 objetos se
+modelan en Blender por script y se exportan a `static/modelos/*.glb`; para cambiar uno o agregar otro (Blender 5.2):
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --factory-startup -P servicios/web/tres/modelos.py
+```
+
 Las letras Fredoka y Atkinson Hyperlegible (OFL) van en `publico/fuentes/`. Necesita WebGL 2; si el equipo no lo tiene, lo
 dice y ofrece el panel.
 

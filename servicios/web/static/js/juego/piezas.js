@@ -1,7 +1,7 @@
 // =============================================================
 // Piezas del aula 3D: materiales, formas, el personaje, el tutor, y lo
-// que comparten las escenas (cielo, mar, carteles). Todo se dibuja con
-// geometria: no hay modelos ni imagenes que descargar.
+// que comparten las escenas (cielo, mar, carteles). Todo esto se
+// dibuja con geometria; solo los objetos de los palacios son modelos (objetos3d.js).
 // =============================================================
 
 import * as T from "../lib/tres.js";

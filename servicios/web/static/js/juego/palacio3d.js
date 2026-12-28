@@ -7,8 +7,8 @@
 // tarjeta, la misma cuenta del repaso).
 //
 // Los muebles salen del nombre del lugar ("La nevera", "Tu cama"). Si no
-// lo reconoce, pone un pedestal. OBJETOS: cuando una estacion traiga su
-// objeto en `formas`, se dibuja sobre el pedestal de la escena (ponerObjeto).
+// lo reconoce, pone un pedestal. Los objetos de la imagen esperan dentro
+// de una caja, delante del mueble, y salen cuando la abres (objetos3d.js).
 // =============================================================
 
 import * as T from "../lib/tres.js";
@@ -17,6 +17,7 @@ import {
   azar, mat, mezclar, caja, cil, cono, bola, mata, aro, en, grupo, suelto, fundir, ponerCielo, mar, palmera, arbusto, flor, letrero, lienzoTexto, cartel, renglones, letra,
   reloj, SOL, TINTA,
 } from "./piezas.js";
+import { objetosDe } from "./objetos3d.js";
 
 const ANCHO = 6.4, FONDO = 5.2, ALTO = 5.5, PASILLO = 3.4;
 const M = "#a86f42", M2 = "#8a5733", CLARA = "#d8a670", GRIS = "#5b6b66", BLANCO = "#f4f1e8";
@@ -66,8 +67,8 @@ export function crearPalacio(p, { ir, son, hora = minutosDelDia() / 60 }) {
   const scene = new T.Scene(), g = new T.Group(), color = p.color || "#8aa39b", n = p.estaciones.length;
   const cielo = ponerCielo(scene, hora, { niebla: [50, 190] }), { amb } = cielo, r = azar(p.id);
   scene.add(g);
-  const L = n * ANCHO, x0 = -L / 2, choques = [], puntos = [], luces = [], cuadros = [];
-  let vistas = 0, terminado = false;
+  const L = n * ANCHO, x0 = -L / 2, choques = [], puntos = [], luces = [], cuadros = [], cajas = [];
+  let vistas = 0, terminado = false, fuera = false;
 
   // Afuera
   const islas = [];
@@ -138,7 +139,8 @@ export function crearPalacio(p, { ir, son, hora = minutosDelDia() / 60 }) {
     cuadro.pintar(false);
     cuadros.push(cuadro);
     g.add(en(caja(2.66, 1.52, 0.08, M2, 0.04), cx, 4.35, -FONDO + 0.05), en(suelto(cartel(2.5, 1.38, cuadro, { luz: 0.2 })), cx, 4.35, -FONDO + 0.1));
-    puntos.push({ i, pos: new T.Vector3(cx, 0, -1.2), parada: { x: cx, z: -0.7 }, radio: 2.0, alto: 1.8, ancho: 1.3, titulo: e.lugar, verbo: "Recordar", dice,
+    choques.push({ x: cx, z: -1.35, w: 1.35, f: 0.75 });
+    puntos.push({ i, pos: new T.Vector3(cx, 0, -1.2), parada: { x: cx - 2.35, z: 0.3 }, radio: 3.05, exacto: true, alto: 1.8, ancho: 1.3, titulo: e.lugar, verbo: "Recordar", dice,
       rotulo: { texto: `${i + 1}. ${e.lugar}`, alto: 6.0, lejos: 17, color: tono }, al: () => estacion(i) });
   });
 
@@ -148,6 +150,18 @@ export function crearPalacio(p, { ir, son, hora = minutosDelDia() / 60 }) {
   if (amb.lamparas > 0.05) for (let i = 0; i < Math.min(5, Math.ceil(n / 2)); i++) { const l = new T.PointLight("#ffd29a", 26 * amb.lamparas, 15, 1.6); l.position.set(x0 + (L * (i + 0.5)) / Math.min(5, Math.ceil(n / 2)), 3.7, 0.2); scene.add(l); }
   scene.add(new T.AmbientLight("#ffe9cc", amb.noche ? 0.5 : 0.12));
   fundir(g);
+
+  // Las cajas llegan despues de la casa, de la primera a la ultima. Sin ellas el recorrido sigue igual.
+  (async () => {
+    for (const [i, e] of p.estaciones.entries()) {
+      const c = await objetosDe(e, color);
+      if (fuera) return;
+      c.raiz.position.set(x0 + ANCHO * (i + 0.5) - 0.05, 0.03, -1.35);
+      scene.add(c.raiz);
+      cajas[i] = c;
+    }
+    for (const c of cajas) if (!fuera) await c.armar();
+  })().catch((x) => console.warn("Sin objetos 3D:", x.message));
 
   // Primero se intenta recordar; la respuesta sale despues.
   async function estacion(i) {
@@ -162,6 +176,8 @@ export function crearPalacio(p, { ir, son, hora = minutosDelDia() / 60 }) {
       vistas++;
       son("abrir");
       escena.alAvanzar?.();
+      await cajas[i]?.abrir().catch(() => {});
+      if (fuera) return;
     }
     const sigue = i + 1 < n;
     const que = await dialogo({ titulo: e.concepto, sub: `${i + 1}. ${e.lugar}`,
@@ -192,7 +208,8 @@ export function crearPalacio(p, { ir, son, hora = minutosDelDia() / 60 }) {
         h("div", { class: "fila envuelve", style: { gap: "6px" } }, falta >= 0 ? boton(vistas ? "Ir a la siguiente" : "Empezar", () => escena.motorIr?.(puntos[falta]), "primario chico") : null,
           h("a", { class: "boton chico", href: `#/estudio/repaso?palacio=${p.id}` }, ico("estudio"), "Repasar"), h("a", { class: "boton chico fantasma", href: `#/palacio/${p.id}` }, "Ver y editar"))));
     },
-    tick() { for (const l of luces) { l.o.position.y = 1.45 + Math.sin(reloj.value * 1.6 + l.i) * 0.05; l.o.material.emissiveIntensity = 1 + Math.sin(reloj.value * 2 + l.i) * 0.25; } },
+    salir() { fuera = true; },
+    tick(dt) { for (const c of cajas) c?.tick(dt); for (const l of luces) { l.o.position.y = 1.45 + Math.sin(reloj.value * 1.6 + l.i) * 0.05; l.o.material.emissiveIntensity = 1 + Math.sin(reloj.value * 2 + l.i) * 0.25; } },
   };
   return escena;
 }

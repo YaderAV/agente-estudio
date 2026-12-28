@@ -312,7 +312,12 @@ export class Motor {
     }
   }
 
-  usar(p) {
+  // exacto: se usa solo desde su parada, para no tapar lo que hay ahi.
+  usar(p, llego = false) {
+    if (p.exacto && !llego && Math.hypot(this.pos.x - p.parada.x, this.pos.z - p.parada.z) > 0.7 && this.caminarA(p.parada.x, p.parada.z)) {
+      this.alLlegar = p;
+      return;
+    }
     this.camino = null;
     this.teclas.clear();
     const g = Math.atan2(p.pos.x - this.pos.x, p.pos.z - this.pos.z);
@@ -423,14 +428,14 @@ export class Motor {
       [x, z] = [(x * c + z * s) / n, (z * c - x * s) / n];
     } else if (this.camino) {
       const q = this.camino[0], dx = q.x - this.pos.x, dz = q.z - this.pos.z, d = Math.hypot(dx, dz), p = this.alLlegar;
-      if (p && this.pos.distanceTo(p.pos) < Math.min(p.radio * 0.8, p.radio - 0.25)) {
+      if (p && !p.exacto && this.pos.distanceTo(p.pos) < Math.min(p.radio * 0.8, p.radio - 0.25)) {
         this.camino = this.alLlegar = null;
         this.usar(p);
       } else if (d < 0.22) {
         this.camino.shift();
         if (!this.camino.length) {
           this.camino = this.alLlegar = null;
-          if (p && this.pos.distanceTo(p.pos) <= p.radio + 1.4) this.usar(p);
+          if (p && this.pos.distanceTo(p.pos) <= p.radio + 1.4) this.usar(p, true);
         }
       } else {
         x = dx / d;

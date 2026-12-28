@@ -45,3 +45,5 @@ docs/legado
 docs/GUION_DEMO_API.md
 docs/GUIA_PANEL.md
 registros/
+# Copia para abrir en Blender; se rehace con tres/modelos.py -- --blend
+servicios/web/tres/*.blend
