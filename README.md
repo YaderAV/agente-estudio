@@ -667,7 +667,7 @@ agente/
 │   ├── 20_revision_semanal.sql → la semana en datos, las últimas ocho lado a lado, sugerencias y el cambio para la siguiente
 │   ├── 21_programa.sql      → el programa de cada materia, lo visto y lo que falta
 │   ├── 22_brightspace.sql   → entregas del calendario de Brightspace: qué es nuevo y qué cambió de fecha
-│   ├── 24_niveles.sql       → el mapa: pruebas de cada tema, coronas, niveles, ubicación y temas repetidos
+│   ├── 24_niveles.sql       → el mapa: pruebas de cada tema, coronas, niveles, ubicación y temas repetidos
 │   └── 25_sesion_guiada.sql → la sesión guiada: qué toca hoy, sus pasos, la reserva sin modelo y el cierre
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
