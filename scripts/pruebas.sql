@@ -834,8 +834,9 @@ begin
   select esfuerzo_real_min into v_real from tareas where id = v_t;
   assert v_real = 40, 'suma los minutos de verdad';
   -- 180 - 40 hechos - 60 aun agendados = 80 por proponer
+  -- (si una clase lo parte, el segundo bloque sube al minimo de 45: por eso hasta 124)
   assert (select sum(extract(epoch from fin_programado - inicio_programado) / 60) from sesiones_estudio
-          where tarea_id = v_t and estado = 'propuesta') between 80 and 90, 'repone lo que falto';
+          where tarea_id = v_t and estado = 'propuesta') between 80 and 124, 'repone lo que falto';
   assert (select estado from sesiones_estudio where id = s3) = 'agendada', 'lo ya agendado no se toca';
   assert (select texto from cierres) = 'Aprendí joins', 'guarda lo aprendido';
 
