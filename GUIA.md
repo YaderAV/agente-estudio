@@ -285,7 +285,7 @@ la red).
   arma un plan de estudio en tus huecos libres.
 - **Cursos**: por materia, las clases (con transcripción y resumen), los
   pendientes con sus partes, temas, prerrequisitos (el grafo: qué hay que entender
-  antes de cada tema), materiales y evaluaciones.
+  antes de cada tema), materiales, evaluaciones y laboratorios para practicar.
 - **Estudio**: en *Practicar*, qué paso toca en cada materia, quices y tarjetas; en *Palacios*,
   los palacios mentales por clase.
 - **Bandeja**: lo detectado en clase esperando tu visto bueno.
@@ -893,6 +893,18 @@ En **Cursos → Parciales** ves, por corte, qué parte del parcial se lleva cada
 - Si guardas también el solucionario, sus respuestas reemplazan a las del modelo.
 
 Si un archivo quedó mal leído: `docker compose run --rm cli parciales --releer "parte del título"`.
+
+## Laboratorios
+
+En **Cursos → Laboratorios**, pulsa **Buscar laboratorios**. El agente busca en GitHub prácticas sobre los temas de tu
+programa, lee qué trae cada una y te propone unas pocas. Tarda unos tres minutos; puedes seguir en otra pantalla.
+
+- Cada propuesta dice qué vas a hacer, para qué temas sirve, qué necesitas instalar y con qué tener cuidado.
+- **Guardar** la deja en tu lista, **Ya lo hice** la marca como hecha y **Descartar** evita que vuelva a salir.
+- **Buscar más** trae otras, sin repetir las que ya viste.
+- Abajo queda la última búsqueda, con las palabras exactas que se enviaron a GitHub.
+
+El agente no descarga ni ejecuta nada. Son páginas de otras personas: mira qué traen antes de correr algo en tu equipo.
 
 ## Entregas de Brightspace
 

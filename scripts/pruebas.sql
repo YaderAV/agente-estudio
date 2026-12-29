@@ -1977,6 +1977,48 @@ begin
   assert jsonb_array_length(j) = 1 and (select tipo = 'abierta' and ejercicio_id is not null from preguntas where quiz_id = (j ->> 0)::uuid), j::text;
 end $$;
 
+\echo '55. LABORATORIOS: se proponen, el estudiante decide y no se repiten'
+do $$
+declare
+  v_s uuid; v_m uuid; v_o uuid; v_p uuid; v_ajeno uuid; v_id uuid; j jsonb;
+begin
+  insert into semestres (nombre, fecha_inicio, fecha_fin, activo) values ('zz laboratorios', current_date - 30, current_date + 30, false) returning id into v_s;
+  insert into materias (semestre_id, nrc, codigo, nombre, profesor) values (v_s, 'ZZL55', 'ZZL5500', 'Laboratorios zz', 'Ana Pérez de Zz') returning id into v_m;
+  insert into materias (semestre_id, nrc, codigo, nombre) values (v_s, 'ZZL56', 'ZZL5600', 'Otra zz') returning id into v_o;
+  perform guardar_programa(v_m, '{"unidades": [{"nombre": "Procesador", "puntos": ["Memoria cache", "Pipeline"]}, {"nombre": "Sola"}]}');
+  perform guardar_programa(v_o, '{"unidades": [{"nombre": "Ajena", "puntos": ["De otra materia"]}]}');
+  select id into v_p from programa_puntos where materia_id = v_m and nombre = 'Pipeline';
+  select id into v_ajeno from programa_puntos where materia_id = v_o and orden = 1;
+
+  j := pedido_laboratorios(v_m, array['logisim']);
+  assert jsonb_path_query_array(j, '$.puntos[*].nombre') = '["Memoria cache", "Pipeline", "Sola"]', 'una unidad sin puntos cuenta como punto: ' || j;
+  assert j -> 'privadas' ?& array['perez', 'zzl5500', 'zzl55', 'uninorte'] and not j -> 'privadas' ? 'de', 'lo que no puede salir: ' || j;
+
+  j := guardar_laboratorios(v_m, jsonb_build_object('consultas', '["cache simulator"]'::jsonb, 'leidos', 9, 'sospechosos', 1, 'laboratorios', jsonb_build_array(
+    jsonb_build_object('titulo', 'Bueno', 'url', 'https://example.org/Uno/', 'tipo', 'simulador', 'practica', 'Ves la cache.', 'pagina', 'https://example.org/usar', 'estrellas', 7, 'puntos', jsonb_build_array(v_p, v_ajeno)),
+    jsonb_build_object('titulo', 'Tipo raro', 'url', 'https://example.org/dos', 'tipo', 'otra cosa', 'practica', 'Algo.', 'motivo', ' ', 'pagina', 'javascript:alert(1)'),
+    jsonb_build_object('titulo', 'Sin web', 'url', 'javascript:alert(1)', 'practica', 'Nada.'),
+    jsonb_build_object('titulo', 'Sin texto', 'url', 'https://example.org/tres', 'practica', ' '))));
+  assert (j ->> 'nuevos')::int = 2, j::text;
+  assert (select count(*) = 1 from laboratorio_puntos lp join laboratorios l on l.id = lp.laboratorio_id where l.materia_id = v_m), 'los puntos de otra materia no';
+  assert (select tipo = 'laboratorio' and motivo is null from laboratorios where materia_id = v_m and titulo = 'Tipo raro');
+
+  assert (select array_agg(pagina order by titulo) = array['https://example.org/usar', null] from laboratorios where materia_id = v_m), 'solo paginas web';
+  assert laboratorios_de(v_m) -> 'sin' = '["Memoria cache", "Sola"]', 'lo que quedo sin nada: ' || (laboratorios_de(v_m) -> 'sin');
+  select id into v_id from laboratorios where materia_id = v_m and titulo = 'Bueno';
+  assert (mover_laboratorio(v_id, 'descartado') ->> 'ok')::boolean and not (mover_laboratorio(v_id, 'borrado') ->> 'ok')::boolean
+     and not (mover_laboratorio(uuid_generate_v4(), 'hecho') ->> 'ok')::boolean;
+  j := guardar_laboratorios(v_m, '{"laboratorios": [{"titulo": "Otra vez", "url": "https://example.org/uno", "practica": "Lo mismo.", "estrellas": 8}]}');
+  assert (j ->> 'nuevos')::int = 0 and (select titulo = 'Bueno' and estado = 'descartado' and estrellas = 8 from laboratorios where id = v_id), 'el descartado no vuelve: ' || j;
+  assert laboratorios_de(v_m) -> 'sin' ? 'Pipeline', 'un descartado no cubre su punto';
+  assert pedido_laboratorios(v_m) -> 'conocidos' ? 'https://example.org/Uno', 'para no volver a leerlo';
+
+  j := laboratorios_de(v_m);
+  assert jsonb_array_length(j -> 'laboratorios') = 2 and j #>> '{laboratorios,0,puntos,0}' = 'Pipeline', 'primero los que tienen punto: ' || j;
+  assert j #>> '{busqueda,nuevos}' = '0' and (j ->> 'programa')::boolean, j::text;
+  assert laboratorios_de(v_o) -> 'busqueda' = 'null' and laboratorios_de(v_o) -> 'laboratorios' = '[]';
+end $$;
+
 \echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

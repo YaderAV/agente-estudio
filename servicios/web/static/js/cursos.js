@@ -17,6 +17,7 @@ import { pestanaPendientes, pestanaEvaluaciones } from "./pendientes.js";
 import { pestanaPrerrequisitos } from "./grafo.js";
 import { pestanaTemas, barraDominio, pctDominio } from "./programa.js";
 import { pestanaParciales } from "./parciales.js";
+import { pestanaLaboratorios } from "./laboratorios.js";
 
 const enlaceTarjeta = { color: "inherit", textDecoration: "none" };
 
@@ -49,7 +50,7 @@ export async function lista(lienzo) {
 
 const PESTANAS = [["clases", "Clases"], ["pendientes", "Pendientes"], ["temas", "Temas"],
   ["prerrequisitos", "Prerrequisitos"], ["materiales", "Materiales"], ["evaluaciones", "Evaluaciones"], ["parciales", "Parciales"],
-  ["palacios", "Palacios"]];
+  ["laboratorios", "Laboratorios"], ["palacios", "Palacios"]];
 
 function porCorte(filas, pintar) {
   const grupos = new Map();
@@ -182,7 +183,7 @@ export async function curso(lienzo, r) {
   const pestana = PESTANAS.some(([k]) => k === r.partes[2]) ? r.partes[2] : "clases";
   const c = await api(`/cursos/${encodeURIComponent(codigo)}`);
   const contenido = await { clases: pestanaClases, pendientes: pestanaPendientes, temas: pestanaTemas,
-    materiales: pestanaMateriales, evaluaciones: pestanaEvaluaciones, parciales: pestanaParciales, palacios: pestanaPalacios,
+    materiales: pestanaMateriales, evaluaciones: pestanaEvaluaciones, parciales: pestanaParciales, laboratorios: pestanaLaboratorios, palacios: pestanaPalacios,
     prerrequisitos: pestanaPrerrequisitos }[pestana](c);
 
   lienzo.append(
@@ -210,6 +211,9 @@ export async function curso(lienzo, r) {
       h("a", { class: k === pestana ? "activo" : "", href: `#/cursos/${c.codigo}/${k}`, "aria-current": k === pestana ? "page" : null },
         t, k === "pendientes" && c.tareas_abiertas ? h("span", { class: "cuenta" }, c.tareas_abiertas) : null))),
     h("div", contenido));
+  // En el celular las pestañas no caben: que se vea la que esta abierta.
+  const nav = lienzo.querySelector("nav.pestanas"), a = nav.querySelector(".activo");
+  return { montado: () => { nav.scrollLeft += a.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - a.offsetWidth) / 2; } };
 }
 
 // ---------- una clase ----------

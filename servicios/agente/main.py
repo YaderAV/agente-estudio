@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 import estudio
 import guiada
 import herramientas as H
+import laboratorios
 import practica
 from llm import ClienteLLM, LLMNoDisponible
 
@@ -407,7 +408,7 @@ class PedidoPalacio(BaseModel):
 
 
 def _publico(t: dict) -> dict:
-    return {k: t.get(k) for k in ("id", "clase_id", "estado", "resultado", "error")}
+    return {k: t.get(k) for k in ("id", "clave", "clase_id", "estado", "paso", "resultado", "error")}
 
 
 @app.post("/generar/palacio")
@@ -477,6 +478,19 @@ def nombrar_niveles(p: PedidoNombres):
         return JSONResponse(status_code=503, content={
             "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
     return _publico(practica.lanzar_nombres(llm, p.materia))
+
+
+class PedidoLaboratorios(BaseModel):
+    materia: str = Field(..., min_length=2, max_length=20)
+
+
+@app.post("/generar/laboratorios")
+def buscar_laboratorios(p: PedidoLaboratorios):
+    """Encola la busqueda de repositorios para practicar una materia. Tarda unos tres minutos: GitHub limita las busquedas."""
+    if not llm.configurado():
+        return JSONResponse(status_code=503, content={
+            "detail": "No hay ningun modelo configurado (LLM_CADENA en .env)."})
+    return _publico(laboratorios.lanzar(llm, p.materia))
 
 
 class PedidoCorreccion(BaseModel):

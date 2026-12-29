@@ -20,6 +20,7 @@ import re
 import threading
 import time
 import uuid
+from contextlib import nullcontext
 from typing import Any, Callable
 
 import herramientas as H
@@ -203,10 +204,11 @@ def generar_palacio(llm: ClienteLLM, clase_id: str) -> dict:
 # Generar un palacio tarda de 5 s (nube) a 1 min (local). El panel no
 # espera con la conexion abierta: pide el trabajo, recibe un id y
 # pregunta cada tanto. Uno a la vez: hay una sola GPU y un limite de
-# peticiones por minuto.
+# peticiones por minuto. El que pasa casi todo el rato esperando a otro
+# sitio (laboratorios.py) toma el TURNO solo cuando llama al modelo.
 
 _trabajos: dict[str, dict] = {}
-_cola = threading.Lock()
+TURNO = threading.Lock()
 MAX_TRABAJOS = 200
 
 
@@ -214,7 +216,14 @@ def lanzar(llm: ClienteLLM, clase_id: str) -> dict:
     return encolar(f"palacio:{clase_id}", lambda: generar_palacio(llm, clase_id), clase_id)
 
 
-def encolar(clave: str, trabajo: Callable[[], dict], clase_id: str | None = None) -> dict:
+def anotar_paso(clave: str, texto: str) -> None:
+    """En que va un trabajo largo; el panel lo muestra."""
+    for t in _trabajos.values():
+        if t["clave"] == clave and t["estado"] == "generando":
+            t["paso"] = texto
+
+
+def encolar(clave: str, trabajo: Callable[[], dict], clase_id: str | None = None, turno: bool = True) -> dict:
     for t in _trabajos.values():           # ya esta en cola o corriendo
         if t["clave"] == clave and t["estado"] in ("en_cola", "generando"):
             return t
@@ -226,7 +235,7 @@ def encolar(clave: str, trabajo: Callable[[], dict], clase_id: str | None = None
     _trabajos[t["id"]] = t
 
     def correr():
-        with _cola:
+        with TURNO if turno else nullcontext():
             t["estado"] = "generando"
             try:
                 t["resultado"] = trabajo()

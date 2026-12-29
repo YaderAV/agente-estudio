@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (50 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py`, `prueba_niveles.py`, `prueba_documentos.py` y `prueba_dictado.py` |
+| Pruebas | `scripts/pruebas.sql` (55 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py`, `prueba_niveles.py`, `prueba_documentos.py`, `prueba_laboratorios.py` y `prueba_dictado.py` |
 
 ## Arranque
 
@@ -518,6 +518,31 @@ select tema_id, corte, peso, examenes, de from temas_de_parciales(resolver_mater
 select quiz_de_banco(resolver_materia('bases de datos'), p_n => 5);
 ```
 
+## Laboratorios
+
+En **Cursos → Laboratorios**, un botón busca en GitHub laboratorios con enunciado, ejercicios,
+simuladores y guías sobre los puntos del programa. Lo que encuentra queda como propuesta y el
+estudiante lo guarda o lo descarta; lo descartado no vuelve a salir. Son tres peticiones al modelo por
+búsqueda, y solo cuando se pide (`servicios/agente/laboratorios.py`).
+
+- A GitHub solo llegan consultas de una a tres palabras técnicas, sin cuenta. El código bota las que
+  traigan el nombre del profesor, el código de la materia, el NRC o la universidad, y la pestaña
+  muestra las que se enviaron.
+- No se descarga ni se ejecuta código. Se leen el README, la lista de archivos y un enunciado de
+  adentro: hay repositorios con el README en inglés y el resto en otro idioma, o con pura teoría.
+- Los que no usan el alfabeto latino se descartan.
+- Se descarta el repositorio cuyo README enlaza un paquete o un ejecutable guardado dentro del mismo
+  repositorio: así se reparten copias con virus. No es un antivirus, solo evita ese caso.
+- El modelo escoge por número. La dirección, la licencia y la fecha salen de GitHub.
+- Las estrellas no deciden: los laboratorios oficiales de Altera tienen siete.
+- Los avisos (trae soluciones, pide una cuenta que puede cobrar, no tiene licencia, lleva años sin
+  cambios, trae automatizaciones para el editor) los pone el código.
+- Dos búsquedas iguales no traen lo mismo, porque el modelo escribe otras consultas. *Buscar más* suma, y
+  la pestaña dice qué puntos del programa siguen sin nada. Para temas como normalización, GitHub tiene
+  sobre todo entregas de estudiantes.
+- Sin cuenta, GitHub deja 60 consultas de archivos por hora: unas cuatro búsquedas. Si se acaban, la
+  propuesta avisa que solo se leyó su README.
+
 ## Mapa por niveles
 
 Cada materia es un mundo: sus unidades son niveles y sus temas, pasos de un camino que sale de
@@ -687,6 +712,9 @@ docker compose run --rm --entrypoint python api prueba_niveles.py
 # Lector de código, circuitos de Logisim y diagramas, con archivos inventados (sin base ni internet)
 docker compose run --rm --entrypoint python cli prueba_documentos.py
 
+# Buscador de laboratorios, con un GitHub y un modelo de mentira (sin internet ni base)
+docker compose run --rm --no-deps --entrypoint python agente prueba_laboratorios.py
+
 # Dictado: del audio del panel al texto, con un transcriptor de mentira (sin GPU ni base)
 docker compose run --rm --entrypoint python api prueba_dictado.py
 
@@ -744,12 +772,14 @@ agente/
 │   ├── 24_niveles.sql       → el mapa: pruebas de cada tema, coronas, niveles, ubicación y temas repetidos
 │   ├── 25_sesion_guiada.sql → la sesión guiada: qué toca hoy, sus pasos, la reserva sin modelo y el cierre
 │   ├── 26_banco_parciales.sql → los ejercicios de parciales viejos, qué temas salen más y practicar con ellos
-│   └── 27_ciclo_estudio.sql → qué paso toca en cada materia, los ejemplos resueltos y los problemas hechos en papel
+│   ├── 27_ciclo_estudio.sql → qué paso toca en cada materia, los ejemplos resueltos y los problemas hechos en papel
+│   └── 28_laboratorios.sql  → repositorios para practicar los puntos del programa: propuestos, guardados y hechos
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
 │   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices;
-│   │                          rutas_programa.py: el programa de cada materia; rutas_niveles.py: el mapa)
-│   ├── agente/              → cadena de modelos + herramientas + evaluar.py
+│   │                          rutas_programa.py: el programa de cada materia; rutas_niveles.py: el mapa;
+│   │                          rutas_laboratorios.py: repositorios para practicar)
+│   ├── agente/              → cadena de modelos + herramientas + laboratorios.py + evaluar.py
 │   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py, grafo.py (Neo4j), niveles.py, brightspace.py,
 │   │                          documentos.py, codigo.py y circuitos.py (los lectores de archivos)
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)

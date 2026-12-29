@@ -26,6 +26,7 @@ import carga
 import panel
 import rutas_grafo
 import rutas_guiada
+import rutas_laboratorios
 import rutas_niveles
 import rutas_practica
 import rutas_programa
@@ -87,6 +88,8 @@ app.include_router(rutas_guiada.router)
 app.include_router(rutas_practica.router)
 # El programa de cada materia y que puntos cubre cada tema: rutas_programa.py
 app.include_router(rutas_programa.router)
+# Repositorios para practicar, propuestos por el agente: rutas_laboratorios.py
+app.include_router(rutas_laboratorios.router)
 # notas y cierre del dia
 app.include_router(rutas_seguimiento.router)
 
