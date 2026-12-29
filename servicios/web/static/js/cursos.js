@@ -16,6 +16,7 @@ const abrir = (p) => p.catch((e) => avisar(e.message, true));
 import { pestanaPendientes, pestanaEvaluaciones } from "./pendientes.js";
 import { pestanaPrerrequisitos } from "./grafo.js";
 import { pestanaTemas, barraDominio, pctDominio } from "./programa.js";
+import { pestanaParciales } from "./parciales.js";
 
 const enlaceTarjeta = { color: "inherit", textDecoration: "none" };
 
@@ -47,7 +48,7 @@ export async function lista(lienzo) {
 // ---------- un curso ----------
 
 const PESTANAS = [["clases", "Clases"], ["pendientes", "Pendientes"], ["temas", "Temas"],
-  ["prerrequisitos", "Prerrequisitos"], ["materiales", "Materiales"], ["evaluaciones", "Evaluaciones"],
+  ["prerrequisitos", "Prerrequisitos"], ["materiales", "Materiales"], ["evaluaciones", "Evaluaciones"], ["parciales", "Parciales"],
   ["palacios", "Palacios"]];
 
 function porCorte(filas, pintar) {
@@ -179,7 +180,7 @@ export async function curso(lienzo, r) {
   const pestana = PESTANAS.some(([k]) => k === r.partes[2]) ? r.partes[2] : "clases";
   const c = await api(`/cursos/${encodeURIComponent(codigo)}`);
   const contenido = await { clases: pestanaClases, pendientes: pestanaPendientes, temas: pestanaTemas,
-    materiales: pestanaMateriales, evaluaciones: pestanaEvaluaciones, palacios: pestanaPalacios,
+    materiales: pestanaMateriales, evaluaciones: pestanaEvaluaciones, parciales: pestanaParciales, palacios: pestanaPalacios,
     prerrequisitos: pestanaPrerrequisitos }[pestana](c);
 
   lienzo.append(

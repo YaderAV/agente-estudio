@@ -145,6 +145,11 @@ comment on function estimar_tiempo is 'Minutos que pide una tarea segun lo que t
 -- Primero lo flojo o nunca repasado, en el orden en que se vio en clase,
 -- salvo que un tema necesite otro (tema_requiere): ese va antes. Lo que ya
 -- dominas queda al final.
+-- Lo calcula pesar_temas() (26_banco_parciales.sql); aqui, porque el plan lo usa.
+alter table temas add column if not exists peso_parcial numeric not null default 0;
+comment on column temas.peso_parcial is 'Que parte de los parciales viejos de su corte se lleva el tema, de 0 a 1. 0: no ha salido, o no hay parciales.';
+
+
 create or replace function temas_del_examen(p_tarea_id uuid)
 returns table (tema_id uuid, tema text, dominio numeric, primera_clase date)
 language sql stable
@@ -262,6 +267,8 @@ declare
   v_examen   boolean;
   v_temas    uuid[];
   v_nombres  text[];
+  v_cortes   numeric[];      -- hasta donde llega cada tema en el tiempo de estudio
+  v_salen    text;           -- lo que mas ha salido en parciales viejos
   v_dias_t   date[];         -- dias en que esta tarea ya tiene sesion
   v_primer   date;
   v_ultimo   date;
@@ -362,9 +369,19 @@ begin
 
     v_temas := '{}'; v_nombres := '{}'; v_dichos := '{}';
     if v_examen then
-      select coalesce(array_agg(x.tema_id), '{}'), coalesce(array_agg(x.tema), '{}')
-        into v_temas, v_nombres
-      from (select * from temas_del_examen(v_tarea.id)) x;
+      -- A cada tema le toca una parte igual del tiempo, y otro tanto segun lo
+      -- que ha pesado en parciales viejos. Sin parciales, todos valen 1.
+      select coalesce(array_agg(x.tema_id order by x.n), '{}'), coalesce(array_agg(x.tema order by x.n), '{}'),
+             coalesce(array_agg(x.hasta order by x.n), '{}'),
+             (select string_agg(y.tema, ', ' order by y.peso desc)
+              from (select e.tema, t.peso_parcial as peso from temas_del_examen(v_tarea.id) e join temas t on t.id = e.tema_id
+                    where t.peso_parcial > 0 order by 2 desc, 1 limit 3) y)
+        into v_temas, v_nombres, v_cortes, v_salen
+      from (select w.tema_id, w.tema, w.n,
+                   round(sum(case when w.total > 0 then 0.5 + 0.5 * w.cuantos * w.peso_parcial / w.total else 1 end) over (order by w.n), 6) as hasta
+            from (select e.tema_id, e.tema, e.n, t.peso_parcial, sum(t.peso_parcial) over () as total, count(*) over () as cuantos
+                  from temas_del_examen(v_tarea.id) with ordinality as e(tema_id, tema, dominio, primera_clase, n)
+                  join temas t on t.id = e.tema_id) w) x;
     end if;
 
     -- Los dias en que ya se trabaja en esta tarea (de un plan confirmado).
@@ -415,10 +432,13 @@ begin
       v_foco := null; v_tema := v_tarea.tema_id;
       if v_examen and cardinality(v_nombres) > 0 then
         if v_i >= v_n and v_n > 1 then
-          v_foco := 'Repaso general y preguntas de todo lo que entra';
+          v_foco := 'Repaso general y preguntas de todo lo que entra' || coalesce('. Lo que más ha salido en parciales: ' || v_salen, '');
         else
-          v_a := floor((v_i - 1)::numeric * cardinality(v_nombres) / greatest(v_n - 1, 1))::int + 1;
-          v_b := greatest(v_a, floor(v_i::numeric * cardinality(v_nombres) / greatest(v_n - 1, 1))::int);
+          select coalesce(min(c.k) filter (where c.hasta > (v_i - 1)::numeric * cardinality(v_nombres) / greatest(v_n - 1, 1) + 0.0001), cardinality(v_nombres)),
+                 coalesce(max(c.k) filter (where c.hasta <= v_i::numeric * cardinality(v_nombres) / greatest(v_n - 1, 1) + 0.0001), 0)
+            into v_a, v_b
+          from unnest(v_cortes) with ordinality as c(hasta, k);
+          v_b := greatest(v_a, v_b);
           v_a := least(v_a, cardinality(v_nombres));
           v_b := least(v_b, cardinality(v_nombres));
           select string_agg(x.tema, ', '), v_dichos || coalesce(array_agg(x.tema_id), '{}')

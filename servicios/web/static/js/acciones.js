@@ -449,10 +449,11 @@ const TIEMPOS = [10, 15, 25, 45];      // 10 es el minimo de la base: empezar ti
 export const minutosGuiada = () => guardado.leer("guiada.minutos", 25);
 export const enumerar = (xs) => (xs.length < 2 ? xs[0] || "" : `${xs.slice(0, -1).join(", ")} ${/^h?i(?!e)/i.test(xs.at(-1)) ? "e" : "y"} ${xs.at(-1)}`);
 
-const ICONOS_GUIADA = { recordar: "estudio", flojo: "editar", mezcla: "rayo", explica: "chat", cierre: "bandera" };
+const ICONOS_GUIADA = { recordar: "estudio", flojo: "editar", resuelve: "papel", mezcla: "rayo", explica: "chat", cierre: "bandera" };
 const EN_CORTO = {
   recordar: (p) => (p.n === 1 ? "una tarjeta" : `${p.n} tarjetas`),
   flojo: (p) => `${{ creias: "algo que creías saber", grieta: "una corona agrietada" }[p.por] || (p.n === 1 ? "una que fallaste" : `${p.n} que fallaste`)} de ${p.materia}`,
+  resuelve: (p) => `un problema de parcial de ${p.materia}, en papel`,
   mezcla: (p) => `${p.n === 1 ? "una pregunta nueva" : `${p.n} preguntas nuevas`} de ${enumerar(p.materias.map((m) => m.materia))}`,
   explica: (p) => `explicar “${p.tema}”`,
   cierre: () => "una frase tuya",

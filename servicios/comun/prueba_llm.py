@@ -13,7 +13,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from llm import ClienteLLM, LLMNoDisponible, Proveedor
+from llm import ClienteLLM, LLMNoDisponible, Proveedor, json_de_respuesta
 
 OK = {"choices": [{"message": {"role": "assistant", "content": "hola"}}],
       "usage": {"prompt_tokens": 10, "completion_tokens": 2}}
@@ -241,6 +241,15 @@ caso("tool_call de otro modelo hacia Gemini -> lleva la firma comodin y argument
      tc.get("extra_content", {}).get("google", {}).get("thought_signature") == "skip_thought_signature_validator"
      and isinstance(tc["function"]["arguments"], str), tc)
 caso("  y el campo interno _prov no viaja", "_prov" not in a.recibidos[-1]["messages"][1])
+
+
+print("\nJSON con formulas")
+leer = lambda s: json_de_respuesta({"choices": [{"message": {"content": s}}]})["a"]
+caso("una barra donde van dos no tumba la lectura", leer(r'{"a":"\alpha al 50\%"}') == r"\alpha al 50\%")
+caso("\\frac, \\beta y \\times no se vuelven caracteres raros",
+     leer(r'{"a":"\frac{1}{2} \times \beta"}') == r"\frac{1}{2} \times \beta", repr(leer(r'{"a":"\frac{1}{2} \times \beta"}')))
+bien = "uno\nnunca\tese\nu = 01 \\frac{a}{b} \"sí\" \\n"
+caso("lo que venia bien escrito no cambia", all(leer(json.dumps({"a": bien}, ensure_ascii=x)) == bien for x in (True, False)))
 
 print(f"\n{'Todo bien.' if not fallos else str(fallos) + ' casos fallaron.'}\n")
 sys.exit(1 if fallos else 0)

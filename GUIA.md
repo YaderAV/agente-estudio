@@ -286,7 +286,7 @@ la red).
 - **Cursos**: por materia, las clases (con transcripción y resumen), los
   pendientes con sus partes, temas, prerrequisitos (el grafo: qué hay que entender
   antes de cada tema), materiales y evaluaciones.
-- **Estudio**: en *Practicar*, quices y repaso espaciado (tarjetas); en *Palacios*,
+- **Estudio**: en *Practicar*, qué paso toca en cada materia, quices y tarjetas; en *Palacios*,
   los palacios mentales por clase.
 - **Bandeja**: lo detectado en clase esperando tu visto bueno.
 - **Semestre**: el semestre activo, sus materias y el horario.
@@ -877,6 +877,23 @@ revisa el día, porque el programa solo dice la semana.
 
 Al agente: "¿qué me falta por ver de redes?", "¿cómo evalúan bases de datos?".
 
+## Parciales viejos
+
+Pon en la carpeta de la materia los parciales, quices o talleres de repaso que consigas (de otros semestres o de otros
+grupos). La carga automática los reconoce por el nombre o la carpeta, saca sus ejercicios y les pone tema. Para no
+esperar: `docker compose run --rm cli parciales`. Lee seis archivos por vez; si hay más, siguen en la próxima carga.
+
+En **Cursos → Parciales** ves, por corte, qué parte del parcial se lleva cada tema, en cuántos ha salido y cómo lo llevas.
+
+- **Practicar 8** mezcla lo que no has hecho y lo que fallaste. También puedes practicar un corte, un tema o un parcial
+  completo, desde **Los archivos**.
+- Debajo de cada respuesta dice de qué archivo y punto salió. Si el archivo no traía la solución, avisa que la escribió
+  un modelo: puede tener errores.
+- Los que necesitan una figura o Packet Tracer salen en la lista, pero se hacen con el archivo delante.
+- Si guardas también el solucionario, sus respuestas reemplazan a las del modelo.
+
+Si un archivo quedó mal leído: `docker compose run --rm cli parciales --releer "parte del título"`.
+
 ## Entregas de Brightspace
 
 Si tu universidad lo tiene activado, Brightspace da un enlace con las fechas de todos tus cursos. Para sacarlo, en el
@@ -942,13 +959,14 @@ ficha y ahí se queda. Los mapas de semestres anteriores siguen abajo, en la mis
 
 ## Estudiar ahora: la sesión guiada
 
-En **Hoy** y en **Estudio** hay una tarjeta "Estudiar ahora". Eliges 15, 25 o 45 minutos y ella decide por dónde empezar:
+En **Hoy** y en **Estudio** hay una tarjeta "Estudiar ahora". Eliges 10, 15, 25 o 45 minutos y ella decide por dónde empezar:
 
 1. **Recuerda**: las tarjetas que hoy están a punto de olvidarse.
 2. **Corrige**: un punto flojo, primero algo de lo que estabas seguro y no era.
-3. **Mezcla**: preguntas nuevas de varias materias, alternadas. No ves de qué materia es cada una hasta que respondes.
-4. **Explica** (solo con 45 minutos): un tema que ya recuerdas, contado con tus palabras.
-5. **Cierra**: una frase tuya. La ves al empezar la próxima sesión y queda en el cierre del día si no escribiste otra cosa.
+3. **Resuelve** (desde 25 minutos, si la materia tiene parciales viejos): un problema de parcial, en papel y sin mirar.
+4. **Mezcla**: preguntas nuevas de varias materias, alternadas. No ves de qué materia es cada una hasta que respondes.
+5. **Explica** (solo con 45 minutos): un tema que ya recuerdas, contado con tus palabras.
+6. **Cierra**: una frase tuya. La ves al empezar la próxima sesión y queda en el cierre del día si no escribiste otra cosa.
 
 Los pasos que hoy no tienen nada que ofrecer no aparecen. Puedes saltarte uno, terminar antes o salir y seguir después;
 si la dejas quieta 6 horas, se cierra donde ibas. Las pausas largas cuentan como máximo 10 minutos.
@@ -957,12 +975,21 @@ Las preguntas nuevas se escriben mientras repasas. Si el modelo no responde, la 
 
 ## Practicar con quices y simulacros
 
-En **Estudio → Practicar** eliges la materia y el tipo. También hay un botón de quiz en cada clase y en
-cada tema, y uno de simulacro en cada parcial pendiente. O se lo pides al agente: "hazme un quiz de redes".
+En **Estudio → Practicar** está *Por dónde va cada materia*: cinco pasos, con el que toca hoy marcado y un botón para
+hacerlo. Los demás también se pueden abrir. El orden sale de lo que has practicado, no de un calendario.
 
-- **Quiz**: 4 preguntas de opciones y un ejercicio.
-- **Lo que me falla**: solo conceptos que fallaste o acertaste adivinando, preguntados de otra forma.
-- **Simulacro**: 10 preguntas con reloj de una hora. No muestra nada hasta que lo entregas.
+1. **Entiende**: un problema de tus parciales viejos ya resuelto, que se destapa paso a paso. Antes de cada uno, di qué
+   harías y por qué. Al final te ofrece uno parecido para hacerlo tú.
+2. **Resuelve**: tres problemas de parcial, en papel y sin mirar. Dices qué tan seguro estás, ves la solución y marcas si te
+   salió. Si prefieres, la escribes y la corrige el agente.
+3. **Mezcla**: ocho ejercicios de varios temas. Cuesta más y se aprende más.
+4. **Simula**: 10 preguntas con reloj de una hora. No muestra nada hasta que lo entregas. Toca cuando el parcial está a
+   siete días o menos.
+5. **Corrige**: solo lo que fallaste otro día, preguntado de otra forma.
+
+Los tres primeros usan tus parciales viejos y no gastan modelo; si una materia no tiene, *Resuelve* y *Mezcla* arman un quiz
+nuevo (4 preguntas de opciones y un ejercicio). También hay un botón de quiz en cada clase y en cada tema, y uno de simulacro en
+cada parcial pendiente. O se lo pides al agente: "hazme un quiz de redes".
 
 Al responder dices qué tan seguro estás. Lo que fallas o adivinas queda como tarjeta en tu repaso. En los
 ejercicios, el tutor señala tu primer error sin darte la solución; cuenta el resultado del primer intento.

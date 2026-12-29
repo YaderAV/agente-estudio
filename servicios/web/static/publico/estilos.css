@@ -627,7 +627,7 @@ main#vista.esperando { opacity: .45; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
-  .aparece *, .entra, .entra *, .arranque * { animation: none !important; }
+  .aparece *, .entra, .entra *, .arranque *, .esqueleto { animation: none !important; }
   main#vista { transition: none; }
 }
 
@@ -653,7 +653,7 @@ main#vista.esperando { opacity: .45; pointer-events: none; }
 .num-pregunta.actual { outline: 2px solid var(--acento); outline-offset: 1px; }
 .num-pregunta.hecha { background: var(--hundido); color: var(--texto); }
 .num-pregunta.bien { border-color: var(--ok); color: var(--ok); } .num-pregunta.mal { border-color: var(--alerta); color: var(--alerta); }
-.notas.una { grid-template-columns: 1fr; }
+.notas.una { grid-template-columns: 1fr; } .notas.dos { grid-template-columns: 1fr 1fr; }
 .respuesta .lista { font-size: 15px; }
 .correccion.duda { border-color: var(--aviso); background: color-mix(in srgb, var(--aviso) 8%, var(--panel)); }
 /* Dictar (dictado.js) */
@@ -839,3 +839,35 @@ dialog.buscar-todo { width: min(640px, calc(100vw - 24px)); margin-top: min(12vh
 .cabecera.repaso { margin-bottom: 14px; }
 .ganado .chip { white-space: normal; text-align: left; }
 .frase { margin: 4px 0; padding: 2px 14px; border-left: 3px solid var(--acento); font-size: 17px; text-align: left; white-space: pre-line; }
+
+/* ---------- el ciclo de estudio (ciclo.js) ---------- */
+.materias-ciclo { display: grid; gap: 12px; }
+.ciclo { padding: 16px 18px 14px; }
+.ciclo .titulo { display: block; color: var(--texto); font-weight: 700; }
+.vias { list-style: none; display: flex; margin: 14px 0 0; padding: 0; }
+.vias li { flex: 1; position: relative; min-width: 0; }
+.vias li + li::before { content: ""; position: absolute; top: 18px; left: calc(-50% + 21px); right: calc(50% + 21px); height: 2px; background: var(--borde); transform-origin: left; }
+.vias .ya + li::before { background: var(--ok); }
+.via { position: relative; display: grid; justify-items: center; gap: 3px; width: 100%; padding: 3px 2px; border: 0; background: none; color: var(--suave); font-size: 14px; cursor: pointer; }
+.via > i { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--borde); background: var(--panel); }
+.via svg.ico { width: 16px; height: 16px; }
+.via:hover:not(:disabled) { color: var(--texto); } .via:hover:not(:disabled) > i { border-color: var(--acento); }
+.via:disabled { cursor: default; color: var(--tenue); } .via:disabled > i { border-style: dashed; }
+.vias .va .via { color: var(--texto); font-weight: 700; } .vias .va .via > i { background: var(--acento); border-color: var(--acento); color: var(--acento-texto); }
+.vias .ya .via > i { border-color: var(--ok); background: var(--ok-suave); color: var(--ok); }
+.via .cuenta { position: absolute; top: 0; left: calc(50% + 9px); margin: 0; font-size: 12px; padding: 0 6px; }
+.porques { margin: 8px 0 0; padding-left: 20px; color: var(--suave); display: grid; gap: 6px; max-width: 70ch; } .porques b { color: var(--texto); }
+.pasos-ejemplo { list-style: none; counter-reset: paso; margin: 14px 0; padding: 0; display: grid; }
+.pasos-ejemplo:empty { margin: 7px 0; }
+.pasos-ejemplo > li { counter-increment: paso; position: relative; padding: 4px 0 16px 46px; }
+.pasos-ejemplo > li::before { content: counter(paso); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+                              background: var(--acento-suave); color: var(--acento); font-weight: 700; font-size: 15px; }
+.pasos-ejemplo > li:not(:last-child)::after { content: ""; position: absolute; left: 14px; top: 34px; bottom: 4px; width: 2px; background: var(--borde); }
+.pasos-ejemplo pre { margin: 0; }
+.naipe.sin-alto { min-height: 0; } .sigue-paso { gap: 14px; } .sigue-paso p { margin: 2px 0 0; }
+.veredicto { display: inline-flex; align-items: center; gap: 7px; } .veredicto.bien { color: var(--ok); } .veredicto.mal { color: var(--alerta); }
+.veredicto svg.ico { stroke-width: 2.6; }
+@media (max-width: 760px) {
+  .ciclo > .fila { flex-wrap: wrap; } .ciclo > .fila > .crece { flex-basis: calc(100% - 60px); } .ciclo > .fila > .boton { width: 100%; }
+  .via { font-size: 13px; min-height: 58px; }
+}

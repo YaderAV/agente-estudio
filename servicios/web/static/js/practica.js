@@ -17,7 +17,7 @@ import { generarQuiz, vueltaDe } from "./acciones.js";
 import { dictado } from "./dictado.js";
 
 const CONFIANZA = [[1, "Adiviné", "no estoy seguro"], [2, "Dudo", "creo que sí"], [3, "Seguro", "lo sé"]];
-const LETRAS = ["A", "B", "C", "D"];
+const LETRAS = [..."ABCDEFGH"];      // las de un parcial real pueden ser mas de cuatro
 const pct = (a, b) => (b ? Math.round((100 * a) / b) + "%" : "—");
 
 // ---------- portada (dentro de Estudio) ----------
@@ -42,16 +42,11 @@ function trampas(p) {
 export function portada(p) {
   const materia = h("select", { class: "campo", style: { maxWidth: "280px" }, "aria-label": "Materia" },
     estado.cursos.map((c) => h("option", { value: c.codigo }, c.materia)));
-  const lanzar = (tipo) => () => generarQuiz({ tipo, materia: materia.value });
   const flojos = p.flojos.slice(0, 12);
-  return seccion("Elige qué practicar", null, h("div", { class: "tarjeta" },
-    h("div", { class: "fila envuelve", style: { gap: "8px" } }, materia,
-      botonAccion("Hazme un quiz", lanzar("quiz"), "", "rayo"),
-      botonAccion("Lo que me falla", lanzar("flojos"), "", "recargar"),
-      botonAccion("Simulacro", lanzar("simulacro"), "", "reloj")),
+  return seccion("Cómo te va", null, h("div", { class: "tarjeta" },
     p.respondidas
       ? h("p", { class: "pequeno suave", style: { marginTop: "10px" } }, `${p.respondidas} preguntas respondidas · ${pct(p.aciertos, p.respondidas)} de aciertos`)
-      : h("p", { class: "pequeno suave", style: { marginTop: "10px" } }, "Preguntas nuevas sacadas de tus clases, diapositivas y parciales viejos. Lo que falles queda en tu repaso."),
+      : h("p", { class: "pequeno suave", style: { marginTop: "10px" } }, "Todavía no has respondido preguntas. Lo que falles queda en tu repaso."),
     calibracion(p),
     trampas(p),
     flojos.length ? h("div", { style: { marginTop: "12px" } }, h("div", { class: "pequeno tenue" }, "Por reforzar"),
@@ -62,7 +57,9 @@ export function portada(p) {
         h("div", { class: "crece" }, h("div", { class: "titulo" }, q.titulo),
           h("div", { class: "meta" }, `${q.codigo} · ${haceCuanto(q.creado_en)}`)),
         h("span", { class: "chip" + (q.terminado_en ? "" : " acento") },
-          q.terminado_en ? `${q.aciertos} de ${q.preguntas}` : `van ${q.respondidas} de ${q.preguntas}`)))) : null));
+          q.terminado_en ? `${q.aciertos} de ${q.preguntas}` : `van ${q.respondidas} de ${q.preguntas}`)))) : null,
+    h("div", { class: "fila envuelve", style: { gap: "8px", marginTop: "14px" } }, materia,
+      botonAccion("Escribir preguntas nuevas", () => generarQuiz({ tipo: "quiz", materia: materia.value }), "", "rayo"))));
 }
 
 // ---------- un quiz ----------
@@ -96,8 +93,8 @@ export async function quiz(lienzo, r) {
   const volver = vueltaDe(q.id) || (["ubicacion", "reto", "explicacion", "otra_vez"].includes(q.tipo) ? `#/mapa/${q.codigo}` : "#/estudio");
   const enBlanco = new Set();        // "No lo se": se dejan atras, pero se puede volver a ellas
   const pendiente = () => q.preguntas.findIndex((p) => !p.respondida && !enBlanco.has(p.id));
-  let i = Math.max(0, pendiente()), elegida = null, ocupado = false;
-  const borradores = {};
+  let i = Math.max(0, pendiente()), elegida = null, ocupado = false, recien = null;
+  const borradores = {}, enPapel = {}, comparar = {};    // comparar: la solucion que ya se puede ver al lado de la tuya
   const caja = h("div", { class: "repaso" });
   const cronometro = h("span", { class: "chip" });
 
@@ -128,6 +125,22 @@ export async function quiz(lienzo, r) {
         cuerpo: { pregunta: p.id, texto: borradores[p.id] || "", confianza } }));
     }
     if (ciego) avanzar();
+    else recien = p.id;
+  });
+
+  // Los problemas se hacen a mano: dices que ya, ves la solucion y dices si te
+  // salio. Los de un parcial vienen asi; los demas se escriben y los corrige el agente.
+  const sePuedeEnPapel = (p) => p.tipo === "abierta" && !ciego && !explicacion;
+  const esEnPapel = (p) => sePuedeEnPapel(p) && (p.intentos.at(-1)?.en_papel || (enPapel[p.id] ?? q.tipo === "banco"));
+  const hecho = (confianza) => conCuidado(async () => {
+    const p = q.preguntas[i], x = await enviar(`/practica/preguntas/${p.id}/papel`, { confianza });
+    if (!x.ok) throw new Error(x.error);
+    comparar[p.id] = x;
+  });
+  const salio = (si) => conCuidado(async () => {
+    const p = q.preguntas[i];
+    actualizar(await enviar(`/practica/preguntas/${p.id}/papel`, { salio: si }));
+    recien = p.id;
   });
   const entregar = async () => {
     const faltan = q.preguntas.filter((p) => !p.respondida && !enBlanco.has(p.id)).length;
@@ -178,12 +191,21 @@ export async function quiz(lienzo, r) {
         p.respondida ? h("div", { style: { whiteSpace: "pre-wrap" } }, t.texto) : null,
         t.comentario ? h("div", { class: "correccion " + (t.ok ? "bien" : explicacion ? "duda" : "mal") }, md(t.comentario),
           t.hueco ? fuente(t.hueco, "Se explicó en: ") : null) : null)),
-      p.respondida ? null : area,
+      p.respondida || esEnPapel(p) ? null : area,
+      comparar[p.id] && !p.respondida ? h("div", { class: "respuesta" }, h("b", "La solución"), md(comparar[p.id].solucion),
+        comparar[p.id].solucion_de === "modelo" ? h("p", { class: "pequeno tenue" }, "Esta la escribió un modelo, no el profesor.") : null) : null,
       explicacion && !p.respondida && !ocupado ? dictado(area, p.id, (si) => { dictando = si; botones(); }) : null];
   }
 
   function confianza(p) {
-    const lista = p.tipo === "opcion" ? elegida != null : !!(borradores[p.id] || "").trim();
+    const papel = esEnPapel(p);
+    if (comparar[p.id]) {
+      return [h("p", { class: "pequeno pide-confianza", style: { margin: "14px 0 0", textAlign: "center" } }, "Compárala con la tuya, paso a paso. ¿Te salió?"),
+        h("div", { class: "notas dos" }, h("button", { class: "boton", type: "button", disabled: ocupado, onclick: () => salio(false) }, h("span", "No"), h("small", "me faltó algo")),
+          h("button", { class: "boton", type: "button", disabled: ocupado, onclick: () => salio(true) }, h("span", "Sí"), h("small", "el procedimiento y el resultado")))];
+    }
+    if (papel && p.intentos.at(-1)?.en_papel) return h("div", { class: "notas una" }, boton("Ver la solución y comparar", () => hecho(null), "primario", "ojo"));
+    const lista = papel || (p.tipo === "opcion" ? elegida != null : !!(borradores[p.id] || "").trim());
     if (explicacion) {
       return [
         ocupado ? h("p", { class: "pequeno", style: { margin: "14px 0 0", textAlign: "center" } }, "Leyendo tu explicación…") : null,
@@ -192,9 +214,12 @@ export async function quiz(lienzo, r) {
     }
     return [
       h("p", { class: "pequeno pide-confianza" + (lista ? "" : " tenue"), style: { margin: "14px 0 0", textAlign: "center" } },
-        ocupado ? "Revisando…" : p.intentos.length ? "Corrígelo y envíalo otra vez. ¿Qué tan seguro estás?" : "¿Qué tan seguro estás? Al elegir se envía tu respuesta."),
+        ocupado ? "Revisando…" : p.intentos.length ? "Corrígelo y envíalo otra vez. ¿Qué tan seguro estás?"
+          : papel ? "Resuélvelo en papel, sin mirar. Cuando termines: ¿qué tan seguro estás? Al elegir verás la solución." : "¿Qué tan seguro estás? Al elegir se envía tu respuesta."),
       h("div", { class: "notas tres" }, CONFIANZA.map(([n, t1, t2]) =>
-        h("button", { class: "boton", type: "button", disabled: !lista || ocupado, onclick: () => responder(n) }, h("span", t1), h("small", t2)))),
+        h("button", { class: "boton", type: "button", disabled: !lista || ocupado, onclick: () => (papel ? hecho(n) : responder(n)) }, h("span", t1), h("small", t2)))),
+      sePuedeEnPapel(p) ? h("div", { style: { textAlign: "center", marginTop: "10px" } }, h("button", { class: "enlace", type: "button", disabled: ocupado,
+        onclick: () => { enPapel[p.id] = !papel; pintar(); } }, papel ? "Prefiero escribirla y que la corrija el agente" : "La hice en papel")) : null,
       ubicacion ? h("div", { style: { textAlign: "center", marginTop: "8px" } },
         boton("No lo sé todavía", () => { enBlanco.add(p.id); avanzar(); pintar(); }, "fantasma")) : null];
   }
@@ -239,13 +264,14 @@ export async function quiz(lienzo, r) {
     // En una mezcla, reconocer de que se trata es parte del ejercicio: la materia y el tema salen al responder.
     const oculta = p.codigo && !p.respondida;
     vaciar(caja, puntos,
-      h("div", { class: "naipe", color: (!oculta && (p.color || q.color)) || "var(--acento)" },
+      h("div", { class: "naipe" + (revelada && recien === p.id ? " recien" : ""), color: (!oculta && (p.color || q.color)) || "var(--acento)" },
         !oculta && (p.tema || p.codigo) ? h("div", { class: "fila envuelve", style: { gap: "6px" } }, chipMateria(p.codigo, p.color),
           p.tema ? h("span", { class: "chip" }, p.tema) : null) : null,
         h("div", { class: "enunciado" }, md(p.enunciado)),
         p.tipo === "opcion" ? opciones(p) : abierta(p),
         revelada ? h("div", { class: "respuesta" },
-          h("b", explicacion ? "Lo que no podía faltar" : p.acierto ? "Correcto" : p.tipo === "abierta" ? "Solución" : p.respuesta ? "No era esa" : "Quedó en blanco"),
+          explicacion ? h("b", "Lo que no podía faltar") : h("b", { class: "veredicto " + (p.acierto ? "bien" : "mal") }, ico(p.acierto ? "ok" : "x"),
+            p.acierto ? "Correcto" : p.tipo === "abierta" ? "Así se resolvía" : p.respuesta ? "No era esa" : "Quedó en blanco"),
           p.antes && !p.acierto && p.antes.dijiste === p.opciones?.[p.respuesta - 1]
             ? h("p", { class: "pequeno suave" }, `Es lo mismo que respondiste el ${diaCorto(p.antes.en)}.`)
             : p.antes && p.acierto ? h("p", { class: "pequeno suave" }, `El ${diaCorto(p.antes.en)} habías dicho: “${p.antes.dijiste}”.`) : null,
@@ -256,15 +282,17 @@ export async function quiz(lienzo, r) {
             h("div", { class: "crece" }, x.idea, fuente(x), x.tarjeta ? h("span", { class: "chip" }, "en tu repaso") : null)))) : md(p.solucion),
           p.trampa && p.respuesta !== p.trampa_opcion
             ? h("div", { class: "pequeno suave" }, h("b", `La trampa era la ${LETRAS[p.trampa_opcion - 1]}. `), md(p.trampa)) : null,
+          p.solucion_de === "modelo" ? h("p", { class: "pequeno tenue" }, "El archivo no trae la solución: esta la escribió un modelo. Si algo no te cuadra, pregúntale al profesor.") : null,
           fuente(p),
           p.tarjeta && !explicacion ? h("p", { class: "pequeno tenue" }, p.acierto ? "Acertaste adivinando: queda en tu repaso." : "Queda en tu repaso.") : null) : null),
       p.respondida ? null : confianza(p),
       h("div", { class: "fila entre", style: { marginTop: "14px" } },
-        !p.respondida && p.tipo === "abierta" && p.intentos.length
+        !p.respondida && p.tipo === "abierta" && p.intentos.length && !esEnPapel(p)
           ? boton(explicacion ? "Ver las ideas que faltan" : "Ver la solución", () => conCuidado(async () => actualizar(await enviar(`/practica/preguntas/${p.id}/solucion`))), "fantasma", "ojo") : h("span"),
         ciego && !q.terminado_en ? boton("Entregar", entregar, "") : null,
         p.respondida ? boton(q.terminado_en && i === q.preguntas.length - 1 ? (r.seguir ? "Seguir" : "Ver resultado") : "Siguiente",
           () => { if (q.terminado_en) i++; else avanzar(); elegida = null; pintar(); }, "primario", "der") : null));
+    if (revelada) recien = null;
   }
 
   if (!r.seguir) lienzo.append(h("div", { class: "cabecera" },

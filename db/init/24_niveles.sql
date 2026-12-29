@@ -164,7 +164,8 @@ begin
 
   return jsonb_build_object('tipo', r.tipo, 'tema_id', r.tema_id, 'concepto', r.concepto, 'repite_id', r.id,
       'fuente', r.fuente, 'fuente_clase', r.fuente_clase, 'fuente_seg', r.fuente_seg,
-      'fuente_material', r.fuente_material, 'fuente_pagina', r.fuente_pagina)
+      'fuente_material', r.fuente_material, 'fuente_pagina', r.fuente_pagina,
+      'ejercicio_id', r.ejercicio_id, 'solucion_de', r.solucion_de)
     || case when v_gemela then jsonb_build_object(
       'enunciado', r.gemela,
       'opciones', jsonb_build_array(r.opciones[r.trampa_opcion], r.opciones[r.correcta]) || v_otras,
@@ -347,6 +348,8 @@ begin
   end if;
   insert into sesion_temas (sesion_clase_id, tema_id) select sesion_clase_id, q.id from sesion_temas where tema_id = s.id on conflict do nothing;
   insert into tema_puntos (tema_id, punto_id) select q.id, punto_id from tema_puntos where tema_id = s.id on conflict do nothing;
+  insert into ejercicio_temas (ejercicio_id, tema_id, orden) select ejercicio_id, q.id, orden from ejercicio_temas where tema_id = s.id
+    on conflict (ejercicio_id, tema_id) do update set orden = least(ejercicio_temas.orden, excluded.orden);
   insert into tema_requiere (tema_id, requiere_id)
     select q.id, requiere_id from tema_requiere where tema_id = s.id and requiere_id <> q.id
     union select tema_id, q.id from tema_requiere where requiere_id = s.id and tema_id <> q.id on conflict do nothing;
@@ -365,6 +368,7 @@ begin
                    ubicado = q.ubicado or s.ubicado, creado_en = least(q.creado_en, s.creado_en)
   where id = q.id;
   delete from temas where id = s.id;
+  perform pesar_temas(q.materia_id);
   return jsonb_build_object('ok', true, 'mensaje', format('"%s" quedo unido a "%s".', s.nombre, q.nombre));
 end $$;
 comment on function fusionar_temas is 'Une dos temas repetidos: clases, preguntas, tarjetas y tareas pasan al que queda.';

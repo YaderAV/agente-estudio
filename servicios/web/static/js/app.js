@@ -13,12 +13,13 @@ import {
 import { VISTAS, DE_SECCION, tipoDeCambio, cambiar, quieto, contadores, salirDelPanel } from "./vistas.js";
 import { montarChat, alternarChat } from "./chat.js";
 import { abrirBuscador } from "./buscador.js";
+import { marcaDelMenu, alLlegar } from "./efectos.js";
 
 const PANTALLAS = { ...VISTAS, mas };
 // id: nombre, icono y que hay ahi (lo dicen "Mas" y el buscador).
 const SECCIONES = {
   hoy: ["Hoy", "hoy", "Tu sesión, tu agenda y tus entregas"],
-  estudio: ["Estudio", "estudio", "Quices, tarjetas y palacios"],
+  estudio: ["Estudio", "estudio", "Qué toca en cada materia, quices y palacios"],
   mapa: ["Mapa", "mapa", "Qué tienes ganado y qué sigue"],
   calendario: ["Calendario", "calendario", "Clases, entregas y estudio"],
   cursos: ["Cursos", "cursos", "Clases, temas y materiales"],
@@ -40,7 +41,7 @@ let volverA = "#/hoy";           // a donde se sale del modo estudio
 
 // Modo estudio: con una prueba, un repaso o una sesion a medias, el menu se
 // esconde y solo queda como salir.
-const enEstudio = (nombre, d) => Boolean(d.fijo) && ["guiada", "quiz", "estudio", "palacio"].includes(nombre);
+const enEstudio = (nombre, d) => Boolean(d.fijo) && ["guiada", "quiz", "estudio", "palacio", "ejemplo"].includes(nombre);
 
 async function pintar(repintado = false) {
   const r = rutaActual();
@@ -91,6 +92,7 @@ async function pintar(repintado = false) {
   await cambiar(main, lienzo, tipo, () => document.body.classList.toggle("enfoque", estudiando));
   window.scrollTo(0, repintado ? y : 0);
   devuelto.montado?.();
+  if (!repintado && !estudiando) alLlegar(lienzo);
   pintadoEn = Date.now();
   if (!repintado) anotar(nombre, r, hash, lienzo);
 }
@@ -107,6 +109,7 @@ function anotar(nombre, r, hash, lienzo) {
 }
 
 function marcarMenu(seccion, codigo = null) {
+  const mover = marcaDelMenu();
   const enMas = !EN_BARRA.includes(seccion);
   for (const a of document.querySelectorAll("[data-sec], [data-curso]")) {
     const es = a.dataset.curso ? a.dataset.curso === codigo
@@ -119,6 +122,7 @@ function marcarMenu(seccion, codigo = null) {
   }
   const ajustes = document.querySelector("#lateral details.ajustes");
   if (ajustes) ajustes.open = AJUSTES.includes(seccion) || guardado.leer("ajustes", false);
+  mover();
 }
 
 const irA = () => abrirBuscador(Object.entries(SECCIONES).map(([id, [texto, icono, nota]]) => [id, texto, icono, nota]));

@@ -64,6 +64,58 @@ def terminar(quiz_id: UUID):
     return una("select terminar_quiz(%s) as r", (quiz_id,))["r"]
 
 
+class EnPapel(BaseModel):
+    confianza: Optional[int] = Field(None, ge=1, le=3)
+    salio: Optional[bool] = None             # sin el: "ya lo hice, muestrame la solucion"
+
+
+@router.post("/practica/preguntas/{pregunta_id}/papel", tags=["practica"])
+def papel(pregunta_id: UUID, p: EnPapel):
+    """Un problema resuelto en papel: lo compara el estudiante, sin modelo."""
+    return una("select en_papel(%s, %s, %s) as r", (pregunta_id, p.confianza, p.salio))["r"]
+
+
+@router.get("/practica/ruta", tags=["practica"])
+def ruta():
+    """Por donde va cada materia: entiende, resuelve, mezcla, simula y corrige."""
+    return una("select ruta_de_estudio() as r")["r"]
+
+
+@router.get("/practica/ejemplo", tags=["practica"])
+def ejemplo(materia: str, tema: Optional[UUID] = None, sin: list[UUID] = Query([], max_length=50)):
+    """Un ejercicio de parcial ya resuelto, para estudiarlo por pasos."""
+    m = resolver_materia(materia)
+    if not m:
+        raise HTTPException(404, "No existe esa materia.")
+    return una("select ejemplo_de_banco(%s, %s, %s::uuid[]) as r", (m, tema, sin))["r"]
+
+
+@router.get("/practica/banco", tags=["practica"])
+def banco(materia: str):
+    """Que temas salen mas en los parciales viejos de una materia y que ejercicios hay para practicar."""
+    return fn_escalar("banco_de", {"materia_id": "uuid"}, materia_id=resolver_materia(materia))
+
+
+class PedidoBanco(BaseModel):
+    materia: str = Field(..., max_length=80)
+    corte: Optional[str] = Field(None, max_length=200)
+    tema: Optional[UUID] = None
+    material: Optional[UUID] = None        # un parcial completo, en su orden
+    cuantos: int = Field(8, ge=1, le=20)
+    problemas: bool = False                # solo los de desarrollo
+    sin: Optional[UUID] = None             # el que acaba de ver resuelto
+
+
+@router.post("/practica/banco", tags=["practica"])
+def practicar_banco(p: PedidoBanco):
+    """Una practica con ejercicios reales. No llama a ningun modelo: sale al instante."""
+    materia = resolver_materia(p.materia)
+    if not materia:
+        raise HTTPException(404, "No existe esa materia.")
+    return una("select quiz_de_banco(%s, %s, %s, %s, %s, %s, %s) as r",
+               (materia, p.corte, p.tema, p.material, p.cuantos, p.problemas, p.sin))["r"]
+
+
 # =============================================================
 # Solo para el agente
 # =============================================================

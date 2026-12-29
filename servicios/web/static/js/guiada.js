@@ -2,7 +2,7 @@
 // Sesion guiada: un boton para estudiar sin decidir por donde empezar.
 //
 // Los pasos salen de la base (plan_guiada, 25_sesion_guiada.sql): recordar,
-// corregir un punto flojo, preguntas nuevas de varias materias alternadas,
+// corregir un punto flojo, un problema de parcial en papel, preguntas nuevas de varias materias alternadas,
 // explicar un tema y cerrar con una frase. Aqui van uno tras otro, con las
 // mismas pantallas de repaso y de quiz. Lo nuevo lo escribe el agente
 // mientras haces lo primero. Si sales a la mitad, al volver sigue donde iba.
@@ -20,6 +20,7 @@ const PASOS = {
     grieta: "Un tema que ya tenías ganado empezó a fallar.",
     fallo: "Lo último que fallaste, otra vez y sin mirar los apuntes.",
   }[p.por])],
+  resuelve: ["papel", "Resuelve", (p) => `Un problema de un parcial de ${p.materia}. Hazlo en papel y sin mirar: es lo que más se parece al examen.`],
   mezcla: ["rayo", "Mezcla", (p) => (p.reserva ? "No pude escribir preguntas nuevas: estas ya las viste otro día. Recordarlas también cuenta."
     : p.materias.length > 1
     ? `Preguntas nuevas de ${enumerar(p.materias.map((m) => m.materia))}, alternadas. Cuesta más que hacerlas por materia, y se recuerda más.`
@@ -50,7 +51,7 @@ export async function ver(lienzo) {
 
 function llevar(lienzo, s) {
   const tira = h("ol", { class: "guia" }), cuerpo = h("div");
-  let vivo = true, turno = 0, salirPaso = null, esperando = false;
+  let vivo = true, turno = 0, salirPaso = null, esperando = false, ultimo = -1;
   lienzo.append(tira, cuerpo);
   const falta = () => s.pasos.some((p) => !p.hecho && p.listo === false);
 
@@ -61,8 +62,9 @@ function llevar(lienzo, s) {
     salirPaso?.();
     salirPaso = null;
     esperando = false;
-    vaciar(tira, s.pasos.map((x, i) => h("li", { class: i === k ? "va" : x.hecho ? "ya" : "", "aria-current": i === k ? "step" : null },
+    vaciar(tira, s.pasos.map((x, i) => h("li", { class: i === k ? "va" : x.hecho ? (i === ultimo ? "ya nuevo" : "ya") : "", "aria-current": i === k ? "step" : null },
       h("i", ico(x.hecho && i !== k ? "ok" : PASOS[x.tipo][0])), h("span", PASOS[x.tipo][1]))));
+    ultimo = -1;
     const caja = h("div", { class: "entra" });
     vaciar(cuerpo, h("div", { class: "cabecera repaso" }, h("div", h("h1", nombre), h("div", { class: "sub" }, porque(p)))),
     s.ultima && !s.pasos[0].hecho && k === 0 ? h("p", { class: "repaso pequeno suave" }, `La vez pasada (${cuando(s.ultima.en, false)}) te quedaste con: `, h("i", `“${s.ultima.frase}”`)) : null,
@@ -98,6 +100,7 @@ function llevar(lienzo, s) {
       const r = await enviar(`/guiada/${s.id}/paso`, { paso: k });
       if (!vivo || mio !== turno) return;
       s = r.sesion;
+      ultimo = k;                                       // su marca se anima una vez
       pintar();
       cambio();                                         // los contadores del menu
     } catch (e) {

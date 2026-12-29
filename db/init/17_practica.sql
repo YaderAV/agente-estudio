@@ -31,9 +31,10 @@ create index if not exists quices_materia_idx on quices (materia_id, creado_en d
 -- Los del mapa (24_niveles.sql): ubicacion = que sabes ya; reto = el cierre
 -- de un nivel; explicacion = "Explicamelo"; otra_vez = preguntas que ya viste.
 -- guiada = las preguntas de una materia en una sesion guiada (25_sesion_guiada.sql).
+-- banco = ejercicios reales de parciales viejos (26_banco_parciales.sql).
 alter table quices drop constraint if exists quiz_tipo_valido;
 alter table quices add constraint quiz_tipo_valido
-  check (tipo in ('quiz', 'flojos', 'simulacro', 'ubicacion', 'reto', 'explicacion', 'otra_vez', 'guiada'));
+  check (tipo in ('quiz', 'flojos', 'simulacro', 'ubicacion', 'reto', 'explicacion', 'otra_vez', 'guiada', 'banco'));
 
 -- En estos no se sabe como va hasta entregar, como en un examen: ver una
 -- respuesta a mitad de camino ayudaria con las que faltan.
@@ -69,12 +70,18 @@ create table if not exists preguntas (
   constraint pregunta_orden_unico unique (quiz_id, orden),
   constraint pregunta_tipo_valido check (tipo in ('opcion', 'abierta')),
   constraint pregunta_opciones_validas check (
-    (tipo = 'opcion' and cardinality(opciones) = 4 and correcta between 1 and 4)
+    (tipo = 'opcion' and cardinality(opciones) between 2 and 8 and correcta between 1 and cardinality(opciones))
     or (tipo = 'abierta' and opciones is null and correcta is null)),
   constraint pregunta_confianza_valida check (confianza is null or confianza between 1 and 3),
   constraint pregunta_respondida_completa check ((acierto is null) = (respondida_en is null))
 );
 create index if not exists preguntas_tema_idx on preguntas (tema_id) where respondida_en is not null;
+
+-- Las que escribe el modelo llevan cuatro opciones; las de un parcial, las que tenga.
+alter table preguntas drop constraint if exists pregunta_opciones_validas;
+alter table preguntas add constraint pregunta_opciones_validas check (
+  (tipo = 'opcion' and cardinality(opciones) between 2 and 8 and correcta between 1 and cardinality(opciones))
+  or (tipo = 'abierta' and opciones is null and correcta is null));
 
 -- La opcion que es cierta pero no responde lo que se pide, y que la descarta.
 alter table preguntas add column if not exists trampa text;
@@ -82,7 +89,7 @@ alter table preguntas add column if not exists trampa_opcion smallint;
 alter table preguntas drop constraint if exists pregunta_trampa_valida;
 alter table preguntas add constraint pregunta_trampa_valida check (
   (trampa is null and trampa_opcion is null)
-  or (tipo = 'opcion' and trampa_opcion between 1 and 4 and trampa_opcion <> correcta and trampa is not null));
+  or (tipo = 'opcion' and trampa_opcion between 1 and cardinality(opciones) and trampa_opcion <> correcta and trampa is not null));
 comment on column preguntas.trampa is 'Por que suena bien la opcion trampa y que palabra o paso la descarta.';
 
 -- Una pregunta puede volver dias despues, tal cual o en su version gemela.
@@ -96,6 +103,12 @@ comment on column preguntas.repite_id is 'La pregunta original que esta vuelve a
 alter table preguntas add column if not exists rubrica jsonb;
 comment on column preguntas.rubrica is 'Ideas que debe traer una explicacion: [{idea, pregunta, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina, tarjeta}]. tarjeta: la que dejo esa idea si fue un hueco.';
 
+-- De un parcial real: si la solucion venia en el archivo o la escribio un modelo.
+alter table preguntas add column if not exists solucion_de text;
+alter table preguntas drop constraint if exists pregunta_solucion_de_valida;
+alter table preguntas add constraint pregunta_solucion_de_valida check (solucion_de in ('archivo', 'modelo'));
+comment on column preguntas.solucion_de is 'En un ejercicio del banco: archivo si la solucion venia en el, modelo si la escribio un modelo.';
+
 alter table tarjetas drop constraint if exists tarjeta_origen_valido;
 alter table tarjetas add constraint tarjeta_origen_valido
   check (origen in ('manual', 'palacio', 'agente', 'error'));
@@ -105,9 +118,10 @@ alter table tarjetas add constraint tarjeta_origen_valido
 -- tarea_id, tema_id, nivel_id, tipo, titulo, modelo, minutos, preguntas: [ {
 -- tipo, concepto, tema (o tema_id), enunciado, opciones (la correcta va PRIMERO y, si
 -- hay trampa, la opcion trampa de SEGUNDA), trampa, gemela, solucion, rubrica, repite_id,
--- fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina } ] }
+-- fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina, ejercicio_id, solucion_de } ] }
 -- El orden de las opciones se baraja aqui: un modelo casi siempre pone
--- la correcta en el mismo lugar.
+-- la correcta en el mismo lugar. "Ninguna de las anteriores" va al final y
+-- Verdadero antes que Falso: barajadas no se entienden.
 create or replace function guardar_quiz(p jsonb) returns jsonb
 language plpgsql
 set search_path = public
@@ -136,7 +150,9 @@ begin
 
     if coalesce(e ->> 'tipo', 'opcion') = 'opcion' then
       with b as (
-        select o.t, o.i, row_number() over (order by random()) as pos
+        select o.t, o.i, row_number() over (order by
+                 o.t ~* '\m(ningun[oa]|tod[oa]s|amb[oa]s)\M.*\manterior' or o.t ~* '^\s*ningun[oa]\W*$',
+                 case when o.t ~* '^\s*verdadero\W*$' then 0 when o.t ~* '^\s*falso\W*$' then 1 end, random()) as pos
         from jsonb_array_elements_text(e -> 'opciones') with ordinality as o(t, i))
       select array_agg(b.t order by b.pos), max(b.pos) filter (where b.i = 1),
              max(b.pos) filter (where b.i = 2 and btrim(e ->> 'trampa') <> '')
@@ -145,7 +161,7 @@ begin
 
     insert into preguntas (quiz_id, orden, tipo, tema_id, concepto, enunciado, opciones, correcta,
                            solucion, fuente, fuente_clase, fuente_seg, fuente_material, fuente_pagina,
-                           trampa, trampa_opcion, gemela, repite_id, rubrica)
+                           trampa, trampa_opcion, gemela, repite_id, rubrica, ejercicio_id, solucion_de)
     values (v_id, n, coalesce(e ->> 'tipo', 'opcion'), coalesce(v_tema, nullif(p ->> 'tema_id', '')::uuid),
             left(btrim(e ->> 'concepto'), 160), btrim(e ->> 'enunciado'), v_ops, v_ok,
             btrim(e ->> 'solucion'), nullif(e ->> 'fuente', ''),
@@ -153,7 +169,7 @@ begin
             nullif(e ->> 'fuente_material', '')::uuid, (e ->> 'fuente_pagina')::int,
             case when v_tr is not null then btrim(e ->> 'trampa') end, v_tr,
             case when v_tr is not null then nullif(btrim(e ->> 'gemela'), '') end, nullif(e ->> 'repite_id', '')::uuid,
-            nullif(e -> 'rubrica', 'null'));
+            nullif(e -> 'rubrica', 'null'), nullif(e ->> 'ejercicio_id', '')::uuid, nullif(e ->> 'solucion_de', ''));
   end loop;
   if n = 0 then
     raise exception 'El quiz no trae preguntas.' using errcode = 'P0001';
@@ -193,7 +209,7 @@ as $$
                'solucion', x.solucion, 'fuente', x.fuente, 'fuente_clase', x.fuente_clase,
                'fuente_seg', x.fuente_seg, 'fuente_material', x.fuente_material,
                'fuente_pagina', x.fuente_pagina, 'trampa', x.trampa, 'trampa_opcion', x.trampa_opcion,
-               'tarjeta', x.tarjeta_id is not null, 'rubrica', x.rubrica,
+               'tarjeta', x.tarjeta_id is not null, 'rubrica', x.rubrica, 'solucion_de', x.solucion_de,
                -- Si ya la habia fallado, que respondio esa vez.
                'antes', (select jsonb_build_object('en', a.respondida_en, 'dijiste', a.opciones[a.respuesta])
                          from preguntas a
@@ -259,11 +275,13 @@ begin
   select * into v_q from quices where id = v_p.quiz_id;
 
   -- Acertar adivinando no es saber: tambien queda para repasar. Lo que se
-  -- deja en blanco al ubicarse no: eso aun no se ha estudiado.
+  -- deja en blanco al ubicarse no: eso aun no se ha estudiado. Un punto de
+  -- desarrollo de un parcial tampoco: no cabe en una tarjeta y vuelve en el banco.
   if v_p.rubrica is not null then
     v_tarjeta := tarjetas_de_huecos(p_id);
     update preguntas set tarjeta_id = v_tarjeta where id = p_id;
-  elsif (not p_acierto or p_confianza = 1) and not (v_q.tipo = 'ubicacion' and p_confianza is null) then
+  elsif (not p_acierto or p_confianza = 1) and not (v_q.tipo = 'ubicacion' and p_confianza is null)
+        and not (v_p.ejercicio_id is not null and v_p.tipo = 'abierta') then
     select t.id into v_tarjeta from tarjetas t
     where t.materia_id = v_q.materia_id and t.frente = v_p.enunciado limit 1;
     if v_tarjeta is null then
@@ -295,8 +313,8 @@ begin
     return jsonb_build_object('ok', false, 'error', 'No existe esa pregunta de opciones.');
   elsif v_p.respondida_en is not null then
     return jsonb_build_object('ok', false, 'error', 'Esa pregunta ya la respondiste.');
-  elsif p_opcion is null or p_opcion not between 1 and 4 then
-    return jsonb_build_object('ok', false, 'error', 'Elige una de las cuatro opciones.');
+  elsif p_opcion is null or p_opcion not between 1 and cardinality(v_p.opciones) then
+    return jsonb_build_object('ok', false, 'error', 'Elige una de las opciones.');
   elsif p_confianza is null or p_confianza not between 1 and 3 then
     return jsonb_build_object('ok', false, 'error', 'Di que tan seguro estas: 1 adivine, 2 dudo, 3 seguro.');
   end if;

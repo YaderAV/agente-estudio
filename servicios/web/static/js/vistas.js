@@ -17,6 +17,7 @@ import * as calendario from "./calendario.js";
 import * as cursos from "./cursos.js";
 import * as estudio from "./estudio.js";
 import * as guiada from "./guiada.js";
+import * as ciclo from "./ciclo.js";
 import * as practica from "./practica.js";
 import * as mapa from "./mapa.js";
 import * as cierre from "./cierre.js";
@@ -33,6 +34,7 @@ export const VISTAS = {
   buscar: cursos.buscar,
   estudio: (l, r) => (r.partes[1] === "repaso" ? estudio.repaso(l, r) : estudio.inicio(l, r)),
   guiada: guiada.ver,
+  ejemplo: ciclo.ejemplo,
   palacio: estudio.palacio,
   quiz: practica.quiz,
   mapa: mapa.ver,
@@ -43,13 +45,13 @@ export const VISTAS = {
   sistema: sistema.ver,
 };
 // El menu solo tiene secciones: estas pantallas marcan la suya.
-export const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio", quiz: "estudio", guiada: "estudio", cierre: "hoy", revision: "hoy" };
+export const DE_SECCION = { clase: "cursos", buscar: "cursos", palacio: "estudio", quiz: "estudio", guiada: "estudio", ejemplo: "estudio", cierre: "hoy", revision: "hoy" };
 
 // ---------- transiciones entre pantallas ----------
 // Con la API de View Transitions del navegador: la pantalla vieja y la
 // nueva se animan entre si (estilos en estilos.css, "transiciones").
 // Sin esa API, o si el sistema pide menos movimiento, se cambia directo.
-const ORDEN_PESTANAS = ["clases", "pendientes", "temas", "prerrequisitos", "materiales", "evaluaciones", "palacios"];
+const ORDEN_PESTANAS = ["clases", "pendientes", "temas", "prerrequisitos", "materiales", "evaluaciones", "parciales", "palacios"];
 const DE_ESTUDIO = [undefined, "palacios"];
 export const quieto = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 

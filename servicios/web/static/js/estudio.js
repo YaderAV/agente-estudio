@@ -14,6 +14,7 @@ import {
 import { botonPalacio, generarPalacio, nuevaTarjeta, estudiarAhora, minutosGuiada, tarjetaGuiada } from "./acciones.js";
 import { tarjetaPalacio } from "./cursos.js";
 import { portada as portadaPractica } from "./practica.js";
+import { rutaMaterias } from "./ciclo.js";
 
 const escribiendo = (e) => /^(input|textarea|select)$/i.test(e.target.tagName) || document.querySelector("dialog[open]");
 
@@ -69,9 +70,9 @@ export async function inicio(lienzo, r) {
 }
 
 async function pestanaPracticar() {
-  const [practica, temas, guiada] = await Promise.all([api("/practica"), api("/temas/repasar", { params: { limite: 6 } }),
-    api("/guiada", { params: { minutos: minutosGuiada() } }).catch(() => null)]);
-  return [guiada && tarjetaGuiada(guiada), portadaPractica(practica),
+  const [practica, temas, guiada, ruta] = await Promise.all([api("/practica"), api("/temas/repasar", { params: { limite: 6 } }),
+    api("/guiada", { params: { minutos: minutosGuiada() } }).catch(() => null), api("/practica/ruta").catch(() => [])]);
+  return [guiada && tarjetaGuiada(guiada), rutaMaterias(ruta), portadaPractica(practica),
     temas.length ? seccion("Temas que llevan más tiempo sin tocar", null, h("div", { class: "tarjeta" }, h("div", { class: "lista" },
       temas.map((t) => h("div", { class: "item" },
         h("span", { class: "franja", color: estado.porCodigo[t.codigo]?.color }),

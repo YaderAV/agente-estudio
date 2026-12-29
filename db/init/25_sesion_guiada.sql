@@ -6,6 +6,7 @@
 --   recordar  las tarjetas que tocan hoy
 --   flojo     lo que mas conviene corregir: lo que creias saber, una corona
 --             agrietada o lo ultimo que fallaste
+--   resuelve  un ejercicio real de un parcial viejo, en papel y sin mirar
 --   mezcla    preguntas nuevas de varias materias, alternadas
 --   explica   en las largas, un tema al que ya solo le falta explicarlo
 --   cierre    una frase tuya, sin mirar
@@ -95,9 +96,12 @@ begin
     else
       select jsonb_agg(jsonb_build_object('id', x.id, 'tema', x.tema, 'falta', x.falta) order by x.turno) into v_temas
       from (select t ->> 'id' as id, t ->> 'tema' as tema, case when (t ->> 'recuerda')::boolean then 'aplica' else 'recuerda' end as falta,
-                   row_number() over (order by (t ->> 'examen')::boolean desc, t ->> 'por' is not null, n.i, k.i) as turno
-            from jsonb_array_elements(v_mapa -> 'niveles') with ordinality as n(nivel, i),
-                 jsonb_array_elements(n.nivel -> 'temas') with ordinality as k(t, i)
+                   -- Con un parcial cerca, primero lo que mas ha salido en los viejos.
+                   row_number() over (order by (t ->> 'examen')::boolean desc, case when m.dias is not null then -te.peso_parcial end,
+                                               t ->> 'por' is not null, n.i, k.i) as turno
+            from jsonb_array_elements(v_mapa -> 'niveles') with ordinality as n(nivel, i)
+            cross join jsonb_array_elements(n.nivel -> 'temas') with ordinality as k(t, i)
+            join temas te on te.id = (t ->> 'id')::uuid
             where not ((t ->> 'recuerda')::boolean and (t ->> 'aplica')::boolean) and t ->> 'fecha' is not null
             order by turno limit v_n) x;
     end if;
@@ -111,7 +115,9 @@ comment on function temas_para_mezclar is 'Los temas que siguen en el mapa de va
 
 
 -- El plan completo para ese tiempo, sin guardar nada: es lo que se ve antes
--- de empezar. Cuenta unos 25 s por tarjeta y minuto y medio por pregunta.
+-- de empezar. Cuenta unos 25 s por tarjeta, minuto y medio por pregunta y
+-- ocho por problema. Con un problema de verdad (materia_para_resolver, en el
+-- 27), la mezcla es mas corta.
 create or replace function plan_guiada(p_minutos int default 25) returns jsonb
 language plpgsql stable
 set search_path = public
@@ -121,6 +127,7 @@ declare
   v_pasos  jsonb := '[]';
   v_tarj   int := least((resumen_repaso() ->> 'pendientes')::int, round(v_min * 0.7)::int);
   v_flojo  jsonb := punto_flojo(greatest(1, least(3, v_min / 12)));
+  v_resuelve jsonb := case when v_min >= 25 then materia_para_resolver() end;
   v_mezcla jsonb;
   v_expl   jsonb;
 begin
@@ -130,12 +137,15 @@ begin
   if v_flojo is not null then
     v_pasos := v_pasos || (jsonb_build_object('tipo', 'flojo') || v_flojo);
   end if;
+  if v_resuelve is not null then
+    v_pasos := v_pasos || (jsonb_build_object('tipo', 'resuelve') || v_resuelve);
+  end if;
   -- Si no hay nada que recordar, ese rato es para la mezcla.
-  v_mezcla := temas_para_mezclar(case when v_min < 20 then 2 else 3 end,
-                                 case when v_min < 40 then 2 else 3 end + (v_tarj = 0 and v_flojo is null)::int);
+  v_mezcla := temas_para_mezclar(case when v_min < 20 or v_min < 40 and v_resuelve is not null then 2 else 3 end,
+                                 case when v_min < 40 or v_resuelve is not null then 2 else 3 end + (v_tarj = 0 and v_flojo is null)::int);
   if jsonb_array_length(v_mezcla) > 0 then
-    v_pasos := v_pasos || jsonb_build_object('tipo', 'mezcla', 'materias', v_mezcla, 'problema', v_min >= 25,
-                 'n', (select sum(jsonb_array_length(x -> 'temas')) from jsonb_array_elements(v_mezcla) x) + (v_min >= 25)::int);
+    v_pasos := v_pasos || jsonb_build_object('tipo', 'mezcla', 'materias', v_mezcla, 'problema', v_min >= 25 and v_resuelve is null,
+                 'n', (select sum(jsonb_array_length(x -> 'temas')) from jsonb_array_elements(v_mezcla) x) + (v_min >= 25 and v_resuelve is null)::int);
   end if;
   if v_min >= 40 then
     select jsonb_build_object('tipo', 'explica', 'tema_id', t.id, 'tema', t.nombre, 'codigo', m.codigo, 'materia', m.nombre,
@@ -264,11 +274,14 @@ begin
   if jsonb_array_length(v_plan -> 'pasos') = 1 then
     return jsonb_build_object('ok', false, 'error', 'Todavía no hay qué practicar: carga una clase o crea unas tarjetas.');
   end if;
-  -- El punto flojo ya tiene sus preguntas. Lo demas lo prepara el agente.
+  -- El punto flojo y el problema ya estan escritos. Lo demas lo prepara el agente.
   for i in 0 .. jsonb_array_length(v_plan -> 'pasos') - 1 loop
     if v_plan #>> array['pasos', i::text, 'tipo'] = 'flojo' then
       v_plan := jsonb_set(v_plan, array['pasos', i::text, 'quices'], jsonb_build_array(repetir_en_guiada(
         array(select jsonb_array_elements_text(v_plan #> array['pasos', i::text, 'preguntas'])::uuid), 'Tu punto flojo')));
+    elsif v_plan #>> array['pasos', i::text, 'tipo'] = 'resuelve' then
+      v_ya := quiz_de_banco(resolver_materia(v_plan #>> array['pasos', i::text, 'codigo']), p_n => 1, p_problemas => true);
+      v_plan := jsonb_set(v_plan, array['pasos', i::text, 'quices'], case when (v_ya ->> 'ok')::boolean then jsonb_build_array(v_ya -> 'id') else '[]' end);
     end if;
   end loop;
 
@@ -384,7 +397,7 @@ begin
   end if;
   select coalesce(array_agg(q::uuid), '{}') into v_quices
   from jsonb_array_elements(v_s.guia -> 'pasos') x, jsonb_array_elements_text(coalesce(x -> 'quices', '[]')) q
-  where x ->> 'tipo' in ('flojo', 'mezcla');
+  where x ->> 'tipo' in ('flojo', 'resuelve', 'mezcla');
   delete from preguntas where quiz_id = any (v_quices) and respondida_en is null;
   delete from quices q where q.id = any (v_quices) and not exists (select 1 from preguntas p where p.quiz_id = q.id);
   update quices set terminado_en = now() where id = any (v_quices) and terminado_en is null;

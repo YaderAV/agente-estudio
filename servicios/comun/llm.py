@@ -637,15 +637,25 @@ def _duracion(seg: float) -> str:
     return f"{seg // 3600} h {seg % 3600 // 60} min"
 
 
+# Una formula copiada tal cual ("\alpha", "50\%") trae una barra donde JSON pide dos. Unas dan error, y otras no:
+# \frac o \times se leerian como un salto de pagina y un tabulador, y la formula quedaria danada sin avisar.
+_ESCAPES = re.compile(r"""\\(?:["\\/]|u[0-9a-fA-F]{4}|
+    (?!(?:theta|times|text\w*|tau|tan|to|neq|nabla|rho|right\w*|rangle)(?![a-zA-Z]))[nrt])|\\""", re.X)
+
+
+def _json_tolerante(s: str) -> dict:
+    return json.loads(_ESCAPES.sub(lambda m: m[0] if len(m[0]) > 1 else r"\\", s))
+
+
 def json_de_respuesta(data: dict) -> dict:
     """Extrae el objeto JSON de una respuesta en modo JSON, tolerando cercas de markdown."""
     crudo = (data["choices"][0]["message"].get("content") or "").strip()
     crudo = re.sub(r"^```(?:json)?\s*|\s*```$", "", crudo).strip()
     try:
-        return json.loads(crudo)
+        return _json_tolerante(crudo)
     except json.JSONDecodeError:
         # Algunos modelos locales escriben texto antes o despues del objeto.
         i, j = crudo.find("{"), crudo.rfind("}")
         if i >= 0 and j > i:
-            return json.loads(crudo[i:j + 1])
+            return _json_tolerante(crudo[i:j + 1])
         raise

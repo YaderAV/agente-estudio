@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (47 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py`, `prueba_niveles.py` y `prueba_dictado.py` |
+| Pruebas | `scripts/pruebas.sql` (50 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py`, `prueba_niveles.py` y `prueba_dictado.py` |
 
 ## Arranque
 
@@ -300,6 +300,7 @@ docker compose run --rm cli materiales                   # registra diapositivas
 docker compose run --rm cli leer                         # lee su contenido (OCR local si son imagen)
 docker compose run --rm cli ingestar --sin-extraccion    # chunks y embeddings: ya se puede buscar
 docker compose run --rm cli programa                     # lee el programa de cada materia y ubica ahí los temas
+docker compose run --rm cli parciales                    # pasa al banco los parciales viejos y dice qué temas salen más
 docker compose run --rm cli extraer                      # resumen, temas y compromisos con el LLM
 docker compose run --rm cli revisar                      # aprobar lo que el LLM detectó (parciales, talleres)
 docker compose run --rm cli brightspace --ver            # qué trae el calendario de Brightspace, sin guardar nada
@@ -468,6 +469,37 @@ Todo se corrige en el panel, y lo corregido a mano no se vuelve a leer del archi
 
 ```sql
 select jsonb_pretty(programa_de(resolver_materia('bases de datos')));
+```
+
+## Banco de parciales
+
+Los parciales, quices y talleres de repaso que haya en la carpeta de una materia se leen una vez
+(`cli parciales` y cada carga automática, seis archivos por pasada) y quedan como ejercicios sueltos,
+cada uno con su tema. En **Cursos → Parciales** se ve qué temas salen más y se practica con ellos.
+
+- El modelo copia y la validación bota lo que no esté en el documento. Los apuntes de clase se
+  descartan aunque traigan preguntas.
+- Un ejercicio que sale en dos parciales es uno con dos fuentes. Para unirlos no basta con que se
+  parezcan: mismos números, mismas negaciones y ninguna palabra de más ("la máscara de Argentina" y
+  "la de Colombia" son dos). Un parcial escaneado dos veces cuenta una.
+- Si el archivo o su solucionario traen la respuesta, se usa esa. Si no, la escribe el modelo con lo
+  que se dijo en clase y la vuelve a resolver aparte, con las opciones en otro orden. Si no coinciden,
+  el ejercicio queda con su duda y no se practica. Al corregir se dice de quién es la solución.
+- Lo que necesita una figura o un simulador cuenta para saber qué sale, pero no se practica.
+- Practicar no llama a ningún modelo: `quiz_de_banco` escoge entre lo que no has hecho o fallaste hace
+  días, con más peso a lo que más sale y peor dominas.
+- Lo que pesa cada tema (`temas.peso_parcial`) le da más tiempo en el plan de estudio y, con un
+  parcial a menos de tres semanas, lo pone de primero en la sesión guiada. Sin parciales viejos, todo
+  sigue igual.
+- Un parcial puede llegar antes que la primera clase: a sus ejercicios se les busca tema cuando los hay.
+
+Se usa para priorizar porque se midió: escondiendo cada uno de los ocho parciales de una materia y
+prediciéndolo con los demás, cinco temas cubrieron en promedio el 68 % del parcial. Repasar todo por
+igual cubre el 21 %, y guiarse por lo que más se vio en clase, el 32 %.
+
+```sql
+select tema_id, corte, peso, examenes, de from temas_de_parciales(resolver_materia('bases de datos')) order by corte, peso desc;
+select quiz_de_banco(resolver_materia('bases de datos'), p_n => 5);
 ```
 
 ## Mapa por niveles
@@ -691,7 +723,9 @@ agente/
 │   ├── 21_programa.sql      → el programa de cada materia, lo visto y lo que falta
 │   ├── 22_brightspace.sql   → entregas del calendario de Brightspace: qué es nuevo y qué cambió de fecha
 │   ├── 24_niveles.sql       → el mapa: pruebas de cada tema, coronas, niveles, ubicación y temas repetidos
-│   └── 25_sesion_guiada.sql → la sesión guiada: qué toca hoy, sus pasos, la reserva sin modelo y el cierre
+│   ├── 25_sesion_guiada.sql → la sesión guiada: qué toca hoy, sus pasos, la reserva sin modelo y el cierre
+│   ├── 26_banco_parciales.sql → los ejercicios de parciales viejos, qué temas salen más y practicar con ellos
+│   └── 27_ciclo_estudio.sql → qué paso toca en cada materia, los ejemplos resueltos y los problemas hechos en papel
 ├── servicios/
 │   ├── api/                 → FastAPI (carga.py: carga manual; rutas_grafo.py: el grafo;
 │   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices;
@@ -701,7 +735,7 @@ agente/
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
 │   ├── embeddings/          → sentence-transformers (CPU)
 │   ├── transcriptor/        → faster-whisper en la GPU, para lo que se pide desde el panel
-│   └── cli/                 → configurar / ingestar / extraer / programa / brightspace / revisar / puentes / grafo
+│   └── cli/                 → configurar / ingestar / extraer / programa / parciales / brightspace / revisar / puentes / grafo
 ├── docs/                    → proyecto_final.tex/.pdf (documento de 5 páginas), anexo_diccionario
 │                              (diccionario completo), Diagrama_ER.png (Workbench), diagrama_arquitectura.png
 ├── grafo/                   → prerrequisitos.json: la semilla del grafo

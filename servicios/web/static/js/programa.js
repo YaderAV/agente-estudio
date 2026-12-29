@@ -56,7 +56,7 @@ function conPrograma(c, p) {
   ];
 }
 
-function bloque(clave, abierto, titulo, ...contenido) {
+export function bloque(clave, abierto, titulo, ...contenido) {
   return h("details", { class: "tarjeta unidad", open: abiertas.get(clave) ?? abierto,
     ontoggle: (e) => abiertas.set(clave, e.target.open) }, h("summary", titulo), contenido);
 }

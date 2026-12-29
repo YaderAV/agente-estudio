@@ -1,0 +1,67 @@
+/* =============================================================
+   Efectos del panel. Va aparte de estilos.css porque el aula no los usa.
+
+   Reglas (docs/interfaz.md): de 100 a 400 ms, saliendo rapido y frenando al
+   final; una sola vez, nada en bucle; para decir algo (donde estas, que se
+   puede tocar, como te fue), no para adornar. El movimiento va todo dentro
+   de "no-preference": si el sistema pide menos, no hay.
+   ============================================================= */
+
+/* Papel cuadriculado y un poco de profundidad en la tarjeta de estudiar. */
+.guiada { position: relative; isolation: isolate; overflow: hidden; background: linear-gradient(135deg, var(--heroe-2), var(--heroe) 55%); box-shadow: var(--sombra); }
+.guiada::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(rgba(255, 255, 255, .055) 1px, transparent 1px) 0 0 / 26px 26px,
+              linear-gradient(90deg, rgba(255, 255, 255, .055) 1px, transparent 1px) 0 0 / 26px 26px;
+  mask-image: linear-gradient(250deg, #000, transparent 62%);
+}
+.guiada::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
+  background: radial-gradient(300px circle at var(--x, 50%) var(--y, 50%), rgba(255, 255, 255, .11), transparent 70%);
+}
+
+#lateral { isolation: isolate; }
+#lateral .viajera { position: fixed; z-index: -1; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--borde), var(--sombra); }
+#lateral .activo.llegando { background: none !important; box-shadow: none !important; transition: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .guiada::after { transition: opacity .3s ease; }
+  @media (hover: hover) { .guiada:hover::after { opacity: 1; } }
+
+  /* Lo que se puede tocar responde al pasar y al oprimir. */
+  .boton { transition: background .15s, border-color .15s, box-shadow .2s, transform .15s cubic-bezier(.2, .8, .2, 1); }
+  .boton:active:not(:disabled) { transform: scale(.97); }
+  .tarjeta.clic { transition: border-color .15s, box-shadow .2s, transform .2s cubic-bezier(.2, .8, .2, 1); }
+  a.item > svg.ico:last-child, .tarjeta.clic > svg.ico:last-child { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+  @media (hover: hover) {
+    .boton.primario:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 16px color-mix(in srgb, var(--primario) 24%, transparent); }
+    .boton.primario:active:not(:disabled) { transform: scale(.97); box-shadow: none; }
+    .tarjeta.clic:hover { transform: translateY(-2px); }
+    a.item:hover > svg.ico:last-child, .tarjeta.clic:hover > svg.ico:last-child { transform: translateX(3px); }
+    .via:hover:not(:disabled) > i { transform: translateY(-2px); }
+  }
+  .via > i { transition: transform .18s cubic-bezier(.2, .8, .2, 1), border-color .15s, background .15s; }
+
+  /* Los dias con estudio aparecen de lunes a domingo. */
+  .aparece .siete .hubo i, .arranque .siete .hubo i { animation: asienta .34s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .siete li:nth-child(2) i { animation-delay: .05s; } .siete li:nth-child(3) i { animation-delay: .1s; } .siete li:nth-child(4) i { animation-delay: .15s; }
+  .siete li:nth-child(5) i { animation-delay: .2s; } .siete li:nth-child(6) i { animation-delay: .25s; } .siete li:nth-child(7) i { animation-delay: .3s; }
+
+  /* El camino de cada materia se traza hasta el paso que toca. */
+  .aparece .vias .ya + li::before, .arranque .vias .ya + li::before { animation: traza .32s ease-out backwards; }
+  .aparece .vias .va > .via > i, .arranque .vias .va > .via > i { animation: asienta .34s .12s cubic-bezier(.2, .8, .2, 1) backwards; }
+
+  /* Como te fue, solo al responder: el visto se dibuja y la solucion baja. */
+  .recien .opcion.bien, .recien .opcion.mal { animation: tine .3s ease-out; }
+  .recien .veredicto svg.ico path { stroke-dasharray: 40; animation: escribe .32s .08s ease-out backwards; }
+  .recien .respuesta { animation: baja .3s .06s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .pasos-ejemplo > .llega { animation: baja .32s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .guia .nuevo > i { animation: asienta .34s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .guia .nuevo + li::before { transform-origin: left; animation: traza .34s ease-out backwards; }
+}
+
+@keyframes asienta { from { transform: scale(.6); opacity: 0; } }
+@keyframes traza { from { transform: scaleX(0); } }
+@keyframes tine { from { background-color: var(--panel); border-color: var(--borde); } }
+@keyframes escribe { from { stroke-dashoffset: 40; } }
+@keyframes baja { from { opacity: 0; transform: translateY(-8px); } }

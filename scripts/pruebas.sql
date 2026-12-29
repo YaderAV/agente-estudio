@@ -1742,6 +1742,241 @@ begin
   assert guiada_en_curso() ->> 'id' = v_id::text, 'cinco horas despues todavia se puede seguir';
 end $$;
 
+\echo '52. BANCO DE PARCIALES: un ejercicio repetido es uno solo'
+do $$
+declare v_m uuid; v_sem uuid; t1 uuid; t2 uuid; t3 uuid; p1 uuid; p2 uuid; p3 uuid; p4 uuid; p5 uuid; v_e uuid; j jsonb; v_a jsonb; v_b jsonb; v_c jsonb; v_d jsonb;
+begin
+  assert mismo_enunciado('¿Cuántos bits tiene una trama de 8 KB a 33,6 Kbps?', 'Cuantos bits tiene una trama de 8 KB a 33,6 Kbps'), 'tildes y signos no lo hacen otro';
+  assert mismo_enunciado('Seleccione la mascara que le corresponde a la subred de Ventas', 'Selecione la mascara que le coresponde a la subred de Ventas'), 'ni una errata';
+  assert not mismo_enunciado('¿Cuántos bits tiene una trama de 8 KB a 33,6 Kbps?', '¿Cuántos bits tiene una trama de 24 KB a 33,6 Kbps?'), 'otros numeros, otro ejercicio';
+  assert not mismo_enunciado('Una de estas SI corresponde a la capa de red', 'Una de estas NO corresponde a la capa de red'), 'un no lo cambia todo';
+  assert not mismo_enunciado('Brasil, Argentina y Colombia comparten la red. Diga la mascara de Argentina', 'Brasil, Argentina y Colombia comparten la red. Diga la mascara de Colombia'),
+    'las dos nombran a los mismos paises, y son dos';
+
+  select id into v_sem from semestres where activo;
+  insert into materias (semestre_id, codigo, nrc, nombre) values (v_sem, 'ZZB5200', '9952', 'Banco zz') returning id into v_m;
+  insert into temas (materia_id, nombre) values (v_m, 'Capas zz') returning id into t1;
+  insert into temas (materia_id, nombre) values (v_m, 'Mascaras zz') returning id into t2;
+  insert into temas (materia_id, nombre) values (v_m, 'Rutas zz') returning id into t3;
+  insert into materiales (materia_id, titulo, tipo, corte, ruta_archivo) values (v_m, 'P1 zz', 'evaluacion', 'Corte 1', 'zz/p1.pdf') returning id into p1;
+  insert into materiales (materia_id, titulo, tipo, corte, ruta_archivo) values (v_m, 'P2 zz', 'evaluacion', 'Corte 1', 'zz/p2.pdf') returning id into p2;
+  insert into materiales (materia_id, titulo, tipo, corte, ruta_archivo) values (v_m, 'Respuestas zz', 'evaluacion', 'Corte 1', 'zz/r.pdf') returning id into p3;
+  insert into materiales (materia_id, titulo, tipo, corte, ruta_archivo) values (v_m, 'Escaneo zz', 'evaluacion', 'Corte 1', 'zz/e.pdf') returning id into p4;
+  insert into materiales (materia_id, titulo, tipo, corte, ruta_archivo) values (v_m, 'Clase09 PARCIAL zz', 'evaluacion', 'Corte 1', 'zz/c.pdf') returning id into p5;
+  insert into material_lecturas (material_id, estado, version, tamano_bytes, modificado_en, palabras)
+    select x, 'lista', 1, 1, '2026-01-01', 300 from unnest(array[p1, p2, p3, p4, p5]) x;
+  assert (select count(*) from evaluaciones_por_leer() where materia_id = v_m) = 4, 'los apuntes de una clase no son un parcial';
+
+  v_a := jsonb_build_object('tipo', 'opcion', 'numero', '1', 'pagina', 1, 'concepto', 'Capa de la trama', 'enunciado', 'La trama es la unidad de datos de la capa que esta sobre la fisica. Esta capa es la de:',
+    'opciones', jsonb_build_array('Red', 'Todas las anteriores', 'Enlace', 'Sesion', 'Transporte', 'Aplicacion'), 'temas', jsonb_build_array(t1));
+  v_b := jsonb_build_object('tipo', 'opcion', 'numero', '2a', 'pagina', 1, 'concepto', 'Broadcast', 'enunciado', 'La direccion 10.0.0.255 con mascara /24 es de broadcast en su subred',
+    'opciones', jsonb_build_array('Falso', 'Verdadero'), 'correcta', 2, 'solucion_de', 'archivo', 'temas', jsonb_build_array(t2, t1));
+  v_c := jsonb_build_object('tipo', 'abierta', 'numero', '2b', 'pagina', 2, 'concepto', 'Dividir una red', 'contexto', 'Red 192.168.1.0/24', 'enunciado', 'Dividala en cuatro subredes iguales y diga la mascara de cada una', 'temas', jsonb_build_array(t2));
+  v_d := jsonb_build_object('tipo', 'abierta', 'numero', '3', 'concepto', 'Montar la red', 'enunciado', 'Construya en el simulador la red de la figura y entregue el archivo', 'en_archivo', true, 'temas', jsonb_build_array(t3));
+  j := guardar_evaluacion(p1, jsonb_build_object('clase', 'examen', 'archivo_en', '2026-01-01', 'leido_por', 'prueba', 'ejercicios', jsonb_build_array(v_a, v_b, v_c, v_d)));
+  assert (j ->> 'nuevos')::int = 4, j::text;
+  -- Tres puntos: el 2a y el 2b son uno solo.
+  assert (select round(sum(peso), 2) = 1 from temas_de_parciales(v_m)), 'los temas se reparten todo el parcial';
+  assert (select abs(peso - (1.0/3 + 1.0/18)) < 0.001 from temas_de_parciales(v_m) where tema_id = t1), 'un punto entero, y un tercio de medio';
+  assert (select peso_parcial > 0.27 from temas where id = t2), 'y queda en el tema para el plan';
+
+  -- Otro parcial trae el 1 con una errata y otro orden de opciones, y el 3 sale con puntos.
+  j := guardar_evaluacion(p2, jsonb_build_object('clase', 'examen', 'archivo_en', '2026-01-01', 'leido_por', 'prueba', 'ejercicios', jsonb_build_array(
+    v_a || jsonb_build_object('enunciado', 'La trama es la unidad de datos de la capa que esta sobre la fisca. Esta capa es la de:', 'opciones', jsonb_build_array('Enlace', 'Red', 'Sesion', 'Transporte', 'Aplicacion', 'Todas las anteriores'), 'valor', 1),
+    jsonb_build_object('tipo', 'abierta', 'concepto', 'Ruta', 'enunciado', 'Escriba la ruta estatica de R1 hacia la red de Ventas', 'valor', 3, 'temas', jsonb_build_array(t3)))));
+  assert (j ->> 'nuevos')::int = 1 and (j ->> 'ya_estaban')::int = 1, 'el repetido no se duplica: ' || j;
+  assert (select examenes = 2 and de = 2 from temas_de_parciales(v_m) where tema_id = t1), 'salio en los dos';
+  assert (select examenes = 1 from temas_de_parciales(v_m, array[p1]) where tema_id = t3) and not exists (select 1 from temas_de_parciales(v_m, array[p1]) where tema_id = t2), 'se puede mirar sin uno de ellos';
+
+  -- La solucion del modelo cede ante la del archivo, y busca la opcion por su texto.
+  select id into v_e from ejercicios where materia_id = v_m and concepto = 'Capa de la trama';
+  perform solucionar_ejercicio(v_e, 1, 'Es la de red', null);
+  j := guardar_evaluacion(p3, jsonb_build_object('clase', 'solucion', 'archivo_en', '2026-01-01', 'leido_por', 'prueba', 'ejercicios', jsonb_build_array(
+    v_a || jsonb_build_object('opciones', jsonb_build_array('Enlace', 'Red', 'Sesion', 'Transporte', 'Aplicacion', 'Todas las anteriores')),
+    v_c || jsonb_build_object('solucion', '/26: 255.255.255.192', 'solucion_de', 'archivo'))));
+  assert (select solucion_de = 'modelo' from ejercicios where id = v_e), 'sin respuesta en el archivo no cambia nada';
+  perform solucionar_ejercicio(v_e, null, null, 'otra cosa');
+  assert (select correcta = 1 and duda is null from ejercicios where id = v_e), 'y lo resuelto no se pisa';
+  update ejercicios set solucion_de = null, solucion = null, correcta = null where id = v_e;
+  j := guardar_evaluacion(p3, jsonb_build_object('clase', 'solucion', 'archivo_en', '2026-01-01', 'leido_por', 'prueba', 'ejercicios', jsonb_build_array(
+    v_a || jsonb_build_object('opciones', jsonb_build_array('Enlace', 'Red', 'Sesion', 'Transporte', 'Aplicacion', 'Todas las anteriores'), 'correcta', 1, 'solucion_de', 'archivo'),
+    v_c || jsonb_build_object('solucion', '/26: 255.255.255.192', 'solucion_de', 'archivo'))));
+  assert (select opciones[correcta] = 'Enlace' and solucion_de = 'archivo' from ejercicios where id = v_e), 'la primera de alla es la tercera de aca';
+  assert (select de = 2 from temas_de_parciales(v_m) where tema_id = t1), 'un solucionario no es otro parcial';
+
+  -- El mismo parcial escaneado otra vez no cuenta doble.
+  perform guardar_evaluacion(p4, jsonb_build_object('clase', 'examen', 'archivo_en', '2026-01-01', 'leido_por', 'prueba', 'ejercicios', jsonb_build_array(v_a, v_b, v_c)));
+  assert (select copia_de = p1 from v_evaluaciones where material_id = p4) and (select de = 2 from temas_de_parciales(v_m) where tema_id = t1), 'es copia del primero';
+  assert not exists (select 1 from evaluaciones_por_leer() where materia_id = v_m), 'ya se leyeron todos';
+  update material_lecturas set modificado_en = '2026-02-01' where material_id = p2;
+  assert (select array_agg(material_id) = array[p2] from evaluaciones_por_leer() where materia_id = v_m), 'si el archivo cambia, se lee otra vez';
+  assert not exists (select 1 from ejercicios_sin_solucion() where materia_id = v_m), 'y no se resuelve nada mientras falte leer';
+  perform guardar_evaluacion(p2, jsonb_build_object('clase', 'no', 'archivo_en', '2026-02-01', 'leido_por', 'prueba'));
+  assert (select count(*) from ejercicios where materia_id = v_m) = 4, 'al releerlo se va lo que solo estaba ahi';
+
+  -- Un ejercicio sin tema espera a que haya temas nuevos.
+  delete from ejercicio_temas where ejercicio_id = v_e;
+  update ejercicios set temas_en = now() where id = v_e;
+  assert not exists (select 1 from ejercicios_sin_tema() where id = v_e), 'sin temas nuevos no se insiste';
+  update temas set creado_en = now() + interval '1 second' where id = t3;
+  assert exists (select 1 from ejercicios_sin_tema() where id = v_e), 'con uno nuevo, si';
+  perform enlazar_ejercicio(v_e, array[t1, t3]);
+  assert (select tema_id = t1 from v_ejercicios where id = v_e), 'el principal es el primero';
+  assert (fusionar_temas(t3, t1) ->> 'ok')::boolean;
+  assert (select array_agg((tema_id, orden)) = array[(t3, 1::smallint)] from ejercicio_temas where ejercicio_id = v_e), 'al unir dos temas queda uno, y sigue siendo el principal';
+end $$;
+
+\echo '53. BANCO DE PARCIALES: practicar y lo que decide'
+do $$
+declare v_m uuid; v_mat uuid; t uuid[]; v_q uuid; j jsonb; x record; v_n int := 0; v_txt text; v_hoy date := (now() at time zone tz_local())::date; v_ex uuid; v_ses uuid; v_sin text;
+begin
+  select id into v_m from materias where codigo = 'ZZB5200';
+  assert (quiz_de_banco(v_m, 'Corte 9') ->> 'ok')::boolean is false, 'de donde no hay, no sale';
+  select id into v_mat from materiales where titulo = 'P1 zz';
+  j := quiz_de_banco(v_m, p_material => v_mat);
+  assert (j ->> 'preguntas')::int = 3, 'el del simulador no se practica: ' || j;
+  v_q := (j ->> 'id')::uuid;
+  j := ver_quiz(v_q);
+  assert j #>> '{preguntas,0,opciones,5}' = 'Todas las anteriores', '"todas las anteriores" va al final: ' || (j #> '{preguntas,0,opciones}');
+  assert j #> '{preguntas,1,opciones}' = '["Verdadero", "Falso"]', 'verdadero antes que falso';
+  assert j #>> '{preguntas,2,enunciado}' like 'Red 192.168.1.0/24%Dividala%', 'con sus datos';
+  assert not j #> '{preguntas,0}' ?| array['correcta', 'solucion', 'solucion_de', 'fuente'], 'la respuesta no sale antes de tiempo';
+  for x in select * from preguntas where quiz_id = v_q order by orden loop
+    if x.tipo = 'opcion' then
+      assert x.opciones[x.correcta] in ('Enlace', 'Verdadero'), 'barajar no cambia la correcta';
+      assert not (responder_pregunta(x.id, cardinality(x.opciones) + 1, 3) ->> 'ok')::boolean, 'una opcion que no hay';
+      assert (responder_pregunta(x.id, x.correcta % cardinality(x.opciones) + 1, 3) ->> 'ok')::boolean;
+    else
+      perform registrar_intento(x.id, 'no se', false, 'Falta la mascara', 2);
+      perform revelar_pregunta(x.id);
+    end if;
+  end loop;
+  j := ver_quiz(v_q);
+  assert j #>> '{preguntas,0,solucion_de}' = 'archivo' and j #>> '{preguntas,0,fuente}' like 'P1 zz, página 1, punto 1%', (j #> '{preguntas,0}')::text;
+  assert (select count(*) from tarjetas where materia_id = v_m) = 2, 'las de opcion van al repaso; un punto de desarrollo no cabe en una tarjeta';
+  assert (banco_de(v_m) ->> 'hechos')::int = 3 and (banco_de(v_m) ->> 'sabe')::int = 0, banco_de(v_m)::text;
+  -- Lo que fallaste hoy espera; lo que fallaste hace dias vuelve de primero.
+  update preguntas set respondida_en = now() - interval '4 days' where quiz_id = v_q and orden = 2;
+  j := quiz_de_banco(v_m, p_n => 1);
+  assert (select enunciado like 'La direccion 10.0.0.255%' from preguntas where quiz_id = (j ->> 'id')::uuid), 'vuelve la de hace cuatro dias';
+  -- Al volver por "creias saberlo" sigue siendo del banco.
+  assert (select pregunta_otra_vez(id) ->> 'solucion_de' = 'archivo' and pregunta_otra_vez(id) ->> 'ejercicio_id' is not null from preguntas where quiz_id = v_q and orden = 1);
+
+  -- El plan: seis temas en tres sesiones y un repaso. Sin parciales viejos, dos por sesion.
+  update tareas set estado = 'cancelada' where estado in ('pendiente', 'en_progreso');
+  delete from sesiones_estudio where estado in ('propuesta', 'agendada');
+  delete from quices where materia_id = v_m;
+  delete from temas where materia_id = v_m;
+  insert into sesiones_clase (materia_id, fecha) values (v_m, v_hoy - 5) returning id into v_ses;
+  with n as (insert into temas (materia_id, nombre) select v_m, 'Tema ' || g || ' zz' from generate_series(1, 6) g returning id, nombre) select array_agg(id order by nombre) into t from n;
+  insert into sesion_temas select v_ses, unnest(t);
+  v_ex := (crear_tarea('Parcial 1 zz', 'ZZB5200', 'parcial', a_timestamp_local((v_hoy + 12)::text), 240) ->> 'id')::uuid;
+  perform planificar(v_hoy, v_hoy + 13);
+  select string_agg(motivo, ' | ' order by inicio_programado) into v_sin from sesiones_estudio where tarea_id = v_ex;
+  assert v_sin = 'Estudia: Tema 1 zz, Tema 2 zz | Estudia: Tema 3 zz, Tema 4 zz | Estudia: Tema 5 zz, Tema 6 zz | Estudia: Repaso general y preguntas de todo lo que entra', v_sin;
+  -- El 6 se ha llevado casi todo: se le da mas tiempo, sin dejar ninguno por fuera.
+  delete from sesiones_estudio where tarea_id = v_ex;
+  update temas set peso_parcial = 0.8 where id = t[6];
+  update temas set peso_parcial = 0.2 where id = t[1];
+  perform planificar(v_hoy, v_hoy + 13);
+  select string_agg(motivo, ' | ' order by inicio_programado) into v_txt from sesiones_estudio where tarea_id = v_ex;
+  assert v_txt = 'Estudia: Tema 1 zz, Tema 2 zz | Estudia: Tema 3 zz, Tema 4 zz, Tema 5 zz | Estudia: Tema 6 zz | '
+    || 'Estudia: Repaso general y preguntas de todo lo que entra. Lo que más ha salido en parciales: Tema 6 zz, Tema 1 zz', v_txt;
+
+  -- Y con el parcial cerca, la sesion guiada empieza por el.
+  insert into niveles (materia_id, nombre) values (v_m, 'Nivel zz') returning id into v_mat;
+  update temas set nivel_id = v_mat where materia_id = v_m;
+  update tareas set fecha_limite = now() + interval '5 days' where id = v_ex;
+  select m -> 'temas' into j from jsonb_array_elements(temas_para_mezclar(1, 3)) m where m ->> 'codigo' = 'ZZB5200';
+  assert j #>> '{0,tema}' = 'Tema 6 zz' and j #>> '{1,tema}' = 'Tema 1 zz', 'primero lo que mas ha salido: ' || coalesce(j::text, 'nada');
+end $$;
+
+\echo '54. CICLO DE ESTUDIO: ejemplo resuelto, en papel, la ruta y el problema de la sesion'
+do $$
+declare v_m uuid; v_sem uuid; t1 uuid; t2 uuid; p1 uuid; v_ses uuid; j jsonb; v_q uuid; v_p uuid; v_e uuid; v_hoy date := (now() at time zone tz_local())::date; v_ex uuid;
+  v_base jsonb := '{"tipo": "abierta", "solucion_de": "archivo"}';
+begin
+  select id into v_sem from semestres where activo;
+  delete from quices where materia_id in (select id from materias where semestre_id = v_sem);
+  delete from sesiones_estudio where estado in ('propuesta', 'agendada', 'en_progreso');
+  update tareas set estado = 'cancelada' where estado in ('pendiente', 'en_progreso');
+  insert into materias (semestre_id, codigo, nrc, nombre) values (v_sem, 'ZZC5400', '9954', 'Ciclo zz') returning id into v_m;
+  assert not exists (select 1 from jsonb_array_elements(ruta_de_estudio()) x where x ->> 'codigo' = 'ZZC5400'), 'sin clases ni parciales no hay por donde ir';
+  assert not (ejemplo_de_banco(v_m) ->> 'ok')::boolean, 'ni ejemplos';
+  insert into temas (materia_id, nombre) values (v_m, 'Poco zz') returning id into t1;
+  insert into temas (materia_id, nombre) values (v_m, 'Mucho zz') returning id into t2;
+  insert into sesiones_clase (materia_id, fecha) values (v_m, v_hoy - 5) returning id into v_ses;
+  insert into sesion_temas select v_ses, unnest(array[t1, t2]);
+  insert into materiales (materia_id, titulo, tipo, corte, ruta_archivo) values (v_m, 'Ciclo P1 zz', 'evaluacion', 'Corte 1', 'zz/ciclo.pdf') returning id into p1;
+  insert into material_lecturas (material_id, estado, version, tamano_bytes, modificado_en, palabras) values (p1, 'lista', 1, 1, '2026-01-01', 300);
+  j := guardar_evaluacion(p1, jsonb_build_object('clase', 'examen', 'archivo_en', '2026-01-01', 'leido_por', 'prueba', 'ejercicios', jsonb_build_array(
+    v_base || jsonb_build_object('numero', '1', 'pagina', 1, 'concepto', 'Uno', 'enunciado', 'Calcule la distancia minima del codigo dado', 'solucion', E'Primero se lista\nDespues se compara', 'temas', jsonb_build_array(t1)),
+    v_base || jsonb_build_object('numero', '2', 'pagina', 1, 'concepto', 'Dos', 'enunciado', 'Halle la matriz generadora en forma estandar', 'solucion', E'Se reduce por filas\nQueda la identidad', 'temas', jsonb_build_array(t2), 'valor', 3),
+    v_base || jsonb_build_object('numero', '3', 'pagina', 2, 'concepto', 'Tres', 'enunciado', 'Demuestre que el sindrome de una palabra valida es cero', 'solucion', 'Sale directo de la definicion', 'temas', jsonb_build_array(t2), 'valor', 3),
+    '{"tipo": "opcion", "solucion_de": "archivo", "numero": "4", "concepto": "Cuatro", "enunciado": "Que corrige un codigo de distancia cinco", "opciones": ["Dos errores", "Cinco errores"], "correcta": 1}'::jsonb
+      || jsonb_build_object('temas', jsonb_build_array(t1)))));
+  assert (j ->> 'nuevos')::int = 4, j::text;
+
+  -- El ejemplo: del tema que mas sale, con pasos y con otro parecido para despues.
+  j := ejemplo_de_banco(v_m);
+  assert j ->> 'concepto' = 'Dos' and (j ->> 'parecidos')::int = 1 and j ->> 'fuente' = 'Ciclo P1 zz, página 1, punto 2', j::text;
+  v_e := (j ->> 'id')::uuid;
+  assert ejemplo_de_banco(v_m, t1) ->> 'concepto' = 'Uno', 'del tema que se pide';
+  assert ejemplo_de_banco(v_m, null, array[v_e]) ->> 'concepto' = 'Uno', 'otro ejemplo; el de un solo renglon no tiene pasos';
+  assert ejemplo_de_banco(v_m, t2, array[v_e]) ->> 'error' like 'No quedan más%';
+  j := quiz_de_banco(v_m, p_tema => t2, p_n => 1, p_problemas => true, p_sin => v_e);
+  select id, concepto into v_p, j from (select id, to_jsonb(concepto) as concepto from preguntas where quiz_id = (j ->> 'id')::uuid) x;
+  assert j = '"Tres"', 'ahora tu: uno parecido, no el que acabas de ver: ' || j;
+
+  -- En papel: la solucion despues de decir que lo hiciste, y despues si te salio.
+  assert not (en_papel(v_p, null) ->> 'ok')::boolean, 'falta que tan seguro';
+  assert not (en_papel(v_p, 3, true) ->> 'ok')::boolean, 'primero hacerlo';
+  j := en_papel(v_p, 3);
+  assert j ->> 'solucion' = 'Sale directo de la definicion' and (select respondida_en is null from preguntas where id = v_p), j::text;
+  perform en_papel(v_p, 1);
+  assert (select jsonb_array_length(intentos) = 1 and confianza = 3 from preguntas where id = v_p), 'volver a mirar no es otro intento';
+  assert (en_papel(v_p, null, true) ->> 'ok')::boolean;
+  assert (select acierto and respondida_en is not null and confianza = 3 from preguntas where id = v_p), 'te salio';
+  assert not (en_papel(v_p, null, false) ->> 'ok')::boolean, 'ya esta cerrada';
+  -- Si antes lo escribiste mal, cuenta ese primer intento.
+  j := quiz_de_banco(v_m, p_tema => t1, p_n => 1, p_problemas => true);
+  select id into v_p from preguntas where quiz_id = (j ->> 'id')::uuid;
+  perform registrar_intento(v_p, 'algo mal', false, 'No', 2);
+  perform en_papel(v_p, 3);
+  perform en_papel(v_p, null, true);
+  assert (select not acierto and confianza = 2 from preguntas where id = v_p), 'cuenta el primer intento';
+  j := quiz_de_banco(v_m, p_n => 1);
+  select id into v_p from preguntas where quiz_id = (j ->> 'id')::uuid and tipo = 'opcion';
+  assert v_p is null or not (en_papel(v_p, 3) ->> 'ok')::boolean, 'una de opcion no se hace en papel';
+
+  -- La ruta: lo que falta decide el paso.
+  delete from quices where materia_id = v_m;
+  select x into j from jsonb_array_elements(ruta_de_estudio()) x where x ->> 'codigo' = 'ZZC5400';
+  assert j ->> 'toca' = 'entiende' and (j ->> 'vistos')::int = 2 and (j ->> 'ejemplos')::int = 2 and (j ->> 'problemas')::int = 3, j::text;
+  j := quiz_de_banco(v_m, p_tema => t2, p_n => 1, p_problemas => true);
+  select id into v_p from preguntas where quiz_id = (j ->> 'id')::uuid;
+  perform en_papel(v_p, 3); perform en_papel(v_p, null, true);
+  select x into j from jsonb_array_elements(ruta_de_estudio()) x where x ->> 'codigo' = 'ZZC5400';
+  assert (j ->> 'aplica')::int = 1 and j ->> 'toca' = 'mezcla', 'un problema resuelto cuenta como aplicarlo: ' || j;
+  v_ex := (crear_tarea('Parcial ciclo zz', 'ZZC5400', 'parcial', a_timestamp_local((v_hoy + 5)::text), 60) ->> 'id')::uuid;
+  select x into j from jsonb_array_elements(ruta_de_estudio()) x where x ->> 'codigo' = 'ZZC5400';
+  assert j ->> 'toca' = 'simula' and (j ->> 'dias')::int = 5, 'con el parcial encima, un simulacro: ' || j;
+  update preguntas set acierto = false, respondida_en = now() - interval '3 days' where id = v_p;
+  update tareas set fecha_limite = now() + interval '15 days' where id = v_ex;
+  select x into j from jsonb_array_elements(ruta_de_estudio()) x where x ->> 'codigo' = 'ZZC5400';
+  assert j ->> 'toca' = 'corrige' and (j ->> 'errores')::int = 1, 'lo que fallaste otro dia: ' || j;
+
+  -- La sesion guiada trae un problema de verdad, y la mezcla se acorta.
+  j := plan_guiada(25);
+  assert jsonb_path_exists(j, '$.pasos[*] ? (@.tipo == "resuelve" && @.codigo == "ZZC5400")'), j::text;
+  assert jsonb_path_exists(j, '$.pasos[*] ? (@.tipo == "mezcla" && @.problema == false)'), 'el modelo ya no tiene que inventar otro: ' || j;
+  assert not jsonb_path_exists(plan_guiada(15), '$.pasos[*] ? (@.tipo == "resuelve")'), 'en quince minutos no cabe';
+  j := empezar_guiada(25);
+  assert (j ->> 'ok')::boolean, j::text;
+  select x -> 'quices' into j from jsonb_array_elements(j #> '{sesion,pasos}') x where x ->> 'tipo' = 'resuelve';
+  assert jsonb_array_length(j) = 1 and (select tipo = 'abierta' and ejercicio_id is not null from preguntas where quiz_id = (j ->> 0)::uuid), j::text;
+end $$;
+
 \echo
 \echo 'Todas las pruebas pasaron. ROLLBACK: la base queda como estaba.'
 rollback;

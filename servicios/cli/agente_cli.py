@@ -1366,7 +1366,387 @@ def cmd_programa(conn, a) -> None:
 
 
 # =============================================================
-# 6d. ENTREGAS DE BRIGHTSPACE
+# 6d. BANCO DE PARCIALES
+# =============================================================
+# Los ejercicios de cada parcial o repaso de la carpeta, con su tema
+# (db/init/26_banco_parciales.sql). El modelo copia; lo que no este en el
+# documento se bota. Resolver lo que viene sin solucion es otra llamada: juntas,
+# copiaba peor y resolvia sin pensar.
+
+PROMPT_EVALUACION = """Este es el texto de un archivo de la materia {materia}, llamado "{titulo}". Las paginas van
+marcadas con [pagina N].
+
+Primero di que es:
+- "examen": un parcial, quiz o final, o un banco de preguntas de examen.
+- "repaso": un taller, una guia de ejercicios o un simulacro para practicar.
+- "solucion": las respuestas de un examen o taller, con o sin los enunciados.
+- "no": no lo hizo un profesor para evaluar. Si explica la materia o cuenta lo que paso en una clase, son apuntes, un
+  resumen o una guia de estudio: es "no", aunque termine con preguntas y respuestas para repasar. Tambien una
+  plantilla vacia.
+
+Despues saca TODOS sus ejercicios, uno por cada cosa que hay que responder: si el punto 2 tiene a) y b), son
+dos ("2a" y "2b"). Estos son los temas que se han visto en la materia:
+
+{temas}
+
+Responde SOLO con un objeto JSON con esta forma:
+
+{{
+  "clase": "examen",
+  "contextos": ["datos que comparten varios ejercicios"],
+  "ejercicios": [
+    {{"numero": "2a", "pagina": 1, "valor": 1.5, "contexto": 1, "concepto": "que mide, en menos de 8 palabras",
+      "enunciado": "lo que se pide", "opciones": ["una", "otra"], "correcta": null, "solucion": null,
+      "figura": false, "temas": [4, 9]}}
+  ]
+}}
+
+Reglas:
+- Copia "enunciado", "opciones" y los contextos como estan, sin resumir ni resolver. Corrige solo los cortes de
+  linea. El codigo, las tablas y las matrices van entre ``` en sus propias lineas.
+- "contexto": el numero (desde 1) del texto que hace falta para entender el ejercicio y que comparte con otros:
+  el esquema de tablas, el caso, la matriz. null si el enunciado se entiende solo.
+- "opciones": solo si es de seleccion, sin la letra. En uno de falso o verdadero, ["Verdadero", "Falso"].
+- "correcta": el numero (desde 1) de la opcion correcta SOLO si el documento lo dice. "solucion": la que trae el
+  documento. Si no las trae, null: no las resuelvas tu.
+- "valor": los puntos o el porcentaje, si lo dice.
+- "figura": true si para resolverlo hace falta una imagen que no esta en el texto, u otro programa distinto a
+  escribir la respuesta (montar algo en un simulador, entregar un video).
+- "temas": de 1 a 3 numeros de la lista, primero el principal: el que habria que estudiar para resolverlo. Lista
+  vacia si ninguno sirve; no fuerces un parecido.
+- Deja fuera las instrucciones, los datos personales y las notas de entrega. Tambien lo que un estudiante anoto al
+  lado de una opcion ("135 ms || no espera su turno" es la opcion "135 ms"): esa nota no es del parcial.
+- Si la clase es "no", "ejercicios" va vacio.
+
+TEXTO:
+{texto}
+"""
+
+PROMPT_RESOLVER = """Estos son ejercicios de parciales de {materia}. Resuelvelos.
+
+Esto es lo que se explico en el curso sobre ellos. Si el curso usa una definicion o una convencion propia, manda la
+del curso, no la de los libros:
+
+{clase}
+
+{ejercicios}
+
+Responde SOLO con un objeto JSON, con todos:
+{{"soluciones": [{{"n": 1, "solucion": "los pasos, cortos, y el resultado", "correcta": 2, "segura": true}}]}}
+
+- "correcta": en los de seleccion, el numero de la opcion. En los demas, null.
+- "solucion": en los de seleccion, por que es esa y no la que mas se le parece, en una o dos frases y sin nombrar
+  las opciones por su numero. En los demas, la solucion completa, como la escribiria un estudiante de cinco. El
+  codigo va entre ```.
+- "segura": false si falta un dato, si dos opciones sirven o si no estas seguro. Es mejor decirlo que inventar."""
+
+PROMPT_REVISAR = """Estos son ejercicios de parciales de {materia}, para calificar.
+
+Esto es lo que se explico en el curso sobre ellos. Si el curso usa una convencion propia, manda la del curso:
+
+{clase}
+
+{ejercicios}
+
+Resuelve cada uno por tu cuenta antes de responder; en los de seleccion, descarta las opciones una por una. En los
+que traen una SOLUCION PROPUESTA, comparala con la tuya: puede tener errores.
+
+Responde SOLO con un objeto JSON, con todos:
+{{"revision": [{{"n": 1, "correcta": 2, "bien": null}}, {{"n": 2, "correcta": null, "bien": false}}]}}
+
+- "correcta": en los de seleccion, el numero de la opcion; null si ninguna o varias sirven.
+- "bien": en los que traen una solucion propuesta, true solo si esta completa y sin errores."""
+
+PROMPT_ENLAZAR = """Estos son los temas que se han visto en {materia}:
+
+{temas}
+
+Y estos son ejercicios de parciales de esa materia:
+
+{ejercicios}
+
+Di que temas hay que estudiar para resolver cada uno: de 1 a 3 numeros, primero el principal. Lista vacia si
+ninguno sirve; no fuerces un parecido.
+
+Responde SOLO con un objeto JSON, con todos los ejercicios:
+{{"ejercicios": [{{"n": <numero del ejercicio>, "t": [<numeros de los temas>]}}]}}"""
+
+NO_SE_PUDO = "no se pudo leer"           # asi lo busca banco_de() para avisarlo en el panel
+EVALUACIONES_POR_PASADA = 6            # cada una son una o dos peticiones: una carpeta llena se lee en varias pasadas
+
+
+def _parrafos(v, tope: int) -> str:
+    """Un texto con sus saltos de linea: aqui hay codigo y tablas."""
+    if v is None or isinstance(v, (dict, list)):
+        return ""
+    v = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+\n", "\n", str(v).replace("\r", ""))).strip()
+    return "" if v.lower() in ("null", "none", "n/a") else v[:tope]
+
+
+def validar_evaluacion(d, texto: str, temas: list) -> dict:
+    """Los ejercicios que de verdad estan en el documento, con los temas por su id."""
+    if isinstance(d, list) and len(d) == 1:                   # a veces mete el objeto en una lista
+        d = d[0]
+    if not isinstance(d, dict) or d.get("clase") not in ("examen", "repaso", "solucion", "no"):
+        raise ValueError("no dijo que es")
+    if d["clase"] == "no":
+        return {"clase": "no", "ejercicios": []}
+
+    def pegado(v: str) -> str:
+        # Un PDF de LaTeX trae "transmisi´on" y "incum plimiento": se compara sin espacios ni signos.
+        return re.sub(r"[^a-z0-9]+", "", normalizar(v).replace("ı", "i"))
+    en_texto = pegado(texto)
+
+    def copiado(v: str) -> bool:
+        palabras = [p for p in map(pegado, v.split()) if len(p) > 3]
+        return sum(p in en_texto for p in palabras) >= 0.85 * len(palabras)
+
+    contextos = [_parrafos(c, 6000) for c in d.get("contextos") or []]
+    salida, vistos, pedidos = [], set(), 0
+    for e in d.get("ejercicios") or []:
+        if not isinstance(e, dict):
+            continue
+        pedidos += 1
+        enunciado = _parrafos(e.get("enunciado"), 6000)
+        ops = [re.sub(r"^\(?[A-Ha-h][).]\s+", "", _parrafos(o, 600)) for o in e.get("opciones") or []]
+        ops = list(dict.fromkeys(o for o in ops if o))
+        k = _numero(e.get("contexto"), 1, len(contextos)) if contextos else None
+        contexto = contextos[int(k) - 1] if k else ""
+        clave = (normalizar(contexto), normalizar(enunciado), normalizar(" ".join(ops)))
+        if len(enunciado) < 8 or clave in vistos or not copiado(enunciado + " " + contexto):
+            continue
+        if ops and (not 2 <= len(ops) <= 8 or not (copiado(" ".join(ops)) or {normalizar(o) for o in ops} == {"verdadero", "falso"})):
+            continue
+        vistos.add(clave)
+        ok = _numero(e.get("correcta"), 1, len(ops)) if ops else None
+        solucion = _parrafos(e.get("solucion"), 6000)
+        if solucion and not copiado(solucion):                # la escribio el modelo, no el archivo
+            solucion = ""
+        pagina = _numero(e.get("pagina"), 1, 2000)
+        cuales = []
+        for t in e.get("temas") if isinstance(e.get("temas"), list) else []:
+            t = _numero(t, 1, len(temas)) if temas else None
+            if t and temas[int(t) - 1]["id"] not in cuales:
+                cuales.append(temas[int(t) - 1]["id"])
+        salida.append({"tipo": "opcion" if ops else "abierta", "numero": _texto(e.get("numero"), 12), "pagina": int(pagina) if pagina else None,
+                       "valor": _numero(e.get("valor"), 0.01, 100), "contexto": contexto or None, "enunciado": enunciado,
+                       "concepto": _texto(e.get("concepto"), 160) or enunciado[:80], "opciones": ops or None,
+                       "correcta": int(ok) if ok else None, "solucion": solucion or None,
+                       "solucion_de": "archivo" if ok or (solucion and not ops) else None,
+                       "en_archivo": e.get("figura") is True, "temas": [str(t) for t in cuales[:3]]})
+        if ops and not ok:
+            salida[-1]["solucion"] = None
+    if not salida or len(salida) < 0.7 * pedidos:
+        raise ValueError(f"{pedidos - len(salida)} de {pedidos} ejercicios no estan en el documento")
+    return {"clase": d["clase"], "ejercicios": salida}
+
+
+def _pedir_filas(llm: ClienteLLM, prompt: str, clave: str, salida: int, piensa: str) -> list[dict]:
+    """La lista que se pidio. Vacia si volvio mal dos veces: quien llama lo anota, para no pedirlo en cada carga."""
+    for temperatura in (0, 0.4):
+        try:
+            filas = [f for f in _pedir_json(llm, prompt, salida, piensa, temperatura)[0].get(clave) or [] if isinstance(f, dict)]
+        except (ValueError, AttributeError, TypeError):
+            continue
+        if filas:
+            return filas
+    return []
+
+
+def _pedir_json(llm: ClienteLLM, prompt: str, salida: int, piensa: str | None = None, temperatura: float = 0):
+    data = llm.chat([{"role": "user", "content": prompt}], json_mode=True, temperatura=temperatura, proposito="parciales",
+                    tokens_aprox=int(len(prompt.split()) * TOKENS_POR_PALABRA) + salida, paciencia=300, max_tokens=salida,
+                    **({"piensa": piensa} if piensa else {}))
+    return json_de_respuesta(data), data["_proveedor"]
+
+
+def _lista_ejercicios(ejercicios: list[dict], revisar: bool = False) -> str:
+    """Numerados; el contexto se escribe una vez, donde aparece por primera vez. Para revisar, las opciones al reves."""
+    partes, donde = [], {}
+    for n, e in enumerate(ejercicios, 1):
+        c = e.get("contexto")
+        datos = "" if not c else f"(con los datos del ejercicio {donde[c]})\n" if c in donde else f"DATOS:\n{c}\n\n"
+        if c:
+            donde.setdefault(c, n)
+        ops = "".join(f"\n  {i}. {o}" for i, o in enumerate((e.get("opciones") or [])[::-1 if revisar else 1], 1))
+        if revisar and not ops:
+            ops = f"\nSOLUCION PROPUESTA:\n{e['solucion']}"
+        partes.append(f"--- EJERCICIO {n}\n{datos}{e['enunciado']}{ops}")
+    return "\n\n".join(partes)
+
+
+def _dicho_en_clase(conn, materia_id, ejercicios: list[dict], tope: int = 7000) -> str:
+    """Los trozos de clase y de diapositivas mas cercanos a cada ejercicio."""
+    vectores = embeber([f"{e['concepto']}. {e['enunciado'][:700]} {' / '.join(e['opciones'] or [])[:300]}" for e in ejercicios], "query")
+    trozos, palabras = {}, 0
+    for v in vectores:
+        for t in todas(conn, """
+                (select c.id, c.texto from transcripcion_chunks c join transcripciones t on t.id = c.transcripcion_id
+                 join sesiones_clase sc on sc.id = t.sesion_clase_id where sc.materia_id = %(m)s
+                 order by c.embedding <=> %(v)s::vector limit 2)
+                union all
+                (select c.id, c.texto from material_chunks c join materiales mt on mt.id = c.material_id
+                 where mt.materia_id = %(m)s and mt.tipo <> 'evaluacion' order by c.embedding <=> %(v)s::vector limit 2)""",
+                       {"m": materia_id, "v": v}):
+            n = len(t["texto"].split())
+            if t["id"] not in trozos and palabras + n <= tope:
+                trozos[t["id"]], palabras = t["texto"], palabras + n
+    return "\n---\n".join(trozos.values()) or "(todavia no hay clases)"
+
+
+def _resolver_grupo(conn, llm: ClienteLLM, c: dict, grupo: list[dict]) -> None:
+    clase = _dicho_en_clase(conn, c["materia_id"], grupo)
+
+    def pedir(prompt: str, clave: str, ejercicios: list[dict]) -> dict[int, dict]:
+        filas = _pedir_filas(llm, prompt.format(materia=c["materia"], clase=clase, ejercicios=_lista_ejercicios(
+            ejercicios, revisar=prompt is PROMPT_REVISAR)), clave, 20000, "high")
+        return {int(n) - 1: f for f in filas if (n := _numero(f.get("n"), 1, len(ejercicios)))}
+
+    resueltos = []
+    for i, f in pedir(PROMPT_RESOLVER, "soluciones", grupo).items():
+        e, solucion = grupo[i], _parrafos(f.get("solucion"), 6000)
+        ok = _numero(f.get("correcta"), 1, len(e["opciones"])) if e["opciones"] else None
+        if f.get("segura") is True and solucion and (ok or not e["opciones"]):
+            resueltos.append({**e, "solucion": solucion, "correcta": int(ok) if ok else None})
+    # Decir que esta seguro no basta: 1 de cada 9 estaba mal. Cuenta si al resolverlo otra vez da lo mismo.
+    revision, claros = pedir(PROMPT_REVISAR, "revision", resueltos) if resueltos else {}, {}
+    for i, e in enumerate(resueltos):
+        f = revision.get(i, {})
+        ok = _numero(f.get("correcta"), 1, len(e["opciones"])) if e["opciones"] else None
+        if (ok and len(e["opciones"]) + 1 - int(ok) == e["correcta"]) if e["opciones"] else f.get("bien") is True:
+            claros[e["id"]] = e
+    for e in grupo:
+        s = claros.get(e["id"])
+        conn.execute("select solucionar_ejercicio(%s, %s, %s, %s)",
+                     (e["id"], s and s["correcta"], s and s["solucion"],
+                      None if s else "El archivo no trae la respuesta y el modelo no la tuvo clara."))
+    print(f"  [{c['codigo']}] {len(claros)} de {len(grupo)} ejercicios resueltos", flush=True)
+
+
+def resolver_ejercicios(conn, lote: int = 15) -> None:
+    """Escribe la solucion de los que ningun archivo trae. Lo que no queda claro lleva su duda y no se practica."""
+    faltan = todas(conn, "select * from ejercicios_sin_solucion()")
+    llm = cliente_llm(conn)
+    if not faltan or not llm.configurado() or _espera_al_grande(llm):
+        return
+    grupos = []
+    for m in dict.fromkeys(e["materia_id"] for e in faltan):
+        suyos = [e for e in faltan if e["materia_id"] == m]
+        grupos += [suyos[k:k + lote] for k in range(0, len(suyos), lote)]
+    with ThreadPoolExecutor(3) as ex:
+        list(ex.map(lambda g: _resolver_grupo(conn, llm, g[0], g), grupos))
+
+
+def _temas_numerados(conn, materia_id) -> tuple[list[dict], str]:
+    temas = todas(conn, "select id, nombre, descripcion from temas where materia_id = %s order by nombre", (materia_id,))
+    return temas, "\n".join(f"{i}. {t['nombre']}" + (f": {t['descripcion'][:160]}" if t["descripcion"] else "")
+                            for i, t in enumerate(temas, 1)) or "(todavia ninguno: deja \"temas\" vacio)"
+
+
+def leer_evaluacion(conn, llm: ClienteLLM, c: dict) -> dict:
+    """Un archivo, ya validado. ValueError si no se pudo."""
+    trozos = todas(conn, "select texto, pagina from material_chunks where material_id = %s order by orden", (c["material_id"],))
+    texto, pagina = "", None
+    for t in trozos:
+        if t["pagina"] != pagina and t["pagina"] is not None:
+            texto, pagina = texto + f"\n[pagina {t['pagina']}]", t["pagina"]
+        texto += "\n" + t["texto"]
+    texto = re.sub(r"\S+@\S+", "", texto)           # los correos no hacen falta y saldrian del PC
+    temas, lista = _temas_numerados(conn, c["materia_id"])
+    prompt = PROMPT_EVALUACION.format(materia=c["materia"], titulo=c["titulo"], temas=lista, texto=texto)
+    error = None
+    for temperatura in (0, 0.4):                    # con 0 otra vez, saldria el mismo error
+        try:
+            d, quien = _pedir_json(llm, prompt, 32000, temperatura=temperatura)
+            return {**validar_evaluacion(d, texto, temas), "leido_por": quien}
+        except (ValueError, AttributeError, TypeError) as e:
+            error = e
+    raise ValueError(str(error))
+
+
+def leer_evaluaciones(conn, limite: int = EVALUACIONES_POR_PASADA) -> int:
+    """Pasa al banco los parciales y repasos nuevos de la carpeta."""
+    pendientes, leidas = todas(conn, "select * from evaluaciones_por_leer() limit %s", (limite,)), 0
+    llm = cliente_llm(conn)
+    if not pendientes or not llm.configurado() or _espera_al_grande(llm):
+        return 0
+    for c in pendientes:
+        try:
+            d = leer_evaluacion(conn, llm, c)
+        except ValueError as e:
+            # No se insiste con el mismo archivo hasta que cambie.
+            print(f"  [{c['codigo']}] {c['titulo']}: no lo pude leer ({e})")
+            d = {"clase": "no", "ejercicios": [], "leido_por": NO_SE_PUDO}
+        r = una(conn, "select guardar_evaluacion(%s, %s) as r",
+                (c["material_id"], Jsonb({**d, "archivo_en": c["archivo_en"].isoformat()})))["r"]
+        print(f"  [{c['codigo']}] {c['titulo']}: {r.get('mensaje') or r.get('error')}", flush=True)
+        leidas += bool(r.get("ok"))
+    return leidas
+
+
+def enlazar_ejercicios(conn) -> None:
+    """Tema para los ejercicios que llegaron antes que la clase."""
+    sin_tema = todas(conn, "select * from ejercicios_sin_tema()")
+    llm = cliente_llm(conn)
+    if not sin_tema or not llm.configurado() or _espera_al_grande(llm):
+        return
+    for materia_id in dict.fromkeys(e["materia_id"] for e in sin_tema):
+        lote = [e for e in sin_tema if e["materia_id"] == materia_id][:40]
+        temas, lista = _temas_numerados(conn, materia_id)
+        prompt = PROMPT_ENLAZAR.format(materia=lote[0]["materia"], temas=lista, ejercicios="\n".join(
+            f"{i}. {e['concepto']}: {re.sub(r'\s+', ' ', e['enunciado'])[:300]}" for i, e in enumerate(lote, 1)))
+        suyos = {}
+        for f in _pedir_filas(llm, prompt, "ejercicios", 6000, "medium"):
+            try:
+                n, cuales = int(f["n"]), [int(t) for t in f["t"]]
+            except (KeyError, TypeError, ValueError):
+                continue
+            if all(1 <= t <= len(temas) for t in cuales):
+                suyos[n] = [temas[t - 1]["id"] for t in cuales]
+        # Los que quedan sin tema tambien se anotan: se vuelve a intentar cuando haya temas nuevos.
+        for n, e in enumerate(lote, 1):
+            conn.execute("select enlazar_ejercicio(%s, %s::uuid[])", (e["id"], suyos.get(n, [])))
+        print(f"  [{lote[0]['codigo']}] {sum(map(bool, suyos.values()))} de {len(lote)} ejercicios de parciales con tema nuevo", flush=True)
+
+
+def parciales_al_dia(conn, limite: int = EVALUACIONES_POR_PASADA) -> int:
+    try:
+        leidas = leer_evaluaciones(conn, limite)
+        resolver_ejercicios(conn)
+        enlazar_ejercicios(conn)
+        conn.execute("select pesar_temas(m.id) from materias m join semestres s on s.id = m.semestre_id and s.activo")
+        return leidas
+    except LLMNoDisponible as e:
+        print(f"  Parciales: sin modelos por ahora ({e}).")
+        return 0
+
+
+def cmd_parciales(conn, a) -> None:
+    if a.releer:
+        n = conn.execute("""update evaluaciones_leidas set archivo_en = '-infinity' where material_id in (
+                              select id from materiales where titulo ilike %s)""", (f"%{a.releer}%",)).rowcount
+        if not n:
+            sys.exit(f"No hay un parcial ya leido con '{a.releer}' en el titulo.")
+        # Lo que quedo con dudas tambien se intenta otra vez.
+        conn.execute("""update ejercicios e set duda = null from ejercicio_fuentes f join materiales m on m.id = f.material_id
+                        where f.ejercicio_id = e.id and e.solucion_de is null and m.titulo ilike %s""", (f"%{a.releer}%",))
+    parciales_al_dia(conn, a.limite)
+    for m in todas(conn, """select m.codigo, banco_de(m.id) as b from materias m
+                            join semestres s on s.id = m.semestre_id and s.activo
+                            where %(m)s::text is null or m.id = resolver_materia(%(m)s) order by 1""", {"m": a.materia}):
+        b = m["b"]
+        if not b["ejercicios"]:
+            continue
+        print(f"\n{m['codigo']}: {b['ejercicios']} ejercicios, {b['practicables']} para practicar"
+              + (f", {b['por_leer']} archivos por leer" if b["por_leer"] else ""))
+        for c in b["cortes"]:
+            print(f"  {c['corte'] or 'Sin corte'} ({c['examenes']} parciales, {c['repasos']} repasos)")
+            for t in c["temas"][:5]:
+                print(f"    {float(t['peso']):4.0%}  {t['tema']}")
+
+
+# =============================================================
+# 6e. ENTREGAS DE BRIGHTSPACE
 # =============================================================
 # El enlace del calendario lleva una clave: con el se ven las entregas sin
 # iniciar sesion. Por eso vive en .env y no sale en mensajes ni en la base.
@@ -1737,6 +2117,7 @@ def automatico(conn, args) -> None:
     # Al final: la primera vez son cientos de archivos y las clases van antes.
     nuevas += leer_materiales(conn)
     nuevas += programas_al_dia(conn)
+    nuevas += parciales_al_dia(conn)
     if nuevas:
         embeber_temas(conn)
         conn.execute("select refrescar_lexemas()")
@@ -1936,6 +2317,11 @@ def main():
     pr.add_argument("--materia", help="Solo mostrar o releer esta materia")
     pr.add_argument("--releer", action="store_true", help="Volver a leer el archivo de esa materia")
 
+    pa = sub.add_parser("parciales", help="Pasa al banco los parciales viejos de la carpeta y dice que temas salen mas")
+    pa.add_argument("--materia", help="Solo mostrar esta materia")
+    pa.add_argument("--limite", type=int, default=EVALUACIONES_POR_PASADA, help="Leer como maximo N archivos")
+    pa.add_argument("--releer", metavar="TITULO", help="Volver a leer los que tengan esto en el titulo")
+
     bs = sub.add_parser("brightspace", help="Lee el calendario de Brightspace y manda lo nuevo a la bandeja")
     bs.add_argument("--ver", action="store_true", help="Solo mostrar que trae y que reconocio, sin guardar nada")
 
@@ -1981,6 +2367,8 @@ def main():
                 cmd_grafo(conn, a)
             case "programa":
                 cmd_programa(conn, a)
+            case "parciales":
+                cmd_parciales(conn, a)
             case "brightspace":
                 cmd_brightspace(conn, a)
             case "uso":

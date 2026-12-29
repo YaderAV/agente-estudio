@@ -62,6 +62,7 @@ const TRAZOS = {
   corona: "M5 18h14M5.5 14.5L4 7.5l4.5 3L12 5l3.5 5.5 4.5-3-1.5 7z",
   bandera: "M6 21V4M6 5h12l-3 4 3 4H6",
   buscar: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4",
+  papel: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4",
   mas: "M12 5v14M5 12h14",
   menu: "M4 7h16M4 12h16M4 17h16",
   ok: "M5 12l5 5 9-10",
