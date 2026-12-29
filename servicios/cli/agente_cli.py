@@ -431,7 +431,7 @@ def leer_materiales(conn, forzar=False, limite=None, solo=None) -> int:
     reintenta hasta que cambie, y no detiene a los demas.
     """
     regs = todas(conn, """
-        select mt.id, mt.titulo, mt.ruta_archivo, l.version, l.tamano_bytes, l.modificado_en
+        select mt.id, mt.titulo, mt.extension, mt.ruta_archivo, l.version, l.tamano_bytes, l.modificado_en
         from materiales mt left join material_lecturas l on l.material_id = mt.id
         where mt.ruta_archivo is not null and lower(mt.extension) = any(%s)
           and mt.semestre_id = (select id from semestres where activo)
@@ -444,16 +444,16 @@ def leer_materiales(conn, forzar=False, limite=None, solo=None) -> int:
             continue
         est = ruta.stat()
         modificado = datetime.fromtimestamp(int(est.st_mtime), timezone.utc)
+        version = documentos.version(r["extension"])
         if not forzar and (r["version"], r["tamano_bytes"], r["modificado_en"]) == (
-                documentos.VERSION, est.st_size, modificado):
+                version, est.st_size, modificado):
             continue
         if limite and leidos >= limite:
             break
         leidos += 1
-        paginas, con_ocr, trozos, error = [], 0, [], None
+        paginas, con_ocr, trozos, error = 0, 0, [], None
         try:
-            paginas, con_ocr = documentos.leer(ruta)
-            trozos = documentos.trocear(paginas)
+            trozos, paginas, con_ocr = documentos.fragmentos(ruta)
         except Exception as e:
             error = f"{type(e).__name__}: {e}"
         if trozos:
@@ -462,7 +462,7 @@ def leer_materiales(conn, forzar=False, limite=None, solo=None) -> int:
             for t, v in zip(trozos, vectores):
                 t["embedding"] = v
         conn.execute("select guardar_lectura(%s, %s, %s, %s, %s, %s, %s, %s)", (
-            r["id"], documentos.VERSION, est.st_size, modificado, len(paginas), con_ocr,
+            r["id"], version, est.st_size, modificado, paginas, con_ocr,
             Jsonb(trozos), error))
         detalle = (f"ERROR {error}" if error else "sin texto" if not trozos else
                    f"{len(trozos)} fragmentos" + (f", {con_ocr} paginas con OCR" if con_ocr else ""))
@@ -2269,7 +2269,7 @@ def main():
     m.add_argument("--semestre")
     m.add_argument("--dry-run", action="store_true")
 
-    le = sub.add_parser("leer", help="Lee el contenido de diapositivas, talleres y parciales")
+    le = sub.add_parser("leer", help="Lee el contenido de diapositivas, talleres, parciales, codigo y circuitos")
     le.add_argument("--forzar", action="store_true", help="Releer tambien lo ya leido")
     le.add_argument("--limite", type=int, help="Leer como maximo N archivos")
     le.add_argument("--solo", help="Solo los que tengan esto en el titulo")

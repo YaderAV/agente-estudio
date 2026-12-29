@@ -192,9 +192,10 @@ TOOLS = [
          "desde": _s(FECHA), "hasta": _s(FECHA)}, "required": []}},
 
     {"name": "buscar_en_clases",
-     "description": "Busca lo que se dijo en clase y lo que dicen las diapositivas, talleres y "
-                    "parciales sobre algo. Devuelve fragmentos con materia, fecha y minuto, o "
-                    "con archivo y pagina.",
+     "description": "Busca lo que se dijo en clase y lo que dicen las diapositivas, talleres, "
+                    "parciales, codigo (Python, SQL, ensamblador, VHDL) y circuitos de Logisim "
+                    "sobre algo. Devuelve fragmentos con materia, fecha y minuto, o con archivo "
+                    "y pagina o linea.",
      "parameters": {"type": "object", "properties": {
          "consulta": _s("Lo que se busca, con palabras clave"),
          "materia": _s("Nombre de la materia como lo dijo el usuario, para acotar. Opcional."),
@@ -537,12 +538,14 @@ def fmt_busqueda(filas: list[dict], materiales: list[dict] = ()) -> str:
         minuto = f" min {f['inicio_seg'] // 60}" if f.get("inicio_seg") is not None else ""
         out.append(f"[{i}] {f['codigo']} {f['materia']}, clase del {f['fecha']}{minuto}:\n"
                    f"{_recorta(f['texto'], tope)}")
-    unidad = {"pptx": "diapositiva", "ppt": "diapositiva", "xlsx": "hoja"}
+    unidad = {"pptx": "diapositiva", "ppt": "diapositiva", "xlsx": "hoja", "drawio": "hoja", "ipynb": "celda",
+              "circ": "circuito", **dict.fromkeys(("sql", "py", "s", "asm", "vhd", "vhdl", "c", "java", "m"), "linea")}
     for i, f in enumerate(materiales, len(filas) + 1):
         pagina = (f", {unidad.get(f['extension'], 'pagina')} {f['pagina']}"
                   if f.get("pagina") is not None else "")
-        out.append(f"[{i}] {f.get('codigo') or 'sin materia'}, {f['tipo']} \"{f['titulo']}\"{pagina}:\n"
-                   f"{_recorta(f['texto'], tope)}")
+        # En el codigo los renglones y la sangria dicen algo: no se juntan.
+        texto = f["texto"][:tope] if unidad.get(f["extension"]) in ("linea", "celda", "circuito") else _recorta(f["texto"], tope)
+        out.append(f"[{i}] {f.get('codigo') or 'sin materia'}, {f['tipo']} \"{f['titulo']}\"{pagina}:\n{texto}")
     return "\n\n".join(out)
 
 

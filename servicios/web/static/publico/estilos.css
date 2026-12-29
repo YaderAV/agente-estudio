@@ -134,9 +134,11 @@ kbd { font: 12px var(--mono); color: var(--suave); background: var(--hundido); b
 }
 #lateral .pie { padding-top: 10px; border-top: 1px solid var(--borde); display: grid; gap: 4px; }
 #lateral .ajustes > summary { list-style: none; display: flex; align-items: center; gap: 11px; padding: 6px 10px; border-radius: 10px; color: var(--suave); cursor: pointer; }
-#lateral .ajustes > summary::-webkit-details-marker { display: none; }
-#lateral .ajustes > summary::after { content: ""; margin-left: auto; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(135deg) translate(-2px, 2px); transition: transform .15s; }
-#lateral .ajustes[open] > summary::after { transform: rotate(-45deg) translate(-2px, 2px); }
+#lateral .materias > summary { list-style: none; display: flex; align-items: center; min-height: 28px; border-radius: 9px; cursor: pointer; }
+#lateral .materias > summary:hover { background: var(--hundido); color: var(--texto); }
+#lateral summary::-webkit-details-marker { display: none; }
+#lateral .ajustes > summary::after, #lateral .materias > summary::after { content: ""; margin-left: auto; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(135deg) translate(-2px, 2px); transition: transform .15s; }
+#lateral .ajustes[open] > summary::after, #lateral .materias[open] > summary::after { transform: rotate(-45deg) translate(-2px, 2px); }
 #lateral .ajustes > summary:hover { background: var(--hundido); color: var(--texto); }
 .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
 
@@ -839,6 +841,8 @@ dialog.buscar-todo { width: min(640px, calc(100vw - 24px)); margin-top: min(12vh
 .cabecera.repaso { margin-bottom: 14px; }
 .ganado .chip { white-space: normal; text-align: left; }
 .frase { margin: 4px 0; padding: 2px 14px; border-left: 3px solid var(--acento); font-size: 17px; text-align: left; white-space: pre-line; }
+
+.hallado { margin-top: 4px; } .hallado.codigo { font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---------- el ciclo de estudio (ciclo.js) ---------- */
 .materias-ciclo { display: grid; gap: 12px; }

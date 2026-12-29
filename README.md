@@ -71,7 +71,7 @@ Proyecto final de **Bases de Datos (IST7111)**, 6to semestre 2026-30.
 | Respaldo y restauración | servicios `respaldo` / `restaurar` (`pg_dump` / `pg_restore`, más los archivos subidos desde el panel) |
 | Transacciones | ingesta (transcripción + chunks juntos o nada), extracción por clase, configuración de semestre todo-o-nada, `sp_mantenimiento` con `COMMIT` |
 | Índices | B-tree, GIN (texto completo y trigramas), GiST (rangos de tiempo, restricción de exclusión), HNSW (vectores) |
-| Pruebas | `scripts/pruebas.sql` (50 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py`, `prueba_niveles.py` y `prueba_dictado.py` |
+| Pruebas | `scripts/pruebas.sql` (50 bloques con `ASSERT`, todo en `ROLLBACK`), `evaluar.py`, `prueba_llm.py`, `prueba_brightspace.py`, `prueba_niveles.py`, `prueba_documentos.py` y `prueba_dictado.py` |
 
 ## Arranque
 
@@ -297,7 +297,7 @@ formalmente (cancela lo pendiente): `POST /semestres/{nombre}/cerrar`.
 ```powershell
 docker compose run --rm cli inspeccionar                 # qué encontró, sin tocar nada
 docker compose run --rm cli materiales                   # registra diapositivas, parciales, talleres...
-docker compose run --rm cli leer                         # lee su contenido (OCR local si son imagen)
+docker compose run --rm cli leer                         # lee su contenido (OCR local si son imagen; también código y circuitos)
 docker compose run --rm cli ingestar --sin-extraccion    # chunks y embeddings: ya se puede buscar
 docker compose run --rm cli programa                     # lee el programa de cada materia y ubica ahí los temas
 docker compose run --rm cli parciales                    # pasa al banco los parciales viejos y dice qué temas salen más
@@ -470,6 +470,22 @@ Todo se corrige en el panel, y lo corregido a mano no se vuelve a leer del archi
 ```sql
 select jsonb_pretty(programa_de(resolver_materia('bases de datos')));
 ```
+
+## Código y circuitos
+
+`cli leer` (y cada carga automática) también lee Python, SQL, ensamblador, VHDL, C, Java, Octave, cuadernos de Jupyter,
+circuitos de Logisim y diagramas de draw.io. Todo en este equipo, sin modelo.
+
+- **Código**: se parte por función, entidad o rutina, con su sangría, y se cita la línea. Antes de guardarlo se tapan las
+  claves escritas en el archivo, los miles de renglones de datos quedan en uno, lo que generó Quartus se reduce a su entidad
+  y las plantillas vacías se descartan.
+- **Circuitos**: un `.circ` solo trae componentes y cables con coordenadas. `circuitos.py` sabe dónde queda cada pata, sigue
+  el cable y escribe las ecuaciones (`Q = NOR(R, not_Q)`), los registros, los multiplexores y qué los controla. Entra a los
+  subcircuitos y a los guardados en otro archivo de la misma carpeta. En 42 circuitos de Logisim 2.7 quedó sin explicar el
+  1,3 % de las puntas de cable. No simula: dice cómo está conectado, no si está bien.
+- **Diagramas**: las tablas con sus campos y las relaciones con su cardinalidad.
+
+Sale en el buscador y en lo que responde el agente. Los quices todavía no lo usan.
 
 ## Banco de parciales
 
@@ -668,6 +684,9 @@ docker compose run --rm --entrypoint python cli prueba_brightspace.py
 # Reparto de los temas en niveles: un semestre inventado, clase por clase (ROLLBACK)
 docker compose run --rm --entrypoint python api prueba_niveles.py
 
+# Lector de código, circuitos de Logisim y diagramas, con archivos inventados (sin base ni internet)
+docker compose run --rm --entrypoint python cli prueba_documentos.py
+
 # Dictado: del audio del panel al texto, con un transcriptor de mentira (sin GPU ni base)
 docker compose run --rm --entrypoint python api prueba_dictado.py
 
@@ -731,7 +750,8 @@ agente/
 │   │                          rutas_transcripcion.py: la cola de Whisper; rutas_practica.py: quices;
 │   │                          rutas_programa.py: el programa de cada materia; rutas_niveles.py: el mapa)
 │   ├── agente/              → cadena de modelos + herramientas + evaluar.py
-│   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py, grafo.py (Neo4j), niveles.py y brightspace.py
+│   ├── comun/               → llm.py (cliente con conmutación), transcripcion.py, grafo.py (Neo4j), niveles.py, brightspace.py,
+│   │                          documentos.py, codigo.py y circuitos.py (los lectores de archivos)
 │   ├── web/                 → panel (pasarela FastAPI + HTML/JS sin compilar)
 │   ├── embeddings/          → sentence-transformers (CPU)
 │   ├── transcriptor/        → faster-whisper en la GPU, para lo que se pide desde el panel

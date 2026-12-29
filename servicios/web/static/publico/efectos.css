@@ -42,6 +42,11 @@
   }
   .via > i { transition: transform .18s cubic-bezier(.2, .8, .2, 1), border-color .15s, background .15s; }
 
+  /* Las materias del menu se pliegan y despliegan sin salto. */
+  #lateral .materias { interpolate-size: allow-keywords; }
+  #lateral .materias::details-content { height: 0; overflow: clip; transition: height .22s cubic-bezier(.2, .8, .2, 1), content-visibility .22s allow-discrete; }
+  #lateral .materias[open]::details-content { height: auto; }
+
   /* Los dias con estudio aparecen de lunes a domingo. */
   .aparece .siete .hubo i, .arranque .siete .hubo i { animation: asienta .34s cubic-bezier(.2, .8, .2, 1) backwards; }
   .siete li:nth-child(2) i { animation-delay: .05s; } .siete li:nth-child(3) i { animation-delay: .1s; } .siete li:nth-child(4) i { animation-delay: .15s; }

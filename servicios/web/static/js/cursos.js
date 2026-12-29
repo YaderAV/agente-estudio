@@ -81,8 +81,10 @@ async function pestanaClases(c) {
         : (k.palabras ? botonPalacio(k.id) : null))))).flat()];
 }
 
-const UNIDAD = { pptx: "diapositiva", ppt: "diapositiva", xlsx: "hoja" };
-const VISIBLES = new Set(["pdf", "m4a", "mp3", "wav", "ogg", "mp4", "webm", "txt", "md", "png", "jpg", "jpeg", "gif", "webp", "sql", "py", "csv", "c", "java"]);
+const CODIGO = ["sql", "py", "s", "asm", "vhd", "vhdl", "c", "java", "m"];
+const UNIDAD = { pptx: "diapositiva", ppt: "diapositiva", xlsx: "hoja", drawio: "hoja", ipynb: "celda", circ: "circuito",
+  ...Object.fromEntries(CODIGO.map((x) => [x, "línea"])) };
+const VISIBLES = new Set(["pdf", "m4a", "mp3", "wav", "ogg", "mp4", "webm", "txt", "md", "png", "jpg", "jpeg", "gif", "webp", "csv", "sql", "py", "s", "asm", "vhd", "vhdl", "c", "java"]);
 
 // Solo se enlazan direcciones web: un "javascript:" guardado como enlace no se abre nunca.
 const esWeb = (u) => /^https?:\/\//i.test(u || "");
@@ -350,7 +352,7 @@ export async function buscar(lienzo, r) {
   };
   selector.addEventListener("change", lanzar);
   lienzo.append(h("div", { class: "cabecera" }, h("div", h("h1", "Buscar en clases y materiales"),
-    h("div", { class: "sub" }, "Busca por significado y por palabras en las clases transcritas y en tus diapositivas, talleres y parciales."))),
+    h("div", { class: "sub" }, "Busca por significado y por palabras en las clases transcritas y en tus diapositivas, talleres, parciales, código y circuitos."))),
   h("form", { class: "fila envuelve", onsubmit: lanzar }, campo, selector, h("button", { class: "boton primario", type: "submit" }, ico("buscar"), "Buscar")));
   if (!q) {
     lienzo.append(vacio("Escribe qué buscas", "Por ejemplo: “normalización tercera forma”, “fecha del parcial”, “cómo se calcula el VPN”."));
@@ -379,6 +381,6 @@ export async function buscar(lienzo, r) {
       h("div", { class: "meta fila envuelve", style: { gap: "6px" } },
         x.codigo ? chipMateria(x.codigo, estado.porCodigo[x.codigo]?.color) : null, x.titulo,
         x.pagina != null ? `· ${UNIDAD[x.extension] || "página"} ${x.pagina}` : null),
-      h("div", { style: { marginTop: "4px" } }, resaltar(x.texto.length > 420 ? x.texto.slice(0, 420) + "…" : x.texto, q))))))));
+      h("div", { class: CODIGO.includes(x.extension) || x.extension === "circ" || x.extension === "ipynb" ? "hallado codigo" : "hallado" }, resaltar(x.texto.length > 420 ? x.texto.slice(0, 420) + "…" : x.texto, q))))))));
   if (mats.length) lienzo.append(seccion(`Archivos con ese nombre · ${mats.length}`, null, h("div", { class: "rejilla", style: { gap: "2px 14px" } }, mats.map(enlaceArchivo))));
 }

@@ -1,10 +1,11 @@
 """
-Leer el contenido de los materiales: PDF, PowerPoint, Word, Excel y texto.
+Leer el contenido de los materiales: PDF, PowerPoint, Word, Excel, texto,
+codigo, circuitos de Logisim y diagramas de draw.io.
 
 leer(ruta) devuelve paginas numeradas, para poder citar "pagina 7" o
-"diapositiva 12". Lo que solo es imagen (diapositivas exportadas como
-foto, parciales escaneados) pasa por OCR con Tesseract, en este mismo
-equipo: ningun archivo sale del PC.
+"diapositiva 12"; en el codigo el numero es la linea. Lo que solo es imagen
+(diapositivas exportadas como foto, parciales escaneados) pasa por OCR con
+Tesseract, en este mismo equipo: ningun archivo sale del PC.
 """
 
 import io
@@ -18,10 +19,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from xml.etree import ElementTree
 
+import circuitos
+import codigo
 from transcripcion import PALABRAS_CHUNK, trocear_largo
 
 VERSION = 1                # subirla obliga a releer todo
-LEGIBLES = {"pdf", "pptx", "ppt", "docx", "xlsx", "md", "txt", "ipynb", "sql"}
+VERSION_CODIGO = 2         # solo el codigo: conserva la sangria y dice la linea
+CODIGO = {"sql", "py", "s", "asm", "vhd", "vhdl", "c", "java", "m"}
+LEGIBLES = {"pdf", "pptx", "ppt", "docx", "xlsx", "md", "txt", "ipynb", "circ", "drawio"} | CODIGO
 MAX_TEXTO_PLANO = 400_000  # un .txt mas grande es un volcado de datos, no apuntes
 MAX_FILAS_HOJA = 400
 MIN_LETRAS = 40            # con menos, la pagina es una imagen y va a OCR
@@ -263,12 +268,24 @@ def _plano(ruta: Path):
 
 def _ipynb(ruta: Path):
     celdas = json.loads(ruta.read_text(encoding="utf-8")).get("cells", [])
-    return {1: "\n\n".join("".join(c.get("source", [])) for c in celdas)}, 0
+    return {i: codigo.limpiar("".join(c.get("source", []))) for i, c in enumerate(celdas, 1)}, 0
+
+
+def _codigo(ruta: Path):
+    return {b[0][0]: "\n".join(l for _, l in b) for b in codigo.bloques(ruta)}, 0
 
 
 LECTORES = {"pdf": _pdf, "pptx": _pptx, "ppt": _ppt, "docx": _docx, "xlsx": _xlsx,
-            "ipynb": _ipynb, "md": _plano, "txt": _plano, "sql": _plano}
-SIN_PAGINAS = {"docx", "md", "txt", "sql", "ipynb"}
+            "ipynb": _ipynb, "md": _plano, "txt": _plano,
+            "circ": lambda ruta: (dict(enumerate(circuitos.leer(ruta), 1)), 0),
+            "drawio": lambda ruta: (codigo.diagrama(ruta), 0),
+            **{ext: _codigo for ext in CODIGO}}
+SIN_PAGINAS = {"docx", "md", "txt"}
+CON_SANGRIA = CODIGO | {"ipynb", "circ", "drawio"}
+
+
+def version(ext: str) -> int:
+    return VERSION_CODIGO if ext.lower() in CON_SANGRIA else VERSION
 
 
 # La fuente Symbol de PowerPoint guarda sus signos en U+F0xx: sin esto, el
@@ -294,8 +311,22 @@ def leer(ruta: Path) -> tuple[list[tuple[int | None, str]], int]:
     """([(pagina o None, texto)], cuantas paginas salieron por OCR)."""
     ext = ruta.suffix.lower().lstrip(".")
     paginas, con_ocr = LECTORES[ext](ruta)
+    if ext in CON_SANGRIA:
+        return [(n, t) for n, t in sorted(paginas.items()) if t.strip()], con_ocr
     return ([(None if ext in SIN_PAGINAS else n, t)
              for n, t in ((n, _limpiar(t)) for n, t in sorted(paginas.items())) if t], con_ocr)
+
+
+def fragmentos(ruta: Path) -> tuple[list[dict], int, int]:
+    """(fragmentos para buscar, paginas, cuantas con OCR) de un archivo."""
+    ext = ruta.suffix.lower().lstrip(".")
+    if ext in CODIGO:
+        partes = codigo.bloques(ruta)
+        return codigo.trocear(partes), int(bool(partes)), 0
+    paginas, con_ocr = leer(ruta)
+    if ext in CON_SANGRIA:                         # celdas, circuitos u hojas: una parte cada una
+        return codigo.trocear([[(n, l) for l in t.split("\n")] for n, t in paginas]), len(paginas), 0
+    return trocear(paginas), len(paginas), con_ocr
 
 
 def trocear(paginas: list[tuple[int | None, str]]) -> list[dict]:

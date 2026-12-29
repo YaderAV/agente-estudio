@@ -111,11 +111,13 @@ function anotar(nombre, r, hash, lienzo) {
 function marcarMenu(seccion, codigo = null) {
   const mover = marcaDelMenu();
   const enMas = !EN_BARRA.includes(seccion);
+  const plegadas = document.querySelector("#lateral details.materias")?.open === false;
   for (const a of document.querySelectorAll("[data-sec], [data-curso]")) {
-    const es = a.dataset.curso ? a.dataset.curso === codigo
+    const es = a.dataset.curso ? a.dataset.curso === codigo && !plegadas
       : a.dataset.sec === seccion || (a.dataset.sec === "mas" && enMas);
-    // Dentro de una materia la marca es la materia; "Cursos" queda en negrita.
-    const padre = es && a.dataset.sec === "cursos" && a.classList.contains("nav") && Boolean(estado.porCodigo[codigo]);
+    // Dentro de una materia la marca es la materia y "Cursos" queda en negrita;
+    // con las materias plegadas, la marca es "Cursos".
+    const padre = es && a.dataset.sec === "cursos" && a.classList.contains("nav") && Boolean(estado.porCodigo[codigo]) && !plegadas;
     a.classList.toggle("activo", es && !padre);
     a.classList.toggle("padre", padre);
     if (es && !padre) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -123,6 +125,11 @@ function marcarMenu(seccion, codigo = null) {
   const ajustes = document.querySelector("#lateral details.ajustes");
   if (ajustes) ajustes.open = AJUSTES.includes(seccion) || guardado.leer("ajustes", false);
   mover();
+}
+
+function marcarRuta() {
+  const r = rutaActual();
+  marcarMenu(DE_SECCION[r.partes[0]] || r.partes[0] || "hoy", r.partes[0] === "cursos" ? r.partes[1] : null);
 }
 
 const irA = () => abrirBuscador(Object.entries(SECCIONES).map(([id, [texto, icono, nota]]) => [id, texto, icono, nota]));
@@ -153,7 +160,9 @@ function armarMenu() {
     botonBuscar(),
     h("div", { class: "medio" },
       GRUPOS.map(([titulo, ids]) => h("div", { class: "grupo", role: "group", "aria-label": titulo }, titulo && h("div", { class: "titulo" }, titulo), ids.map(enlace))),
-      estado.cursos.length ? h("div", { class: "grupo", role: "group", "aria-label": "Materias" }, h("div", { class: "titulo" }, "Materias"),
+      // Se pliega, y queda como la dejaste.
+      estado.cursos.length ? h("details", { class: "grupo materias", open: guardado.leer("materias", true),
+        ontoggle: (e) => { guardado.poner("materias", e.currentTarget.open); marcarRuta(); } }, h("summary", { class: "titulo" }, "Materias"),
         estado.cursos.map((c) => h("a", { class: "curso-mini", href: `#/cursos/${c.codigo}`, "data-curso": c.codigo, title: c.materia },
           h("span", { class: "punto", color: c.color }), h("span", { class: "corta" }, c.materia)))) : null),
     h("div", { class: "pie" },
@@ -199,8 +208,7 @@ async function arrancar() {
   // Se crearon, editaron o borraron materias: el menu lateral las lista.
   window.addEventListener("panel:cursos", () => {
     armarMenu();
-    const r = rutaActual();
-    marcarMenu(DE_SECCION[r.partes[0]] || r.partes[0] || "hoy", r.partes[0] === "cursos" ? r.partes[1] : null);
+    marcarRuta();
   });
   window.addEventListener("panel:cambio", () => {
     contadores();

@@ -29,6 +29,7 @@ pudieron leer en su resumen o en el resultado de búsqueda, porque el sitio no d
 | Cinco lugares en la barra del celular (eran seis) | De 3 a 5 destinos | [Android](https://developer.android.com/develop/ui/compose/components/navigation-bar), [NN/g móvil](https://www.nngroup.com/articles/mobile-navigation-patterns/) |
 | *Buscar o ir a…* (Ctrl K o `/`): secciones, materias, acciones, clases y agente | Reconocer es más fácil que recordar, y es un atajo para quien ya conoce el panel | [10 heurísticas](https://www.nngroup.com/articles/ten-usability-heuristics/), [patrón combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) |
 | Estudio partido en *Practicar* y *Palacios* | Pestañas en una sola fila, de una o dos palabras; lo secundario, a un paso | [Pestañas](https://www.nngroup.com/articles/tabs-used-right/), [mostrar por partes](https://www.nngroup.com/articles/progressive-disclosure/) |
+| *Materias* se pliega y queda como la dejaste; de entrada, abierta | Lo que se usa a diario, a la vista; quien ya no lo necesita, lo esconde. Plegada, la marca pasa a *Cursos* | [Mostrar por partes](https://www.nngroup.com/articles/progressive-disclosure/) |
 | Dentro de una materia se marca la materia, no también *Cursos* | El menú dice dónde estás, una sola vez | [Diseño de menús](https://www.nngroup.com/articles/menu-design/) |
 
 ## Atención

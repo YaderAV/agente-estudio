@@ -201,7 +201,7 @@ donde se puede volver a activar.
 ## 7. Registrar clases y subir materiales
 
 Cada materia del semestre es un **curso** (menú *Cursos*, o su nombre en
-*Materias*, a la izquierda).
+*Materias*, a la izquierda; un clic en ese título esconde o muestra la lista).
 
 ### Clases
 
@@ -399,7 +399,7 @@ Tus YAML personales **no se suben a git** (están en `.gitignore`); solo el ejem
 ```powershell
 docker compose run --rm cli inspeccionar               # qué encontró, sin guardar nada
 docker compose run --rm cli materiales                 # registra PDFs, diapositivas, talleres...
-docker compose run --rm cli leer                       # lee lo que dicen, para poder buscarlo
+docker compose run --rm cli leer                       # lee lo que dicen (también código y circuitos), para poder buscarlo
 docker compose run --rm cli ingestar --sin-extraccion  # trocea las clases: ya se puede buscar
 docker compose run --rm cli extraer                    # el modelo resume cada clase y saca temas
 docker compose run --rm cli revisar                    # aprueba lo que el modelo detectó

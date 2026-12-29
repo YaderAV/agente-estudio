@@ -254,7 +254,8 @@ def material(clase: Optional[UUID] = None, tarea: Optional[UUID] = None, tema: O
             minuto = f", minuto {c['inicio_seg'] // 60}" if c["inicio_seg"] is not None else ""
             fuente = f"Clase del {c['nombre']}{minuto}"
         else:
-            unidad = {"pptx": "diapositiva", "ppt": "diapositiva", "xlsx": "hoja"}.get(c["extension"], "pagina")
+            unidad = {"pptx": "diapositiva", "ppt": "diapositiva", "xlsx": "hoja", "drawio": "hoja", "ipynb": "celda",
+                      "circ": "circuito", **dict.fromkeys(("sql", "py", "s", "asm", "vhd", "vhdl", "c", "java", "m"), "linea")}.get(c["extension"], "pagina")
             fuente = c["nombre"] + (f", {unidad} {c['pagina']}" if c["pagina"] is not None else "")
         elegidos.append({"texto": c["texto"], "fuente": fuente, "fuente_clase": c["clase"],
                          "fuente_seg": c["inicio_seg"], "fuente_material": c["material"],
