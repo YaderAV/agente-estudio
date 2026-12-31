@@ -65,6 +65,12 @@ def cierre():
     return una("select cierre_dia() as r")["r"]
 
 
+@router.post("/sesiones/al-dia", tags=["estudio"])
+def sesiones_al_dia():
+    """Antes de planear: marca lo que ya se practico y dice por que sesiones preguntar."""
+    return una("select sesiones_al_dia() as r")["r"]
+
+
 class SesionCerrada(BaseModel):
     id: UUID
     estado: Literal["completada", "omitida"]

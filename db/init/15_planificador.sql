@@ -106,6 +106,30 @@ as $$
 $$;
 
 
+create or replace function es_final(p_titulo text) returns boolean
+language sql immutable
+as $$ select p_titulo ~* '\mfinal|\mEF\M' $$;
+comment on function es_final is 'Si el titulo es de un examen final ("Final", "EF"): ese cubre todo el semestre.';
+
+
+-- El teorico y el practico de un parcial son un solo examen en dos partes:
+-- los parciales de una materia con una semana o menos entre ellos. Incluye
+-- la propia tarea; en lo que no es un parcial, es ella sola.
+create or replace function mismo_examen(p_tarea_id uuid) returns uuid[]
+language sql stable
+set search_path = public
+as $$
+  select array(
+    select a.id from tareas t join tareas a
+      on a.id = t.id
+      or (t.tipo = 'parcial' and a.tipo = 'parcial' and a.materia_id = t.materia_id and a.estado <> 'cancelada'
+          and es_final(a.titulo) = es_final(t.titulo)
+          and abs((a.fecha_limite at time zone tz_local())::date - (t.fecha_limite at time zone tz_local())::date) <= 7)
+    where t.id = p_tarea_id);
+$$;
+comment on function mismo_examen is 'Las partes de un mismo parcial (teorico y practico): parciales de la materia con una semana o menos entre ellos.';
+
+
 -- Cuanto tardas TU en ese tipo de tarea. Compara los minutos reales de
 -- tus ultimas tareas terminadas con el valor por defecto y lo corrige.
 -- Hacen falta tres; con pocas corrige a medias, para que un caso raro no
@@ -116,7 +140,7 @@ language sql stable
 set search_path = public
 as $$
   with h as (
-    select t.esfuerzo_real_min::numeric / esfuerzo_por_defecto(t.tipo, t.peso_nota) as r,
+    select t.esfuerzo_real_min::numeric * cardinality(mismo_examen(t.id)) / esfuerzo_por_defecto(t.tipo, t.peso_nota) as r,
            t.materia_id = p_materia_id as misma,
            row_number() over (partition by t.materia_id = p_materia_id order by t.completada_en desc) as n_misma,
            row_number() over (order by t.completada_en desc) as n
@@ -139,9 +163,126 @@ $$;
 comment on function estimar_tiempo is 'Minutos que pide una tarea segun lo que tardaste en las parecidas; sin historial, el valor por defecto.';
 
 
+-- Lo que falta por agendar de una tarea: lo que pide, menos lo ya hecho y lo
+-- que ya tiene sesion por delante. Las partes de un examen se reparten el
+-- tiempo de uno, salvo que se le haya puesto uno propio.
+create or replace function esfuerzo_pendiente(p_tarea_id uuid) returns int
+language sql stable
+set search_path = public
+as $$
+  select greatest(0, coalesce(t.esfuerzo_est_min,
+             (estimar_tiempo(t.tipo, t.peso_nota, t.materia_id) ->> 'minutos')::int / cardinality(mismo_examen(t.id)))
+           - coalesce(t.esfuerzo_real_min, 0)
+           - coalesce((select sum(extract(epoch from se.fin_programado - se.inicio_programado) / 60)::int
+                       from sesiones_estudio se
+                       where se.tarea_id = t.id and se.estado in ('agendada','en_progreso','propuesta')
+                         and se.fin_programado > now()), 0))
+  from tareas t where t.id = p_tarea_id;
+$$;
+comment on function esfuerzo_pendiente is 'Minutos de una tarea que faltan por agendar: lo que pide menos lo hecho y lo que ya tiene sesion.';
+
+
+-- Que temas le tocaron a cada sesion. Sin esto, cada plan nuevo empezaba
+-- otra vez por el primer tema del parcial.
+create table if not exists sesion_estudio_temas (
+  sesion_id uuid not null references sesiones_estudio(id) on delete cascade,
+  tema_id   uuid not null references temas(id) on delete cascade,
+  primary key (sesion_id, tema_id)
+);
+create index if not exists sesion_estudio_temas_tema_idx on sesion_estudio_temas (tema_id);
+comment on table  sesion_estudio_temas is 'Los temas que el plan le puso a cada sesion de estudio: el plan siguiente continua desde ahi.';
+comment on column sesion_estudio_temas.sesion_id is 'La sesion de estudio.';
+comment on column sesion_estudio_temas.tema_id is 'Un tema de los que tocaban en ella.';
+
+
+-- Los temas de un examen que ya tuvieron sesion, cuantas y cuando la ultima.
+-- Cuenta lo hecho, si duro al menos la mitad, y lo que esta por delante; lo
+-- omitido y lo que quedo sin marcar vuelve a la fila.
+create or replace function temas_tocados(p_tareas uuid[])
+returns table (tema_id uuid, veces int, ultima timestamptz)
+language sql stable
+set search_path = public
+as $$
+  select x.tema_id, count(*)::int, max(se.inicio_programado)
+  from sesiones_estudio se join sesion_estudio_temas x on x.sesion_id = se.id
+  where se.tarea_id = any (p_tareas)
+    and case when se.estado = 'completada'
+             then coalesce(se.fin_real, se.fin_programado) - coalesce(se.inicio_real, se.inicio_programado)
+                  >= (se.fin_programado - se.inicio_programado) / 2
+             else se.estado = 'en_progreso' or (se.estado in ('agendada', 'propuesta') and se.fin_programado > now()) end
+  group by x.tema_id;
+$$;
+comment on function temas_tocados is 'Los temas de un examen que ya tuvieron sesion, o la tienen por delante.';
+
+
+-- Pone al dia las sesiones que ya pasaron, antes de volver a planear:
+--   * la que coincide con lo que respondio o repaso ese dia en esa materia se
+--     marca sola, con los minutos de verdad. Desde un cuarto de hora: con
+--     menos, es mejor preguntar
+--   * una propuesta que nadie confirmo se quita, y la que lleva mas de una
+--     semana sin marcar y no es de una tarea abierta queda como omitida
+--   * de las demas, si la tarea sigue abierta, hay que preguntar: sin eso el
+--     plan pide otra vez el mismo tiempo
+-- El dia va hasta las 4 a. m., como en el cierre.
+create or replace function sesiones_al_dia() returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare v_s record; v_ini timestamptz; v_min int; v_solas jsonb := '[]';
+begin
+  delete from sesiones_estudio where estado = 'propuesta' and fin_programado < now();
+
+  for v_s in
+    select se.id, coalesce(t.titulo, te.nombre) as titulo, coalesce(se.materia_id, t.materia_id, te.materia_id) as materia_id,
+           ((se.inicio_programado at time zone tz_local()) - interval '4 hours')::date as dia
+    from sesiones_estudio se
+    left join tareas t on t.id = se.tarea_id
+    left join temas te on te.id = se.tema_id
+    where se.estado = 'agendada' and se.fin_programado < now() and (t.id is null or t.tipo in ('parcial', 'quiz'))
+    order by se.inicio_programado
+  loop
+    -- Una por materia y dia: lo mismo no se cuenta dos veces.
+    continue when exists (
+      select 1 from sesiones_estudio o left join tareas ot on ot.id = o.tarea_id left join temas ote on ote.id = o.tema_id
+      where o.estado = 'completada' and coalesce(o.materia_id, ot.materia_id, ote.materia_id) = v_s.materia_id
+        and ((coalesce(o.inicio_real, o.inicio_programado) at time zone tz_local()) - interval '4 hours')::date = v_s.dia);
+
+    -- Una pausa cuenta diez minutos como mucho, igual que en la sesion guiada.
+    select min(x.en), round(extract(epoch from sum(least(x.en - x.antes, interval '10 minutes'))) / 60)::int
+      into v_ini, v_min
+    from (select a.en, lag(a.en, 1, a.en - interval '1 minute') over (order by a.en) as antes
+          from (select r.revisado_en as en from repasos r join tarjetas c on c.id = r.tarjeta_id where c.materia_id = v_s.materia_id
+                union all
+                select p.respondida_en from preguntas p join quices q on q.id = p.quiz_id left join temas pt on pt.id = p.tema_id
+                where coalesce(q.materia_id, pt.materia_id) = v_s.materia_id) a
+          where a.en >= (v_s.dia + time '04:00') at time zone tz_local()
+            and a.en <  (v_s.dia + 1 + time '04:00') at time zone tz_local()) x;
+    continue when coalesce(v_min, 0) < 15;
+
+    update sesiones_estudio set estado = 'completada', inicio_real = v_ini, fin_real = v_ini + make_interval(mins => v_min) where id = v_s.id;
+    v_solas := v_solas || jsonb_build_object('id', v_s.id, 'titulo', v_s.titulo, 'fecha', v_s.dia, 'minutos', v_min);
+  end loop;
+
+  update sesiones_estudio se set estado = 'omitida'
+  where se.estado = 'agendada' and se.fin_programado < now() - interval '7 days'
+    and not exists (select 1 from tareas t where t.id = se.tarea_id and t.estado in ('pendiente', 'en_progreso'));
+
+  return jsonb_build_object('ok', true, 'marcadas', v_solas, 'preguntar', (
+    select coalesce(jsonb_agg(jsonb_build_object('id', se.id, 'titulo', t.titulo, 'codigo', m.codigo, 'color', m.color,
+             'inicio', se.inicio_programado, 'estado', se.estado,
+             'minutos', (extract(epoch from se.fin_programado - se.inicio_programado) / 60)::int) order by se.inicio_programado), '[]')
+    from sesiones_estudio se
+    join tareas t on t.id = se.tarea_id and t.estado in ('pendiente', 'en_progreso')
+    left join materias m on m.id = coalesce(se.materia_id, t.materia_id)
+    where se.estado = 'agendada' and se.fin_programado < now()));
+end $$;
+comment on function sesiones_al_dia is 'Antes de planear: marca las sesiones pasadas que coinciden con lo practicado, cierra las que ya no importan y dice por cuales hay que preguntar.';
+
+
 -- Los temas que entran en un parcial o quiz: los vistos desde el parcial
 -- anterior de esa materia hasta ese dia. Un final cuenta desde el inicio
--- del semestre, igual que un examen sin clases despues del anterior.
+-- del semestre, igual que un examen sin clases despues del anterior. El
+-- teorico y el practico de un mismo parcial no se cortan entre ellos.
 -- Primero lo flojo o nunca repasado, en el orden en que se vio en clase,
 -- salvo que un tema necesite otro (tema_requiere): ese va antes. Lo que ya
 -- dominas queda al final.
@@ -166,8 +307,8 @@ as $$
     select ex.*, coalesce((
       select max((a.fecha_limite at time zone tz_local())::date)
       from tareas a
-      where a.materia_id = ex.materia_id and a.tipo = 'parcial' and a.id <> ex.id
-        and a.estado <> 'cancelada' and ex.titulo !~* '\mfinal'
+      where a.materia_id = ex.materia_id and a.tipo = 'parcial'
+        and a.estado <> 'cancelada' and not es_final(ex.titulo) and a.id <> all (mismo_examen(ex.id))
         and exists (select 1 from sesiones_clase sc where sc.materia_id = ex.materia_id and sc.fecha <= ex.dia
                       and sc.fecha > (a.fecha_limite at time zone tz_local())::date)), ex.fecha_inicio - 1) as inicio
     from ex
@@ -236,6 +377,10 @@ comment on function repasar_antes is 'Prerrequisitos flojos de unos temas, ya vi
 --     evitando repetir la tarea el mismo dia y los festivos (esos solo
 --     se usan si no queda otro hueco antes de la entrega)
 --   * respeta el tope diario, la pausa entre bloques y lo ya agendado
+--   * un parcial no empieza antes de que pase el anterior de la materia, ni
+--     cuando faltan mas de dos semanas y no se ha visto ningun tema suyo
+--   * sigue por los temas que no han tenido sesion; el repaso general queda
+--     para la vispera
 -- Lo que caeria despues de p_hasta no se propone todavia: sale al
 -- planificar el rango siguiente.
 drop function if exists planificar(date, date, int, int);
@@ -277,6 +422,14 @@ declare
   v_objetivo int;
   v_n        int;
   v_i        int;
+  v_grupo    uuid[];         -- las partes del mismo examen
+  v_previo   date;           -- el parcial anterior de la materia
+  v_repaso   boolean;        -- falta el repaso general de la vispera
+  v_total    numeric;        -- peso de lo que falta por ver, con lo que traigan las clases que quedan
+  v_parte    numeric;        -- cuanto de eso le toca a cada sesion
+  v_vistos   int;
+  v_toca     uuid[];
+  v_al_dia   jsonb;
   v_a        int;
   v_b        int;
   v_ini      timestamptz;
@@ -289,6 +442,7 @@ declare
   v_antes    text;
   v_dichos   uuid[];         -- prerrequisitos que ya salieron en otra sesion del examen
   v_tema     uuid;
+  v_sesion   uuid;
   v_creadas  int := 0;
   v_despues  int := 0;
   v_incompletas text[] := '{}';
@@ -303,6 +457,8 @@ begin
       'Planifico como maximo 60 dias de una vez. Acorta el rango.');
   end if;
   if v_max < v_min then v_max := v_min; end if;
+
+  v_al_dia := sesiones_al_dia();
 
   -- Replanificar reemplaza propuestas anteriores, no las acumula.
   delete from sesiones_estudio
@@ -331,15 +487,7 @@ begin
 
   for v_tarea in
     select t.id, t.titulo, t.tipo, t.materia_id, t.tema_id, t.fecha_limite,
-           coalesce(t.esfuerzo_est_min, (estimar_tiempo(t.tipo, t.peso_nota, t.materia_id) ->> 'minutos')::int)
-             - coalesce(t.esfuerzo_real_min, 0)
-             - coalesce((select sum(extract(epoch from se.fin_programado
-                                                      - se.inicio_programado) / 60)::int
-                         from sesiones_estudio se
-                         where se.tarea_id = t.id
-                           and se.estado in ('agendada','en_progreso','propuesta')
-                           and se.fin_programado > now()), 0) as esfuerzo,
-           v.score
+           esfuerzo_pendiente(t.id) as esfuerzo, v.score
     from tareas t
     join v_pendientes v on v.id = t.id
     where t.fecha_limite is not null
@@ -350,8 +498,8 @@ begin
     order by v.score desc nulls last, t.fecha_limite
   loop
     v_restante := v_tarea.esfuerzo;
-    continue when v_restante <= 0;
     v_examen := v_tarea.tipo in ('parcial', 'quiz');
+    continue when v_restante <= 0 and v_tarea.tipo <> 'parcial';
 
     -- Hasta la vispera, salvo que la entrega sea hoy mismo (o el rango
     -- empiece ese dia): ahi se usa lo que quede antes de la hora.
@@ -363,14 +511,47 @@ begin
       v_limite := v_tarea.fecha_limite;
     end if;
 
+    v_grupo := mismo_examen(v_tarea.id);
+    v_repaso := false;
+    if v_examen then
+      v_repaso := not exists (select 1 from sesiones_estudio se
+                              where se.tarea_id = v_tarea.id and se.motivo like 'Estudia: Repaso general%'
+                                and (se.estado = 'completada' or (se.estado in ('agendada', 'en_progreso') and se.fin_programado > now())));
+      -- Aunque el tiempo ya este cubierto, un parcial que se viene estudiando
+      -- no se queda sin nada en la vispera.
+      if v_restante <= 0 and v_repaso and exists (select 1 from sesiones_estudio where tarea_id = v_tarea.id and estado = 'completada')
+         and not exists (select 1 from sesiones_estudio se where se.tarea_id = v_tarea.id and se.estado in ('agendada', 'en_progreso')
+                           and (se.inicio_programado at time zone tz_local())::date >= v_ultimo - 1) then
+        v_restante := v_min;
+      end if;
+      continue when v_restante <= 0;
+
+      select max((a.fecha_limite at time zone tz_local())::date) into v_previo
+      from tareas a
+      where a.materia_id = v_tarea.materia_id and a.tipo = 'parcial' and a.estado <> 'cancelada' and a.id <> all (v_grupo)
+        and (a.fecha_limite at time zone tz_local())::date <= v_ultimo;
+      if v_tarea.tipo = 'parcial' and v_previo >= v_primer then v_primer := least(v_previo + 1, v_ultimo); end if;
+      if v_primer > v_hasta
+         or (v_ultimo - (now() at time zone tz_local())::date >= 14 and v_tarea.tema_id is null and not es_final(v_tarea.titulo)
+             and not exists (select 1 from sesiones_clase sc
+                             where sc.materia_id = v_tarea.materia_id
+                               and sc.fecha > coalesce(v_previo, (select s.fecha_inicio - 1 from materias m join semestres s on s.id = m.semestre_id where m.id = v_tarea.materia_id)))) then
+        v_despues := v_despues + 1;
+        continue;
+      end if;
+    end if;
+
     -- Para estudiar, sesiones cortas; para trabajar en algo, mas largas.
     v_objetivo := greatest(v_min, least(v_max, case when v_examen then 60 else 90 end));
     v_n := greatest(1, ceil(v_restante::numeric / v_objetivo)::int);
 
     v_temas := '{}'; v_nombres := '{}'; v_dichos := '{}';
     if v_examen then
-      -- A cada tema le toca una parte igual del tiempo, y otro tanto segun lo
-      -- que ha pesado en parciales viejos. Sin parciales, todos valen 1.
+      -- Una sola sesion en total no es un repaso: ahi va todo lo que entra.
+      v_repaso := v_repaso and (v_n > 1 or exists (select 1 from sesiones_estudio where tarea_id = v_tarea.id and estado in ('agendada', 'en_progreso', 'completada')));
+      -- Los temas que faltan por ver, en orden. A cada uno le toca una parte
+      -- igual del tiempo, y otro tanto segun lo que ha pesado en parciales
+      -- viejos. Sin parciales, todos valen 1.
       select coalesce(array_agg(x.tema_id order by x.n), '{}'), coalesce(array_agg(x.tema order by x.n), '{}'),
              coalesce(array_agg(x.hasta order by x.n), '{}'),
              (select string_agg(y.tema, ', ' order by y.peso desc)
@@ -381,7 +562,27 @@ begin
                    round(sum(case when w.total > 0 then 0.5 + 0.5 * w.cuantos * w.peso_parcial / w.total else 1 end) over (order by w.n), 6) as hasta
             from (select e.tema_id, e.tema, e.n, t.peso_parcial, sum(t.peso_parcial) over () as total, count(*) over () as cuantos
                   from temas_del_examen(v_tarea.id) with ordinality as e(tema_id, tema, dominio, primera_clase, n)
-                  join temas t on t.id = e.tema_id) w) x;
+                  join temas t on t.id = e.tema_id
+                  where e.tema_id not in (select k.tema_id from temas_tocados(v_grupo) k)) w) x;
+
+      -- Las clases que quedan antes del examen traeran mas temas, al ritmo de
+      -- las que ya se dieron: lo de ahora se adelanta para dejarles sitio, sin
+      -- pasar de cinco temas por sesion mientras el tiempo alcance.
+      select count(distinct e.tema_id) into v_vistos from temas_del_examen(v_tarea.id) e;
+      select coalesce(max(c.hasta), 0) into v_total from unnest(v_cortes) as c(hasta);
+      v_total := v_total + v_vistos * (
+          select count(distinct d::date)
+          from generate_series((now() at time zone tz_local())::date + 1, v_ultimo, interval '1 day') d
+          join bloques_horario b on b.materia_id = v_tarea.materia_id and b.dia_semana = extract(isodow from d)
+          where not es_dia_libre(d::date))::numeric
+        / greatest(1, (select count(distinct sc.fecha) from temas_del_examen(v_tarea.id) e
+                       join sesion_temas st on st.tema_id = e.tema_id join sesiones_clase sc on sc.id = st.sesion_clase_id
+                       where es_final(v_tarea.titulo) or sc.fecha > coalesce(v_previo, '-infinity')));
+      v_i := greatest(1, v_n - v_repaso::int + (
+          select coalesce(sum(greatest(0, ceil(esfuerzo_pendiente(g.id)::numeric / v_objetivo) - 1)), 0)
+          from unnest(v_grupo) as g(id) join tareas o on o.id = g.id
+          where g.id <> v_tarea.id and o.estado in ('pendiente', 'en_progreso') and o.fecha_limite > now()));
+      v_parte := greatest(coalesce((select max(c.hasta) from unnest(v_cortes) as c(hasta)), 0) / v_i, least(v_total / v_i, 5));
     end if;
 
     -- Los dias en que ya se trabaja en esta tarea (de un plan confirmado).
@@ -429,18 +630,24 @@ begin
                        v_max, v_hueco, v_max_dia - v_usado);
 
       -- Que estudiar: los temas repartidos entre las sesiones; la ultima repasa todo.
-      v_foco := null; v_tema := v_tarea.tema_id;
-      if v_examen and cardinality(v_nombres) > 0 then
-        if v_i >= v_n and v_n > 1 then
+      v_foco := null; v_tema := v_tarea.tema_id; v_toca := '{}';
+      if v_examen and v_vistos > 0 then
+        select min(c.k) filter (where c.hasta > (v_i - 1) * v_parte + 0.0001),
+               max(c.k) filter (where c.hasta <= v_i * v_parte + 0.0001)
+          into v_a, v_b
+        from unnest(v_cortes) with ordinality as c(hasta, k);
+        if v_repaso and v_i >= v_n then
           v_foco := 'Repaso general y preguntas de todo lo que entra' || coalesce('. Lo que más ha salido en parciales: ' || v_salen, '');
+        elsif v_a is null then
+          -- Ya no hay temas nuevos: otra vuelta por los menos vistos y mas flojos.
+          select array_agg(y.tema_id order by y.n), string_agg(y.tema, ', ' order by y.n) || ' (de nuevo)' into v_toca, v_foco
+          from (select e.tema_id, e.tema, row_number() over (order by coalesce(k.veces, 0), coalesce(e.dominio, 0), k.ultima, e.n) as n
+                from temas_del_examen(v_tarea.id) with ordinality as e(tema_id, tema, dominio, primera_clase, n)
+                left join temas_tocados(v_grupo) k on k.tema_id = e.tema_id) y where y.n <= 3;
+          v_tema := coalesce(v_tema, v_toca[1]);
         else
-          select coalesce(min(c.k) filter (where c.hasta > (v_i - 1)::numeric * cardinality(v_nombres) / greatest(v_n - 1, 1) + 0.0001), cardinality(v_nombres)),
-                 coalesce(max(c.k) filter (where c.hasta <= v_i::numeric * cardinality(v_nombres) / greatest(v_n - 1, 1) + 0.0001), 0)
-            into v_a, v_b
-          from unnest(v_cortes) with ordinality as c(hasta, k);
           v_b := greatest(v_a, v_b);
-          v_a := least(v_a, cardinality(v_nombres));
-          v_b := least(v_b, cardinality(v_nombres));
+          v_toca := v_temas[v_a:v_b];
           select string_agg(x.tema, ', '), v_dichos || coalesce(array_agg(x.tema_id), '{}')
             into v_antes, v_dichos
           from repasar_antes(v_temas[v_a:v_b], v_temas || v_dichos,
@@ -458,7 +665,9 @@ begin
         v_ini + make_interval(mins => v_dur), 'propuesta',
         coalesce('Estudia: ' || v_foco,
                  format('Entrega %s', to_char(v_tarea.fecha_limite at time zone tz_local(),
-                                              'DD/MM HH24:MI'))));
+                                              'DD/MM HH24:MI'))))
+      returning id into v_sesion;
+      insert into sesion_estudio_temas select v_sesion, unnest(v_toca) on conflict do nothing;
 
       v_libre    := v_libre - tstzmultirange(
                       tstzrange(v_ini, v_ini + make_interval(mins => v_dur + v_descanso)));
@@ -504,6 +713,8 @@ begin
     'sin_espacio_suficiente', to_jsonb(v_incompletas),
     'siguen_despues', v_despues,
     'vencidas', to_jsonb(coalesce(v_vencidas, '{}')),
+    'marcadas_solas', v_al_dia -> 'marcadas',
+    'sin_marcar', v_al_dia -> 'preguntar',
     'nota', case
       when array_length(v_incompletas, 1) > 0
         then 'Hay tareas que no caben en la agenda. Toca recortar alcance, '

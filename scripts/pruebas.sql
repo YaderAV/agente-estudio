@@ -882,6 +882,8 @@ declare d date := semana_de_revision() - 7; v_t uuid; v_c timestamptz; j jsonb; 
 begin
   assert extract(isodow from semana_de_revision()) = 1 and dia_de_cierre() - semana_de_revision() between 2 and 8, 'la semana que toca';
   delete from sesiones_estudio; delete from cierres; delete from revisiones; delete from repasos;
+  -- Las respuestas de verdad de esa semana tampoco cuentan aqui.
+  update preguntas set respondida_en = respondida_en - interval '1 year' where respondida_en is not null;
   v_t := (crear_tarea('Taller semana zz', 'TST1001', 'taller', null, 100) ->> 'id')::uuid;
   for i in 0..3 loop
     v_c := (d + i + time '15:00') at time zone tz_local();
@@ -2017,6 +2019,119 @@ begin
   assert jsonb_array_length(j -> 'laboratorios') = 2 and j #>> '{laboratorios,0,puntos,0}' = 'Pipeline', 'primero los que tienen punto: ' || j;
   assert j #>> '{busqueda,nuevos}' = '0' and (j ->> 'programa')::boolean, j::text;
   assert laboratorios_de(v_o) -> 'busqueda' = 'null' and laboratorios_de(v_o) -> 'laboratorios' = '[]';
+end $$;
+
+\echo '56. PLAN: sigue donde iba, un parcial a la vez, partes de un examen y sesiones que ya pasaron'
+do $$
+declare v_m uuid; v_o uuid; t uuid[]; v_ses uuid; a uuid; b uuid; c uuid; d uuid; s uuid[]; j jsonb; v_txt text; v_q uuid; v_min int; v_n int;
+  v_hoy date := (now() at time zone tz_local())::date; v_dia date := ((now() at time zone tz_local()) - interval '4 hours')::date - 2;
+  v_ayer timestamptz := (v_dia + time '15:00') at time zone tz_local();
+begin
+  update tareas set estado = 'cancelada' where estado in ('pendiente', 'en_progreso');
+  delete from sesiones_estudio; delete from dias_libres; delete from quices; delete from repasos;
+  delete from preferencias where clave in ('max_min_dia', 'estudio_hasta', 'estudio_desde', 'bloque_min', 'bloque_max');
+  update semestres set fecha_inicio = v_hoy - 60, fecha_fin = v_hoy + 60 where activo returning id into v_ses;
+  insert into materias (semestre_id, codigo, nrc, nombre) values (v_ses, 'ZZP5600', '5601', 'Plan zz') returning id into v_m;
+  insert into materias (semestre_id, codigo, nrc, nombre) values (v_ses, 'ZZP5700', '5701', 'Otra zz') returning id into v_o;
+  insert into sesiones_clase (materia_id, fecha) values (v_m, v_hoy - 6) returning id into v_ses;
+  with n as (insert into temas (materia_id, nombre) select v_m, 'Punto ' || g || ' zz' from generate_series(1, 6) g returning id, nombre) select array_agg(id order by nombre) into t from n;
+  insert into sesion_temas select v_ses, unnest(t);
+
+  -- Sigue por lo que falta: lo hecho cuenta, lo omitido y lo que duro poco vuelven a la fila.
+  a := (crear_tarea('Parcial 1 zz', 'ZZP5600', 'parcial', a_timestamp_local((v_hoy + 12)::text), 360) ->> 'id')::uuid;
+  insert into sesiones_estudio (materia_id, tarea_id, inicio_programado, fin_programado, estado)
+    select v_m, a, now() - make_interval(days => 6 - g), now() - make_interval(days => 6 - g) + interval '1 hour', 'agendada' from generate_series(1, 3) g;
+  select array_agg(id order by inicio_programado) into s from sesiones_estudio where tarea_id = a;
+  insert into sesion_estudio_temas values (s[1], t[1]), (s[2], t[2]), (s[3], t[3]);
+  perform marcar_sesion(s[1], 'completada'); perform marcar_sesion(s[2], 'omitida'); perform marcar_sesion(s[3], 'completada', 20);
+  assert (select array_agg(tema_id) from temas_tocados(array[a])) = array[t[1]], 'solo cuenta la que se hizo de verdad';
+  assert esfuerzo_pendiente(a) = 280, esfuerzo_pendiente(a)::text;
+  perform planificar(v_hoy, v_hoy + 13);
+  select string_agg(motivo, ' | ' order by inicio_programado) into v_txt from sesiones_estudio where tarea_id = a and estado = 'propuesta';
+  assert v_txt = 'Estudia: Punto 2 zz | Estudia: Punto 3 zz | Estudia: Punto 4 zz | Estudia: Punto 5 zz, Punto 6 zz | '
+    || 'Estudia: Repaso general y preguntas de todo lo que entra', v_txt;
+  -- Planear otra vez no cambia nada, y al confirmar tampoco queda por pedir.
+  perform planificar(v_hoy, v_hoy + 13);
+  assert v_txt = (select string_agg(motivo, ' | ' order by inicio_programado) from sesiones_estudio where tarea_id = a and estado = 'propuesta'), 'dos veces da lo mismo';
+  update sesiones_estudio set estado = 'agendada' where estado = 'propuesta';
+  assert (planificar(v_hoy, v_hoy + 13) ->> 'sesiones_propuestas')::int = 0, 'confirmado, no falta nada';
+
+  -- Cuando ya se vieron todos, otra vuelta por los menos vistos y el repaso en la vispera.
+  delete from sesiones_estudio where tarea_id = a and estado = 'agendada';
+  insert into sesion_estudio_temas select s[1], unnest(t) on conflict do nothing;
+  perform planificar(v_hoy, v_hoy + 13);
+  select string_agg(motivo, ' | ' order by inicio_programado) into v_txt from sesiones_estudio where tarea_id = a and estado = 'propuesta';
+  assert v_txt like 'Estudia: Punto 1 zz, Punto 2 zz, Punto 3 zz (de nuevo) | Estudia: Punto 4 zz, Punto 5 zz, Punto 6 zz (de nuevo) |%' and v_txt like '%Repaso general%', v_txt;
+  -- Con el tiempo ya cubierto, al parcial le queda el repaso de la vispera.
+  update tareas set esfuerzo_real_min = 400 where id = a;
+  perform planificar(v_hoy, v_hoy + 13);
+  assert (select array_agg(motivo || ' ' || (inicio_programado at time zone tz_local())::date) from sesiones_estudio where tarea_id = a and estado = 'propuesta')
+         = array['Estudia: Repaso general y preguntas de todo lo que entra ' || (select max(x.d) from (select g::date as d from generate_series(v_hoy, v_hoy + 11, interval '1 day') g where not es_dia_libre(g::date)) x)], 'solo el repaso';
+
+  -- Un parcial no empieza antes de que pase el anterior.
+  b := (crear_tarea('Parcial 2 zz', 'ZZP5600', 'parcial', a_timestamp_local((v_hoy + 26)::text)) ->> 'id')::uuid;
+  perform planificar(v_hoy, v_hoy + 25);
+  assert (select min((inicio_programado at time zone tz_local())::date) > v_hoy + 12 from sesiones_estudio where tarea_id = b) is not false, 'el segundo, despues del primero';
+  assert not exists (select 1 from sesiones_estudio where tarea_id = b), 'faltan mas de dos semanas y no hay clases de ese corte: espera';
+  insert into tareas (titulo, tipo, materia_id, fecha_limite) values ('Parcial lejano zz', 'parcial', v_o, a_timestamp_local((v_hoy + 20)::text)) returning id into d;
+  j := planificar(v_hoy, v_hoy + 25);
+  assert not exists (select 1 from sesiones_estudio where tarea_id = d) and (j ->> 'siguen_despues')::int >= 2, 'sin un solo tema visto, todavia no';
+  update tareas set fecha_limite = a_timestamp_local((v_hoy + 8)::text) where id = d;
+  perform planificar(v_hoy, v_hoy + 13);
+  assert exists (select 1 from sesiones_estudio where tarea_id = d), 'pero de cerca si se planea, aunque no haya temas';
+  update tareas set estado = 'cancelada' where id in (b, d);
+
+  -- El teorico y el practico: un examen en dos partes, con el tiempo de uno.
+  update tareas set titulo = '1P teorico zz', esfuerzo_est_min = null, esfuerzo_real_min = 0 where id = a;
+  delete from sesiones_estudio;
+  c := (crear_tarea('1P practico zz', 'ZZP5600', 'parcial', a_timestamp_local((v_hoy + 10)::text)) ->> 'id')::uuid;
+  assert (select array_agg(x order by x) from unnest(mismo_examen(a)) x) = (select array_agg(x order by x) from unnest(array[a, c]) x);
+  assert esfuerzo_pendiente(a) = 180 and esfuerzo_pendiente(c) = 180, 'seis horas entre los dos';
+  assert (select count(*) from temas_del_examen(a)) = 6 and (select count(*) from temas_del_examen(c)) = 6, 'entran los mismos temas';
+  perform planificar(v_hoy, v_hoy + 13);
+  assert (select count(*) = 6 and count(distinct x.tema_id) = 6 from sesiones_estudio se join sesion_estudio_temas x on x.sesion_id = se.id where se.tarea_id in (a, c)), 'se reparten los temas sin repetir';
+  assert (select count(*) from sesiones_estudio where tarea_id in (a, c) and motivo like '%Repaso general%') = 2, 'cada parte con su repaso';
+  update tareas set titulo = 'Examen final zz' where id = c;
+  assert mismo_examen(a) = array[a] and es_final('EF | Teorico') and not es_final('Parcial de efectos'), 'un final no es parte de un parcial';
+  update tareas set titulo = '1P practico zz' where id = c;
+  update tareas set estado = 'hecha', completada_en = now(), esfuerzo_real_min = 180 where id = c;
+  assert esfuerzo_pendiente(a) = 0, 'presentar una parte no cambia lo que pide la otra, que ya tiene sus tres horas';
+
+  -- Unir temas conserva lo que ya se vio.
+  delete from sesiones_estudio where tarea_id = c;
+  select x.sesion_id into v_ses from sesiones_estudio se join sesion_estudio_temas x on x.sesion_id = se.id where se.tarea_id = a order by se.inicio_programado limit 1;
+  delete from sesion_estudio_temas; insert into sesion_estudio_temas values (v_ses, t[5]), (v_ses, t[6]);
+  assert (fusionar_temas(t[4], t[5]) ->> 'ok')::boolean and (fusionar_temas(t[4], t[6]) ->> 'ok')::boolean;
+  assert (select array_agg(tema_id) from sesion_estudio_temas where sesion_id = v_ses) = array[t[4]], 'pasa al tema que queda, una vez';
+
+  -- Lo que ya paso: el quiz de ese dia marca la sesion del parcial, con sus minutos; la del taller hay que preguntarla.
+  delete from sesiones_estudio;
+  d := (crear_tarea('Taller zz', 'ZZP5600', 'taller', a_timestamp_local((v_hoy + 9)::text)) ->> 'id')::uuid;
+  insert into sesiones_estudio (materia_id, tarea_id, inicio_programado, fin_programado, estado) values
+    (v_m, a, v_ayer, v_ayer + interval '1 hour', 'agendada'), (v_m, a, v_ayer + interval '2 hours', v_ayer + interval '3 hours', 'agendada'),
+    (v_m, d, v_ayer + interval '4 hours', v_ayer + interval '5 hours', 'agendada'), (v_m, a, v_ayer - interval '3 days', v_ayer - interval '71 hours', 'agendada'),
+    (v_m, a, v_ayer + interval '6 hours', v_ayer + interval '7 hours', 'propuesta'), (v_m, c, now() - interval '20 days', now() - interval '20 days' + interval '1 hour', 'agendada'),
+    (v_m, c, v_ayer + interval '8 hours', v_ayer + interval '9 hours', 'agendada');
+  insert into sesiones_estudio (materia_id, tema_id, inicio_programado, fin_programado, estado) values
+    (v_m, t[1], now() - interval '21 days', now() - interval '21 days' + interval '1 hour', 'agendada'), (v_m, t[1], v_ayer - interval '1 day', v_ayer - interval '23 hours', 'agendada');
+  insert into quices (materia_id, tipo, titulo, minutos) values (v_m, 'quiz', 'Quiz zz', 25) returning id into v_q;
+  insert into preguntas (quiz_id, orden, tipo, concepto, enunciado, solucion, opciones, correcta, respuesta, acierto, respondida_en)
+    select v_q, g, 'opcion', 'x', 'p' || g, 's', array['a', 'b'], 1, 1, true, v_ayer + interval '4 hours' + make_interval(mins => 4 * g) from generate_series(1, 6) g;
+  -- Una guiada a esa hora ya anoto diez minutos de ese rato.
+  insert into sesiones_estudio (inicio_programado, fin_programado, inicio_real, fin_real, estado, motivo, guia)
+    values (v_ayer + interval '4 hours', v_ayer + interval '5 hours', v_ayer + interval '4 hours 4 minutes', v_ayer + interval '4 hours 14 minutes', 'completada', 'Sesion guiada', '{"pasos": []}');
+  select minutos_estudio into v_n from v_actividad_estudio where dia = v_dia;
+  j := sesiones_al_dia();
+  assert jsonb_array_length(j -> 'marcadas') = 1 and j #>> '{marcadas,0,titulo}' = '1P teorico zz' and (j #>> '{marcadas,0,minutos}')::int = 21, j::text;
+  assert (select esfuerzo_real_min from tareas where id = a) = 21, 'con los minutos de verdad';
+  select minutos_estudio into v_min from v_actividad_estudio where dia = v_dia;
+  assert v_n = 10 and v_min = 21, format('el mismo rato no se cuenta dos veces: %s y %s', v_n, v_min);
+  assert jsonb_array_length(j -> 'preguntar') = 3 and exists (select 1 from jsonb_array_elements(j -> 'preguntar') x where x ->> 'titulo' = 'Taller zz'), 'por las otras dos y el taller se pregunta: ' || (j -> 'preguntar');
+  assert not exists (select 1 from sesiones_estudio where estado = 'propuesta'), 'la propuesta vieja se quita';
+  assert (select array_agg(estado order by inicio_programado) from sesiones_estudio where tarea_id = c) = array['omitida', 'agendada'], 'la de una tarea ya hecha se cierra a la semana';
+  assert (select array_agg(estado order by inicio_programado) from sesiones_estudio where tema_id = t[1] and tarea_id is null) = array['omitida', 'agendada'], 'y la de un tema suelto, tambien';
+  j := planificar(v_hoy, v_hoy + 13);
+  assert j -> 'marcadas_solas' = '[]' and jsonb_array_length(j -> 'sin_marcar') = 3, 'no la marca otra vez, y avisa de lo que falta';
 end $$;
 
 \echo

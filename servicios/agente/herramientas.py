@@ -523,6 +523,14 @@ def fmt_plan(r: dict) -> str:
         out.append("No cupo completo: " + "; ".join(r["sin_espacio_suficiente"]))
     if r.get("vencidas"):
         out.append("Ya vencidas (no se planifican): " + "; ".join(r["vencidas"]))
+    if r.get("marcadas_solas"):
+        out.append("Conte como hechas, por lo que practico ese dia: " + "; ".join(
+            f"{s['titulo']} ({s['minutos']} min)" for s in r["marcadas_solas"]))
+    if r.get("sin_marcar"):
+        out.append(f"Sesiones pasadas sin marcar ({len(r['sin_marcar'])}): "
+                   + "; ".join(f"{s['titulo']} del {_dia(_dt(s['inicio']))}" for s in r["sin_marcar"][:5])
+                   + ". El plan volvio a pedir ese tiempo: si ya se hicieron, hay que marcarlas y "
+                     "planificar otra vez.")
     if plan:
         out.append("Pregunta al usuario si lo confirma antes de llamar confirmar_plan.")
     return "\n".join(out)

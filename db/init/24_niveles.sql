@@ -347,6 +347,7 @@ begin
     return jsonb_build_object('ok', false, 'error', 'Elige dos temas distintos de la misma materia.');
   end if;
   insert into sesion_temas (sesion_clase_id, tema_id) select sesion_clase_id, q.id from sesion_temas where tema_id = s.id on conflict do nothing;
+  insert into sesion_estudio_temas (sesion_id, tema_id) select sesion_id, q.id from sesion_estudio_temas where tema_id = s.id on conflict do nothing;
   insert into tema_puntos (tema_id, punto_id) select q.id, punto_id from tema_puntos where tema_id = s.id on conflict do nothing;
   insert into ejercicio_temas (ejercicio_id, tema_id, orden) select ejercicio_id, q.id, orden from ejercicio_temas where tema_id = s.id
     on conflict (ejercicio_id, tema_id) do update set orden = least(ejercicio_temas.orden, excluded.orden);

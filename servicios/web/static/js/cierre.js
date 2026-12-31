@@ -5,37 +5,14 @@
 // =============================================================
 
 import {
-  h, api, enviar, botonAccion, boton, chipMateria, vacio, seccion, hora, diaLargo, cuando, fechaHora,
+  h, api, enviar, botonAccion, chipMateria, vacio, seccion, hora, diaLargo, cuando,
   minTexto, avisar, vaciar, cambio,
 } from "./nucleo.js";
-import { confirmarPlan } from "./acciones.js";
+import { confirmarPlan, filaSesion, marcasDe } from "./acciones.js";
 import { ponerNota, nota } from "./notas.js";
 
 const cuantos = (n, que) => `${n} ${que}${n === 1 ? "" : "s"}`;
 const lista = (filas) => h("div", { class: "tarjeta" }, h("div", { class: "lista" }, filas));
-
-// Una sesion sin marcar: dos botones y, si se hizo, cuantos minutos.
-function filaSesion(s, marcas) {
-  const minutos = h("input", { class: "campo", type: "number", min: 1, max: 720, value: s.minutos, "aria-label": "Minutos",
-    style: { width: "78px" }, oninput: () => { marcas.get(s.id).minutos = minutos.value; } });
-  const tiempo = h("label", { class: "fila pequeno suave oculto", style: { gap: "6px" } }, minutos, "min");
-  const marcar = (estado) => () => {
-    const quita = marcas.get(s.id)?.estado === estado;
-    if (quita) marcas.delete(s.id);
-    else marcas.set(s.id, { estado, minutos: minutos.value });
-    si.classList.toggle("primario", !quita && estado === "completada");
-    no.classList.toggle("primario", !quita && estado === "omitida");
-    si.setAttribute("aria-pressed", String(!quita && estado === "completada"));
-    no.setAttribute("aria-pressed", String(!quita && estado === "omitida"));
-    tiempo.classList.toggle("oculto", quita || estado !== "completada");
-  };
-  const si = boton("La hice", marcar("completada"), "chico"), no = boton("No pude", marcar("omitida"), "chico");
-  return h("div", { class: "item envuelve", style: { flexWrap: "wrap" } },
-    h("span", { class: "franja", color: s.color }),
-    h("div", { class: "crece", style: { minWidth: "180px" } }, h("div", { class: "titulo" }, s.titulo),
-      h("div", { class: "meta" }, [s.codigo, fechaHora(s.inicio), s.estado === "en_progreso" ? "sigue en curso" : minTexto(s.minutos)].filter(Boolean).join(" · "))),
-    h("div", { class: "fila", style: { gap: "6px" } }, tiempo, no, si));
-}
 
 // Fila con una accion que se resuelve ahi mismo, sin perder lo escrito.
 function filaPendiente(t, meta, texto, accion) {
@@ -83,11 +60,8 @@ export async function ver(lienzo) {
   ];
 
   const cerrar = botonAccion("Cerrar el día", async () => {
-    const sesiones = [...marcas].map(([id, m]) => ({ id, estado: m.estado,
-      minutos: m.estado === "completada" && m.minutos !== "" ? Number(m.minutos) : null }));
-    if (sesiones.some((s) => s.minutos != null && !(Number.isInteger(s.minutos) && s.minutos >= 1 && s.minutos <= 720))) {
-      return avisar("Los minutos van de 1 a 720.", true);
-    }
+    const sesiones = marcasDe(marcas);
+    if (!sesiones) return;
     const r = await enviar("/cierre", { texto: texto.value, sesiones });
     vaciar(cuerpo, resultado(r));
     cambio();

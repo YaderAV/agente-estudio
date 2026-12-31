@@ -967,11 +967,13 @@ with dias as (
                        (now() at time zone tz_local())::date, interval '1 day') g
 ),
 ses as (
-  select (coalesce(fin_real, fin_programado) at time zone tz_local())::date as dia,
-         round(sum(extract(epoch from coalesce(fin_real, fin_programado)
-                                    - coalesce(inicio_real, inicio_programado)) / 60))::int as minutos
-  from sesiones_estudio
-  where estado = 'completada'
+  -- Dos sesiones a la misma hora (una guiada y la del plan que se marco con
+  -- ella) son un solo rato: se cuenta la union.
+  select x.dia, round(sum(extract(epoch from upper(x.rato) - lower(x.rato)) / 60))::int as minutos
+  from (select (y.fin at time zone tz_local())::date as dia, unnest(range_agg(tstzrange(y.ini, y.fin))) as rato
+        from (select coalesce(inicio_real, inicio_programado) as ini, coalesce(fin_real, fin_programado) as fin
+              from sesiones_estudio where estado = 'completada') y
+        where y.fin > y.ini group by 1) x
   group by 1
 ),
 rep as (

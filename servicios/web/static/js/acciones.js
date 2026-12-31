@@ -7,7 +7,7 @@
 
 import {
   h, api, enviar, agente, formulario, dialogo, confirmar, avisar, cambio, estado, hoy, hora, vaciar, md,
-  fechaISO, sumarDias, diaLargo, fechaHora, cuando, minTexto, chipMateria, ir, p2, ico, botonAccion, guardado,
+  fechaISO, sumarDias, diaLargo, fechaHora, cuando, minTexto, chipMateria, ir, p2, ico, boton, botonAccion, guardado,
 } from "./nucleo.js";
 
 const TIPOS_TAREA = ["entrega", "taller", "quiz", "parcial", "proyecto", "lectura", "exposicion",
@@ -326,12 +326,71 @@ export function verClaseHorario(ev) {
 export const abrirDelCalendario = (ev) =>
   ({ clase: verClaseHorario, evento: verEvento, estudio: verSesion, entrega: (e) => verTarea(e.id) }[ev.tipo] || (() => {}))(ev);
 
+// Una sesion sin marcar: dos botones y, si se hizo, cuantos minutos.
+// marcas es un Map que se va llenando; se manda con marcasDe().
+export function filaSesion(s, marcas) {
+  const minutos = h("input", { class: "campo", type: "number", min: 1, max: 720, value: s.minutos, "aria-label": "Minutos",
+    style: { width: "78px" }, oninput: () => { marcas.get(s.id).minutos = minutos.value; } });
+  const tiempo = h("label", { class: "fila pequeno suave oculto", style: { gap: "6px" } }, minutos, "min");
+  const marcar = (estado) => () => {
+    const quita = marcas.get(s.id)?.estado === estado;
+    if (quita) marcas.delete(s.id);
+    else marcas.set(s.id, { estado, minutos: minutos.value });
+    si.setAttribute("aria-pressed", String(!quita && estado === "completada"));
+    no.setAttribute("aria-pressed", String(!quita && estado === "omitida"));
+    tiempo.classList.toggle("oculto", quita || estado !== "completada");
+  };
+  const si = boton("La hice", marcar("completada"), "chico"), no = boton("No pude", marcar("omitida"), "chico");
+  const fila = h("div", { class: "item envuelve sesion-marca", style: { flexWrap: "wrap" } },
+    h("span", { class: "franja", color: s.color }),
+    h("div", { class: "crece", style: { minWidth: "180px" } }, h("div", { class: "titulo" }, s.titulo),
+      h("div", { class: "meta" }, [s.codigo, fechaHora(s.inicio), s.estado === "en_progreso" ? "sigue en curso" : minTexto(s.minutos)].filter(Boolean).join(" · "))),
+    h("div", { class: "fila", style: { gap: "6px" } }, tiempo, no, si));
+  fila.hecha = () => { if (marcas.get(s.id)?.estado !== "completada") marcar("completada")(); };
+  return fila;
+}
+
+// Lo marcado, como lo pide la API; null si hay unos minutos que no valen.
+export function marcasDe(marcas) {
+  const sesiones = [...marcas].map(([id, m]) => ({ id, estado: m.estado,
+    minutos: m.estado === "completada" && m.minutos !== "" ? Number(m.minutos) : null }));
+  if (sesiones.some((s) => s.minutos != null && !(Number.isInteger(s.minutos) && s.minutos >= 1 && s.minutos <= 720))) {
+    avisar("Los minutos van de 1 a 720.", true);
+    return null;
+  }
+  return sesiones;
+}
+
 // ---------- planificador ----------
+
+// Lo que quedo sin marcar, antes de planear: si no se sabe que se hizo, el
+// plan pide otra vez el mismo tiempo. Devuelve null si se cierra el cuadro.
+function preguntarSesiones(sesiones) {
+  const marcas = new Map();
+  const filas = sesiones.map((s) => filaSesion(s, marcas));
+  return dialogo({
+    titulo: "Antes de planear, ¿estudiaste?",
+    sub: "Lo que hiciste se descuenta. Lo que no marques, el plan lo vuelve a pedir.",
+    cuerpo: h("div", filas.length > 1 ? h("p", boton("Las hice todas", () => filas.forEach((f) => f.hecha()), "chico")) : null,
+      h("div", { class: "lista" }, filas)),
+    acciones: [{ texto: "Cancelar" }, { texto: "Planear", clase: "primario", al: async () => {
+      const lista = marcasDe(marcas);
+      if (!lista) return false;
+      for (const { id, ...m } of lista) {
+        await enviar(`/sesiones/${id}/marcar`, m);
+        marcas.delete(id);                    // si se corta a mitad, el reintento sigue desde aqui
+      }
+      return true;
+    } }],
+  });
+}
 
 // Le pide a la base un plan (funcion planificar) y lo muestra antes de
 // dejarlo en firme. El plan es SQL puro: no pasa por ningun modelo.
 export async function planear(desde = hoy(), dias = 7) {
   const hasta = sumarDias(desde, dias - 1);
+  const { marcadas, preguntar } = await enviar("/sesiones/al-dia");
+  if (preguntar.length && !await preguntarSesiones(preguntar)) return cambio();
   const r = await enviar("/plan", { desde, hasta });
   const plan = r.plan || [];
   const cuerpo = h("div",
@@ -343,6 +402,8 @@ export async function planear(desde = hoy(), dias = 7) {
           h("div", { class: "meta" }, `${s.materia || ""} · hasta las ${hora(s.fin)}`)))))
       : null,
     h("p", { class: "suave", style: { marginTop: "12px" } }, r.nota),
+    marcadas.length ? h("p", { class: "pequeno tenue" }, "Conté como hechas, por lo que practicaste esos días: "
+      + marcadas.map((s) => `${s.titulo} (${minTexto(s.minutos)})`).join(", ") + ".") : null,
     r.sin_espacio_suficiente?.length ? h("p", { class: "chip alerta" }, "No caben: " + r.sin_espacio_suficiente.join(", ")) : null,
     r.vencidas?.length ? h("p", { class: "pequeno tenue" }, "Ya vencidas (no se planean): " + r.vencidas.join(", ")) : null);
   return dialogo({

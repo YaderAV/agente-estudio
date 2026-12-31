@@ -827,6 +827,10 @@ un modelo de 4B sirva de respaldo.
 tareas en los huecos libres con multirangos, respetando un tope diario y pausas. En un
 examen reparte además los temas: primero los flojos, ninguno antes de lo que necesita, y
 avisa qué prerrequisito de fuera del examen conviene repasar (`temas_del_examen`, `repasar_antes`).
+Cada plan sigue donde quedó el anterior: `sesion_estudio_temas` guarda qué le tocó a cada sesión.
+Un parcial no empieza antes de que pase el anterior de la materia, el teórico y el práctico
+cuentan como un solo examen (`mismo_examen`) y la víspera queda para el repaso general. Una sesión
+que ya pasó se marca sola si ese día practicaste esa materia; por las demás, pregunta.
 Los LLM son malos empaquetando tareas con restricciones: solapan bloques y olvidan
 entregas.
 

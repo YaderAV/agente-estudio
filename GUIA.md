@@ -282,7 +282,9 @@ la red).
   día* atas el estudio a algo que ya haces ("después de cenar").
 - **Mapa**: cada materia como un camino de niveles, qué tienes ganado y qué sigue.
 - **Calendario**: semana, 3 días o mes. Clic en un hueco = evento nuevo; *Planear*
-  arma un plan de estudio en tus huecos libres.
+  arma un plan de estudio en tus huecos libres. Antes te pregunta por las sesiones que
+  pasaron y no marcaste: lo que no marques, lo vuelve a pedir. Las horas en que puedes
+  estudiar se cambian en *Sistema*, en las preferencias.
 - **Cursos**: por materia, las clases (con transcripción y resumen), los
   pendientes con sus partes, temas, prerrequisitos (el grafo: qué hay que entender
   antes de cada tema), materiales, evaluaciones y laboratorios para practicar.
