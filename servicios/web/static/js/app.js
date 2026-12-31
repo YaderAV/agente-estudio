@@ -11,7 +11,7 @@ import {
   tablero, avisar, guardado, recientes,
 } from "./nucleo.js";
 import { VISTAS, DE_SECCION, tipoDeCambio, cambiar, quieto, contadores, salirDelPanel } from "./vistas.js";
-import { montarChat, alternarChat } from "./chat.js";
+import { montarChat, alternarChat, chatAbierto } from "./chat.js";
 import { abrirBuscador } from "./buscador.js";
 import { marcaDelMenu, alLlegar } from "./efectos.js";
 
@@ -177,7 +177,8 @@ function armarMenu() {
     h("a", { href: `#/${id}`, "data-sec": id }, h("span", { class: "pastilla" }, ico(icono), h("span", { class: "cuenta oculto" })), texto);
   vaciar(document.getElementById("barra-movil"),
     EN_BARRA.map((id) => deBarra(id, ...SECCIONES[id])),
-    h("button", { type: "button", onclick: alternarChat }, h("span", { class: "pastilla" }, ico("chat")), "Agente"),
+    h("button", { type: "button", "data-chat": "", "aria-expanded": String(chatAbierto()), "aria-controls": "chat", onclick: alternarChat },
+      h("span", { class: "pastilla" }, ico("chat")), "Agente"),
     deBarra("mas", "Más", "menu"));
 
   vaciar(document.getElementById("salida"),

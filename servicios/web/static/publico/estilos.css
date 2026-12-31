@@ -459,8 +459,11 @@ dialog .cuerpo:focus-visible { outline: none; }
   .item.propuesta > .crece { flex-basis: calc(100% - 20px); }
   .item.propuesta > .acciones { flex: 1 0 100%; justify-content: flex-end; }
   .cal-dias, .cal-cuerpo, .cal-todo-dia { grid-template-columns: 46px repeat(var(--n, 7), minmax(90px, 1fr)); }
-  #barra-movil a.activo { color: var(--texto); font-weight: 700; }
-  #barra-movil a.activo .pastilla { background: var(--acento-suave); color: var(--acento); }
+  #barra-movil a.activo, #barra-movil button[aria-expanded="true"] { color: var(--texto); font-weight: 700; }
+  #barra-movil a.activo .pastilla, #barra-movil button[aria-expanded="true"] .pastilla { background: var(--acento-suave); color: var(--acento); }
+  /* Con la conversacion encima, la marca es "Agente" y no la pagina de abajo. */
+  #barra-movil:has(button[aria-expanded="true"]) a.activo { color: var(--suave); font-weight: 400; }
+  #barra-movil:has(button[aria-expanded="true"]) a.activo .pastilla { background: none; color: inherit; }
   #barra-movil a:hover { text-decoration: none; }
   #app.con-chat #chat { width: 100vw; height: calc(100dvh - 63px - env(safe-area-inset-bottom)); }
   .enfoque #app.con-chat #chat { height: 100dvh; }

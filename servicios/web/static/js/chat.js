@@ -13,8 +13,10 @@ const SUGERENCIAS = ["¿Qué tengo hoy?", "/pendientes", "Arma mi plan de estudi
 const PLANO = /^\w{3} \d\d\/\d\d|^\[|^Modelos|^Comandos|^Hoy |^Buenos/;
 
 let lista, entrada, estadoEl, enviarBtn, cargado = false, ocupado = false;
+let encima = false;                  // abierta en el celular: tapa la pantalla y ocupa un paso del historial
 
 const ancha = () => window.matchMedia("(min-width: 1181px)").matches;
+const angosta = () => window.matchMedia("(max-width: 820px)").matches;
 const alFinal = () => { lista.scrollTop = lista.scrollHeight; };
 
 function burbuja(clase, contenido) {
@@ -87,15 +89,51 @@ async function cargar() {
   }
 }
 
-export function alternarChat(abrir) {
-  const app = document.getElementById("app");
-  const abierto = typeof abrir === "boolean" ? abrir : !app.classList.contains("con-chat");
-  app.classList.toggle("con-chat", abierto);
+export const chatAbierto = () => document.getElementById("app").classList.contains("con-chat");
+
+function mostrar(abierto) {
+  document.getElementById("app").classList.toggle("con-chat", abierto);
+  for (const b of document.querySelectorAll("[data-chat]")) b.setAttribute("aria-expanded", String(abierto));
   guardado.poner("chat", abierto);
+}
+
+export function alternarChat(abrir) {
+  const abierto = typeof abrir === "boolean" ? abrir : !chatAbierto();
+  const cambia = abierto !== chatAbierto();
+  if (cambia) mostrar(abierto);
   if (abierto) {
+    if (cambia && angosta()) {
+      encima = true;
+      history.pushState({ chat: true }, "");
+    }
     cargar().then(alFinal);
     if (ancha()) entrada.focus();
+  } else if (encima) {
+    encima = false;
+    history.back();                  // quita el paso que puso al abrirse
   }
+}
+
+// En el celular la conversacion es una seccion mas: se cierra al ir a otra,
+// y "atras" la cierra sin moverte de donde estabas.
+function cerrarAlSalir() {
+  const quitar = () => {
+    if (!encima) return;
+    encima = false;
+    mostrar(false);
+  };
+  window.addEventListener("popstate", quitar);
+  window.addEventListener("hashchange", quitar);
+  document.addEventListener("click", (e) => {
+    const a = encima && e.target.closest?.('a[href^="#"]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    const destino = a.getAttribute("href");
+    if (destino === location.hash) alternarChat(false);
+    else location.replace(destino);  // la seccion ocupa el paso de la conversacion
+  });
+  // Si se recargo con ella abierta, ese paso ya no es de nadie.
+  if (history.state?.chat) history.replaceState(null, "");
 }
 
 // Desde el buscador: abre la conversacion y manda la pregunta.
@@ -125,5 +163,6 @@ export function montarChat(aside) {
     lista,
     h("div", { id: "sugerencias" }, SUGERENCIAS.map((s) => h("button", { type: "button", onclick: () => enviarMensaje(s) }, s))),
     h("form", { onsubmit: (e) => { e.preventDefault(); enviarMensaje(entrada.value); } }, entrada, enviarBtn));
+  cerrarAlSalir();
   if (ancha() && guardado.leer("chat", false)) alternarChat(true);
 }
